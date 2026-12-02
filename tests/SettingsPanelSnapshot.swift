@@ -345,6 +345,26 @@ do {
     try? FileManager.default.removeItem(at: texShopThemes.url(forTitle: "SolarizedLite")!)
     check(themes.importableTeXShopThemes() == ["Solarized Comment"], "the TeXShop themes as before")
 }
+// A theme of the user's own with the name of one of TeX2img's (ThemeStore.deliverBundledThemes, recorded in the folder) is
+// listed as the user's: it can be renamed and moved to the Trash, and has nothing of TeX2img's to restore.
+do {
+    let record = store.directory.appendingPathComponent(ThemeStore.bundledRecordName)
+    let savedRecord = try? Data(contentsOf: record)
+    let savedPulse = try! Data(contentsOf: store.url(forTitle: "Pulse")!)
+    check(savedRecord != nil && themes.isBundled("Pulse") && !themes.isChanged("Pulse"), "TeX2img's Pulse is TeX2img's, with a record of the folder")
+    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["pulse"]], format: .xml, options: 0).write(to: record)
+    var own = store.read(title: "Pulse")!
+    own["EditorText"] = [0.5, 0.5, 0.5, 1]
+    try! store.write(own, title: "Pulse")
+    check(!themes.isBundled("Pulse") && !themes.isChanged("Pulse") && themes.isBundled("Mono"), "a theme of the user's own with the name of TeX2img's is the user's")
+    themes.reloadThemeMenus()
+    themes.chooseTheme("Pulse")
+    check(themes.removeButton.isEnabled && themes.validateMenuItem(NSMenuItem(title: "", action: #selector(ThemeSettingsController.renameTheme(_:)), keyEquivalent: "")),
+          "the user's Pulse can be moved to the Trash and renamed")
+    try! savedPulse.write(to: store.url(forTitle: "Pulse")!)
+    if let savedRecord { try! savedRecord.write(to: record) }
+    check(themes.isBundled("Pulse"), "Pulse is TeX2img's again")
+}
 // Fullwidth letters and symbols are colored only by themes that define them.
 check(ThemeLibrary.isHighlightedFullwidthCharacter(0xFF21) && ThemeLibrary.isHighlightedFullwidthCharacter(0x2212)
       && !ThemeLibrary.isHighlightedFullwidthCharacter(0xFF0C) && !ThemeLibrary.isHighlightedFullwidthCharacter(0x3042), "fullwidth characters")

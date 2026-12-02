@@ -254,8 +254,10 @@ final class ThemeSettingsController: NSObject {
         refreshSystemColorControls()
     }
 
+    /// The colors of the theme of TeX2img with the title; nil also when the name stands for a theme of the user's own
+    /// (ThemeStore.deliverBundledThemes): such a theme is listed as the user's.
     private func bundledColors(title: String) -> ThemeColors? {
-        guard let directory = ThemeStore.bundledDirectory else { return nil }
+        guard let directory = ThemeStore.bundledDirectory, !library.store.isUsersOwn(title) else { return nil }
         return ThemeStore(directory: directory).read(title: title)
     }
 
