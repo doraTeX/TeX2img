@@ -290,6 +290,14 @@ struct ThemeStore {
         }
     }
 
+    /// Puts back a theme that comes with TeX2img when nothing of its name is in the folder, from TeX2img's copy; never a
+    /// name that stands for a theme of the user's own. True when it was put back.
+    func restoreMissingBundledTheme(_ title: String, from bundled: URL?) -> Bool {
+        guard let bundled, !title.isEmpty, !isUsersOwn(title), existingTitle(for: title) == nil,
+              ThemeStore(directory: bundled).titles().contains(title), let destination = url(forTitle: title) else { return false }
+        return (try? FileManager.default.copyItem(at: bundled.appendingPathComponent(title).appendingPathExtension("plist"), to: destination)) != nil
+    }
+
     /// Puts back a damaged copy. The bundled theme is first copied beside it under a hidden name; then the damaged
     /// file goes to the backups, and the copy takes its place. If a step fails, the damaged file stays (or is put
     /// back), so that the next launch tries again: a theme the user deleted is not brought back, and one that a
@@ -1066,6 +1074,8 @@ final class ThemeLibrary {
     let store: ThemeStore
     private let bundledDirectory: URL?
     private var cache: [String: ThemeColors] = [:]
+    /// The themes asked for that could not be read: what was drawn for them is the default theme's.
+    private var missing: Set<String> = []
 
     init(store: ThemeStore, bundledDirectory: URL? = ThemeStore.bundledDirectory) {
         self.store = store
@@ -1083,17 +1093,44 @@ final class ThemeLibrary {
 
     func colors(title: String) -> ThemeColors? {
         if let cached = cache[title] { return cached }
-        // A damaged copy of a bundled theme is read from the bundled one until the next launch repairs it; a damaged theme
-        // of the user's own with the name of one of TeX2img's is not.
-        let bundled = store.isDamaged(title: title) && !store.isUsersOwn(title)
-            ? bundledDirectory.flatMap { ThemeStore(directory: $0).read(title: title) } : nil
-        guard let colors = store.read(title: title) ?? bundled else { return nil }
+        guard let colors = load(title: title) else { missing.insert(title); return nil }
+        missing.remove(title)
         cache[title] = colors
         return colors
     }
 
+    /// The colors of a theme as they are now. A damaged copy of a bundled theme is read from the bundled one until the
+    /// next launch repairs it; a damaged theme of the user's own with the name of one of TeX2img's is not.
+    private func load(title: String) -> ThemeColors? {
+        let bundled = store.isDamaged(title: title) && !store.isUsersOwn(title)
+            ? bundledDirectory.flatMap { ThemeStore(directory: $0).read(title: title) } : nil
+        return store.read(title: title) ?? bundled
+    }
+
+    /// Coming back to TeX2img: theme files may have been changed or deleted meanwhile, as in the Finder (TeXShop 6.00). A
+    /// missing theme in use (`titles`) that comes with TeX2img is put back from TeX2img's copy, as TeX2img puts back its
+    /// default themes. The themes read before are compared with what their files give now (for a damaged copy of a
+    /// bundled theme, the bundled one), and those that could not be read are looked for again; when any differs, all
+    /// are read again. True then: what is drawn may have changed.
+    func refreshAfterActivation(using titles: [String]) -> Bool {
+        var changed = false
+        for title in titles where store.restoreMissingBundledTheme(title, from: bundledDirectory) { changed = true }
+        for (title, before) in cache {
+            guard let now = load(title: title), NSDictionary(dictionary: now).isEqual(to: before) else { changed = true; break }
+        }
+        if !changed { changed = missing.contains { load(title: $0) != nil } }
+        if changed { invalidate() }
+        return changed
+    }
+
     func invalidate(title: String? = nil) {
-        if let title { cache[title] = nil } else { cache.removeAll() }
+        if let title {
+            cache[title] = nil
+            missing.remove(title)
+        } else {
+            cache.removeAll()
+            missing.removeAll()
+        }
     }
 
     /// Attributes for fullwidth letters, digits and symbols, or nil when the theme does not color them.

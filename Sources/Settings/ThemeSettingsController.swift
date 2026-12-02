@@ -66,6 +66,8 @@ final class ThemeSettingsController: NSObject {
                                                name: NSColor.systemColorsDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(savePendingColors),
                                                name: NSApplication.willTerminateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(themesMayHaveChangedOutside),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
     // MARK: Groups
@@ -222,6 +224,47 @@ final class ThemeSettingsController: NSObject {
         var resolved = color
         appearance.performAsCurrentDrawingAppearance { resolved = color.usingColorSpace(.sRGB) ?? color }
         return resolved
+    }
+
+    /// Whether Settings is open (the tests, which show no window, say so here).
+    var settingsShown: (() -> Bool)?
+    private var settingsAreOpen: Bool { settingsShown?() ?? window.map { $0.isVisible || $0.isMiniaturized } ?? false }
+
+    /// Coming back to TeX2img: theme files may have been changed, added or deleted outside it, as in the Finder (TeXShop
+    /// 6.00). A missing theme of Light or Dark Mode that comes with TeX2img is put back, and the sources are recolored when
+    /// what they draw may have changed (ThemeLibrary.refreshAfterActivation). With Settings open, the menus and the list
+    /// follow the folder; the theme being edited is read again when its file is not what was last saved here, and another
+    /// is edited when it is gone (the theme of the window's appearance, as when Settings opens); in both cases no color
+    /// well stays active for the color panel.
+    @objc func themesMayHaveChangedOutside() {
+        savePendingColors()
+        let changed = library.refreshAfterActivation(using: [lightTitle, darkTitle])
+        if settingsAreOpen {
+            let titles = library.store.titles()
+            if titles != listTitles || lightPopup.itemTitles != titles || darkPopup.itemTitles != titles {
+                // A theme of Light or Dark Mode that is gone gives way to TeX2img's default of the mode.
+                reloadThemeMenus()
+            } else {
+                reloadListMarks()
+                updateListButtons()
+            }
+            if let editing = editingTitle, titles.contains(editing) {
+                if library.store.read(title: editing).map({ !ThemePalette.sameColors($0, editingColors ?? [:]) }) ?? true {
+                    deactivateWells()
+                    loadEditingTheme()
+                }
+            } else {
+                deactivateWells()
+                let dark = (window?.effectiveAppearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                chooseTheme(listTitles.contains(dark ? darkTitle : lightTitle) ? (dark ? darkTitle : lightTitle) : listTitles.first)
+            }
+        }
+        if changed { colorsChanged?() }
+    }
+
+    /// Only the active well is told, so that the color panel is not made for nothing.
+    private func deactivateWells() {
+        for well in wells.values where well.isActive { well.deactivate() }
     }
 
     @objc private func systemColorsChanged(_ notification: Notification) {
