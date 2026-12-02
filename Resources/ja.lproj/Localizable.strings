@@ -201,6 +201,8 @@
 "Indent with tabs" = "タブでインデント";
 "Input" = "入力";
 "Command completion key" = "コマンド補完キー";
+"Command completion key: None" = "なし";
+"Command completion key keywords" = "無効 オフ 切る";
 "Syntax Highlighting" = "シンタックスハイライト";
 "Treat @ as part of command names" = "@ をコマンド名の一部と見なす";
 "As after \\makeatletter." = "\\makeatletterの後と同じ扱いです。";

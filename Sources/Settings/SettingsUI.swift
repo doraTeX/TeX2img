@@ -136,6 +136,8 @@ final class SettingsRowView: NSView {
     let accessory: NSView?
     var searchTitle: String
     var searchNote: String
+    /// Other words that find the row in the settings search, such as words meaning off for a choice that turns it off.
+    var searchKeywords = ""
 
     var isEnabled = true {
         didSet {

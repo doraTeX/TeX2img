@@ -86,4 +86,29 @@ check(r == ["x \\section", "x \\sec"], "plain candidates: \(r)")
 // % does not end the word to complete (the "%C" of the Objective-C format was taken for a literal %).
 r = completion(list: "\nsec:=\\section{#INS#}\n", text: "x%sec", presses: 1)
 check(r == ["x%sec"], "no completion after %: \(r)")
+// Escape as the key completes as Tab does.
+controller.profile[CommandCompletionKeyKey] = ESCAPE_KEY
+controller.commandCompletionList = "\n\\section\n"
+reset("x \\sec", sel: NSRange(location: 6, length: 0))
+tv.keyDown(with: key("\u{1b}"))
+spin()
+check(tv.string == "x \\section", "Escape completes: \(tv.string)")
+// With None, Tab is typed as it is, and Option- or Control-Tab moves to no mark (TeXShop 6.00).
+controller.profile[CommandCompletionKeyKey] = NO_COMPLETION_KEY
+reset("x \\sec", sel: NSRange(location: 6, length: 0))
+tv.keyDown(with: key("\t"))
+spin()
+// The text view types the Tab as it does any key (off screen, it may type nothing).
+check(["x \\sec", "x \\sec\t"].contains(tv.string), "with None, Tab does not complete: \(tv.string.debugDescription)")
+for flags in [NSEvent.ModifierFlags.option, .control] {
+    reset("a \u{2022} b", sel: NSRange(location: 0, length: 0))
+    tv.keyDown(with: key("\t", flags: flags))
+    spin()
+    check(tv.selectedRange != NSRange(location: 2, length: 1), "with None, \(flags == .option ? "Option" : "Control")-Tab moves to no mark")
+}
+// The same keys move to the mark with Tab as the key.
+controller.profile[CommandCompletionKeyKey] = TAB_KEY
+reset("a \u{2022} b", sel: NSRange(location: 0, length: 0))
+tv.keyDown(with: key("\t", flags: .option))
+check(tv.selectedRange == NSRange(location: 2, length: 1), "Option-Tab moves to the next mark: \(tv.selectedRange)")
 print("Command completion regression tests passed")

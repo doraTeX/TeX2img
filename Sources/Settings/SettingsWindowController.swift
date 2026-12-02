@@ -497,7 +497,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
         if let row = view as? SettingsRowView {
             return row.searchTitle.components(separatedBy: "\n").filter { !$0.isEmpty }
-                .map { SearchEntry(title: $0, note: row.searchNote, group: group, row: row) }
+                .map { SearchEntry(title: $0, note: [row.searchNote, row.searchKeywords].joined(separator: " "), group: group, row: row) }
         }
         return view.subviews.flatMap { searchEntries(in: $0, group: group) }
     }

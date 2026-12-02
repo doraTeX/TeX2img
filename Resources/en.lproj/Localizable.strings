@@ -201,6 +201,8 @@
 "Indent with tabs" = "Indent with tabs";
 "Input" = "Input";
 "Command completion key" = "Command completion key";
+"Command completion key: None" = "None";
+"Command completion key keywords" = "Off Disable Disabled Turn off";
 "Syntax Highlighting" = "Syntax Highlighting";
 "Treat @ as part of command names" = "Treat @ as part of command names";
 "As after \\makeatletter." = "As after \\makeatletter.";

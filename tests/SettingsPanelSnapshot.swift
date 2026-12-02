@@ -285,6 +285,13 @@ let hits = { (query: String) -> [String] in
 }
 check(hits("ＧＨＯＳＴＳＣＲＩＰＴ") == ["Ghostscript"], "width-insensitive search")
 check(hits("svgz").count >= 3, "notes are searchable")
+// The command completion key can be None, and words meaning off find it (TeXShop 6.00).
+check(controller.commandCompletionKeyPopUp.itemArray.map(\.tag) == [ESCAPE_KEY, TAB_KEY, NO_COMPLETION_KEY]
+      && controller.commandCompletionKeyPopUp.lastItem?.title == NSLocalizedString("Command completion key: None", comment: ""),
+      "the command completion key offers None: \(controller.commandCompletionKeyPopUp.itemTitles)")
+for query in language == "ja" ? ["無効", "オフ", "なし"] : ["turn off", "disable", "none"] {
+    check(hits(query).contains(NSLocalizedString("Command completion key", comment: "")), "searching for \(query) finds the command completion key: \(hits(query))")
+}
 // The actions of the list of themes are found, the names of the menus included.
 for query in language == "ja" ? ["ゴミ箱", "Finder", "複製", "書き出す"] : ["Trash", "Finder", "Duplicate", "Export"] {
     check(SettingsWindowController.searchEntries(in: settings.category("Appearance")!.view).contains { entry in

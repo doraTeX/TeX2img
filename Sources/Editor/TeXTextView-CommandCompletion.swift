@@ -15,20 +15,21 @@ extension TeXTextView {
         let texChar: unichar = 0x5c
         let profile = controller.currentProfile()
         let commandCompletionKeyTag = profile.integerForKey(CommandCompletionKeyKey)
-        let esc: unichar = commandCompletionKeyTag == ESCAPE_KEY ? 0x001B : "\t".utf16.first!
-        let commandCompletionChar = String(UnicodeScalar(esc)!)
+        // With None, no key completes commands or moves to a mark (TeXShop 6.00); any other value but Escape is Tab.
+        let commandCompletionChar: String? = commandCompletionKeyTag == NO_COMPLETION_KEY ? nil
+            : commandCompletionKeyTag == ESCAPE_KEY ? "\u{1b}" : "\t"
         let commandCompletionList = controller.commandCompletionList
 
-        if event.characters == commandCompletionChar, event.modifierFlags.contains(.option) {
+        if let commandCompletionChar, event.characters == commandCompletionChar, event.modifierFlags.contains(.option) {
             doNextBullet(self)
             return
         }
-        if event.characters == commandCompletionChar, event.modifierFlags.contains(.control) {
+        if let commandCompletionChar, event.characters == commandCompletionChar, event.modifierFlags.contains(.control) {
             doPreviousBullet(self)
             return
         }
 
-        if event.characters == commandCompletionChar,
+        if let commandCompletionChar, event.characters == commandCompletionChar,
            !event.modifierFlags.contains(.option),
            !hasMarkedText(),
            let commandCompletionList {

@@ -182,7 +182,7 @@ extension ControllerG {
         tabWidthStepper.target = self
         tabWidthStepper.action = #selector(tabWidthStepperPressed(_:))
         tabIndentCheckBox = makeSwitch()
-        commandCompletionKeyPopUp = SettingsUI.makePopUp([("Escape", 1), ("Tab", 2)])
+        commandCompletionKeyPopUp = SettingsUI.makePopUp([("Escape", ESCAPE_KEY), ("Tab", TAB_KEY), (label("Command completion key: None"), NO_COMPLETION_KEY)])
         makeatletterEnabledCheckBox = makeSwitch(refresh)
         highlightFullwidthCharactersCheckBox = makeSwitch(#selector(fullwidthHighlightChanged(_:)))
         checkBraceCheckBox = SettingsUI.makeCheckbox("{ }", target: self, action: refresh)
@@ -242,8 +242,11 @@ extension ControllerG {
         // MARK: Keyboard
         shortcutPane = ShortcutPaneController()
         shortcutPane.completionUsesTab = { [weak self] in self?.commandCompletionKeyPopUp.selectedTag() == 2 }
+        let completionKeyRow = SettingsUI.row(label("Command completion key"), commandCompletionKeyPopUp)
+        // Words for turning command completion off, as the choice None does, also find the row (TeXShop 6.00).
+        completionKeyRow.searchKeywords = [label("Command completion key: None"), label("Command completion key keywords")].joined(separator: " ")
         let keyboard = SettingsUI.pane(header: header("Keyboard"), groups: [
-            SettingsUI.group(label("Command Completion"), [SettingsUI.row(label("Command completion key"), commandCompletionKeyPopUp)]),
+            SettingsUI.group(label("Command Completion"), [completionKeyRow]),
             SettingsUI.group(label("Menu Shortcuts"), [SettingsUI.fillRow(shortcutPane.view, searchTitle: [
                 label("Search by Function"), label("Search by Key"), label("Restore All…")].joined(separator: "\n"))]),
         ])

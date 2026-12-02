@@ -136,6 +136,8 @@ let ControllerKey = "controller"
 let TeX2imgVersionKey = "TeX2imgVersion"
 let ESCAPE_KEY = 1
 let TAB_KEY = 2
+/// The command completion key None: neither command completion nor the mark moves take Escape or Tab (TeXShop 6.00).
+let NO_COMPLETION_KEY = 3
 let LIGHTMODE_TAG = 1
 let DARKMODE_TAG = 2
 let PX_UNIT_TAG = 1
