@@ -30,16 +30,60 @@ class MyLayoutManager: NSLayoutManager {
         let font: NSFont
     }
 
+    private struct LineKey: Hashable {
+        let font: NSFont
+        let style: NSParagraphStyle
+    }
+
+    private struct DrawingCache {
+        var markers: [MarkerKey: NSTextStorage] = [:]
+        var depths: [LineKey: CGFloat] = [:]
+    }
+
+    /// How far the bottom of a line in the font and paragraph style at characterIndex is below its baseline. An empty
+    /// line has its baseline this far above its bottom, but TextKit puts its line break at the bottom of the line.
+    private func depthBelowBaselineOfEmptyLine(atCharacterIndex characterIndex: Int, cache: inout DrawingCache) -> CGFloat {
+        guard let textStorage else { return 0 }
+        let font = textStorage.attribute(.font, at: characterIndex, effectiveRange: nil) as? NSFont
+            ?? NSFont.userFixedPitchFont(ofSize: 12) ?? NSFont.systemFont(ofSize: 12)
+        let style = textStorage.attribute(.paragraphStyle, at: characterIndex, effectiveRange: nil) as? NSParagraphStyle
+            ?? NSParagraphStyle.default
+        let key = LineKey(font: font, style: style)
+        if let depth = cache.depths[key] { return depth }
+        // A space is in every font, so the line keeps the height of an empty line in this font. It is measured from
+        // the bottom, which the space before a paragraph does not move.
+        let storage = NSTextStorage(string: " \n", attributes: [.font: font, .paragraphStyle: style])
+        let layout = NSLayoutManager()
+        layout.usesFontLeading = usesFontLeading
+        layout.typesetterBehavior = typesetterBehavior
+        let container = NSTextContainer(containerSize: NSSize(width: 10000, height: 10000))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        layout.ensureLayout(for: container)
+        let depth = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height - layout.location(forGlyphAt: 0).y
+        cache.depths[key] = depth
+        return depth
+    }
+
+    /// Whether the line fragment has nothing but the end of the line, such as an LF or a CR LF.
+    private func isEmptyLineFragment(glyphs lineGlyphs: NSRange) -> Bool {
+        guard let textStorage else { return false }
+        let characters = characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil)
+        let string = textStorage.string as NSString
+        guard characters.length > 0, NSMaxRange(characters) <= string.length else { return false }
+        return string.substring(with: characters).unicodeScalars.allSatisfy { CharacterSet.newlines.contains($0) }
+    }
+
     /// Draws a marker so that its baseline matches the baseline of the text it stands for.
     /// Markers are laid out by their own layout manager, so the result does not depend on fixed offsets
     /// that changed between macOS versions (TeXShop's TSLayoutManager).
     private func drawMarker(_ marker: String, atGlyphIndex glyphIndex: Int, containerOrigin: NSPoint,
-                            attributes: [NSAttributedString.Key: Any], cache: inout [MarkerKey: NSTextStorage]) {
+                            attributes: [NSAttributedString.Key: Any], cache: inout DrawingCache) {
         guard !marker.isEmpty, let font = attributes[.font] as? NSFont else { return }
         let key = MarkerKey(marker: marker, font: font)
         // The text storage owns its layout manager, so the cache keeps the storage.
         let storage: NSTextStorage
-        if let cached = cache[key] {
+        if let cached = cache.markers[key] {
             storage = cached
         } else {
             storage = NSTextStorage(string: marker, attributes: attributes)
@@ -49,11 +93,18 @@ class MyLayoutManager: NSLayoutManager {
             storage.addLayoutManager(layout)
             layout.addTextContainer(container)
             layout.ensureLayout(for: container)
-            cache[key] = storage
+            cache.markers[key] = storage
         }
         guard let markerLayout = storage.layoutManagers.first, markerLayout.numberOfGlyphs > 0 else { return }
-        let textBaseline = location(forGlyphAt: glyphIndex)
-        let textLine = lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        var textBaseline = location(forGlyphAt: glyphIndex)
+        var lineGlyphs = NSRange()
+        let textLine = lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphs)
+        // On an empty line, the location of the line break is the bottom of the line (line spacing included),
+        // not the baseline; the mark there sat lower than on lines with text.
+        if isEmptyLineFragment(glyphs: lineGlyphs) {
+            textBaseline.y = textLine.height
+                - depthBelowBaselineOfEmptyLine(atCharacterIndex: characterIndexForGlyph(at: glyphIndex), cache: &cache)
+        }
         let markerBaseline = markerLayout.location(forGlyphAt: 0)
         let markerLine = markerLayout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
         let origin = NSPoint(x: containerOrigin.x + textLine.origin.x + textBaseline.x - markerLine.origin.x - markerBaseline.x,
@@ -77,7 +128,7 @@ class MyLayoutManager: NSLayoutManager {
         let spaceMarker = controller.spaceCharacter()
         let color = controller.invisibleColor()
         let string = textStorage.string as NSString
-        var cache: [MarkerKey: NSTextStorage] = [:]
+        var cache = DrawingCache()
 
         for glyphIndex in inGlyphRange.location..<NSMaxRange(inGlyphRange) {
             let characterIndex = characterIndexForGlyph(at: glyphIndex)

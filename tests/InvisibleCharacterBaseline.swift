@@ -50,34 +50,41 @@ let observed = class_getInstanceMethod(NSLayoutManager.self, #selector(NSLayoutM
 method_exchangeImplementations(original, observed)
 
 let output = CommandLine.arguments.count > 1 ? URL(fileURLWithPath: CommandLine.arguments[1]) : nil
-let image = NSImage(size: NSSize(width: 760, height: 1200))
+let image = NSImage(size: NSSize(width: 760, height: 2700))
 let choices = [["␣", "·", "°", "ː"], ["□", "■", "•", "⊠"], ["↵", "↩", "⏎", "¶"], ["‣", "▹", "⇥", "¬"]]
 let controller = ControllerG()
 for variant in 0..<4 {
     controller.markers = choices.map { $0[variant] }
     image.lockFocusFlipped(true)
     NSColor.white.setFill()
-    NSRect(x: 0, y: 0, width: 760, height: 1200).fill()
+    NSRect(x: 0, y: 0, width: 760, height: 2700).fill()
     for i in 0..<5 {
         let names = ["Menlo-Regular", "HiraginoSans-W3", "Osaka-Mono", "Courier", "SFMono-Regular"]
         let size = CGFloat(14 + 6 * i)
         let font = NSFont(name: names[i], size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
         let style = NSMutableParagraphStyle()
         style.lineSpacing = CGFloat(3 * i)
+        style.paragraphSpacingBefore = CGFloat(2 * i)
         style.firstLineHeadIndent = 11
-        let text = "ABC あいう　XYZ \t終わり\n次の行　 xyz\u{0C}FF\u{01}\n"
+        let text = "ABC あいう　XYZ \t終わり\n次の行　 xyz\u{0C}FF\u{01}\nxyz \n\n\r\n\n"
         let storage = NSTextStorage(string: text, attributes: [.font: font, .foregroundColor: NSColor.black, .paragraphStyle: style])
         // A different font inside the line: the marker follows it.
         storage.addAttribute(.font, value: NSFont.systemFont(ofSize: size + 5), range: NSRange(location: 7, length: 1))
         let layout = MyLayoutManager(controller: controller)
-        let container = NSTextContainer(containerSize: NSSize(width: 690, height: 220))
+        let container = NSTextContainer(containerSize: NSSize(width: 690, height: 500))
         storage.addLayoutManager(layout)
         layout.addTextContainer(container)
         layout.ensureLayout(for: container)
-        let origin = NSPoint(x: 23 + CGFloat(i) * 3, y: 20 + CGFloat(i) * 230)
+        let origin = NSPoint(x: 23 + CGFloat(i) * 3, y: 20 + CGFloat(i) * 520)
         let laidOut = layout.glyphRange(for: container)
         let string = text as NSString
         check(NSMaxRange(laidOut) == layout.numberOfGlyphs, "a form feed does not hide the rest of the text")
+        // An empty line has its baseline as far above its bottom as a line with text in the same font. TextKit puts its
+        // line break at the bottom of the line instead, below the baseline by the descent and the line spacing.
+        let plainGlyph = layout.glyphIndexForCharacter(at: string.range(of: "\nxyz").location + 1)
+        let plainDepth = layout.lineFragmentRect(forGlyphAt: plainGlyph, effectiveRange: nil).height
+            - layout.location(forGlyphAt: plainGlyph).y
+        var emptyLines = 0
         for glyph in 0..<layout.numberOfGlyphs {
             let character = string.character(at: layout.characterIndexForGlyph(at: glyph))
             let marker: String?
@@ -89,14 +96,23 @@ for variant in 0..<4 {
             default: marker = InvisibleCharacters.isShownControlCharacter(character) ? "\u{FFFD}" : nil
             }
             guard let marker else { continue }
-            let base = layout.location(forGlyphAt: glyph)
-            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            var base = layout.location(forGlyphAt: glyph)
+            var lineGlyphs = NSRange()
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
+            let lineText = string.substring(with: layout.characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil))
+            if character == 0x0A && (lineText == "\n" || lineText == "\r\n") {
+                check(abs(base.y - line.height) < 0.01, "TextKit still puts the line break of an empty line at the bottom of the line")
+                base.y = line.height - plainDepth
+                emptyLines += 1
+            }
+            check(origin.y + line.maxY <= 2700, "the line fits the evidence image")
             expected.append((marker, NSPoint(x: origin.x + line.origin.x + base.x, y: origin.y + line.origin.y + base.y)))
             if marker == "\u{FFFD}" {
                 check(layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).width > 1,
                       "a control character takes the width of its marker")
             }
         }
+        check(emptyLines == 3, "every empty line, LF and CR LF, was checked")
         layout.drawGlyphs(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs), at: origin)
         check(expected.isEmpty, "every marker was drawn: left \(expected.map(\.marker)) font \(font.fontName)")
     }
@@ -109,4 +125,4 @@ check(!InvisibleCharacters.isShownControlCharacter(0x09) && !InvisibleCharacters
 if let output, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
     try! rep.representation(using: .png, properties: [:])!.write(to: output)
 }
-print("PASS: \(verified) marker baselines (five fonts, all marker choices, a mixed font, line spacing, nonzero origins, control characters)")
+print("PASS: \(verified) marker baselines (five fonts, all marker choices, a mixed font, line spacing, space before paragraphs, nonzero origins, control characters, empty LF and CR LF lines)")
