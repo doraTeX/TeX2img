@@ -111,7 +111,7 @@ check(rgb(drawn(.background, paleText, false)) == rgb(drawn(.background, paleTex
 // The bundled themes have every color of the pairs: they are drawn as stored.
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 let names = try! FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".plist") }
-check(names.count >= 11, "bundled themes found: \(names.count)")
+check(names.count == 25, "bundled themes found: \(names.count)")
 for name in names {
     let theme = NSDictionary(contentsOf: folder.appendingPathComponent(name)) as! ThemeColors
     for role in [ThemeRole.text, .background, .cursor, .consoleText, .consoleBackground] {

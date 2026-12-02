@@ -2,7 +2,9 @@
 """Checks the selection color of themes and the "Use system color" switches of the cursor and the selection (TeXShop
 6.00): a switch is read as its number and otherwise as before the switches (the theme's cursor, the system's selection);
 the color drawn; that an earlier copy of a bundled theme is not counted as changed; and the switches and selection colors
-of the bundled themes. ThemeStore.swift is compiled as it is. --mutations changes key parts and the test must fail."""
+of the bundled themes, with the fourteen based on CotEditor's: their license is in the application (Resources/Licenses,
+a folder of the Xcode project) and the credits name them. ThemeStore.swift is compiled as it is. --mutations changes key
+parts and the test must fail."""
 import os
 import re
 import subprocess
@@ -36,12 +38,39 @@ def run(store_source, label):
         return result, untouched
 
 
+COTEDITOR = ["Anura", "Classic", "Dendrobates", "Kawazu", "Lakritz", "Mono", "Note", "Printen", "Pulse", "Resinifictrix"]
+
+
+def bundle_problems():
+    """The license of the themes based on CotEditor's goes with the application, and the credits name them."""
+    problems = []
+    license_path = os.path.join(ROOT, "Resources/Licenses/CotEditor Themes.txt")
+    text = open(license_path, encoding="utf-8").read() if os.path.exists(license_path) else ""
+    if "Apache License" not in text or "END OF TERMS AND CONDITIONS" not in text or "come with TeX2img" not in text \
+            or not all(name in text for name in COTEDITOR):
+        problems.append("the license of the CotEditor themes is not in Resources/Licenses")
+    project = open(os.path.join(ROOT, "TeX2img.xcodeproj/project.pbxproj"), encoding="utf-8").read()
+    reference = re.search(r"(\w+) /\* Licenses \*/ = \{isa = PBXFileReference; lastKnownFileType = folder; path = Licenses;", project)
+    if not reference or not re.search(r"/\* Licenses in Resources \*/ = \{isa = PBXBuildFile; fileRef = %s " % reference.group(1), project) \
+            or project.count("/* Licenses in Resources */,") != 1:
+        problems.append("Resources/Licenses is not a folder of the application's resources")
+    credits = subprocess.run(["textutil", "-convert", "txt", "-stdout", os.path.join(ROOT, "Resources/Credits.rtf")],
+                             capture_output=True, text=True, check=True).stdout
+    if not all(name in credits for name in COTEDITOR) or "CotEditor by 1024jp" not in credits or "Apache License 2.0" not in credits \
+            or "Contents/Resources/Licenses/CotEditor Themes.txt" not in credits:
+        problems.append("the credits do not name the CotEditor themes and their license")
+    return problems
+
+
 def main():
     source = open(STORE, encoding="utf-8").read()
+    problems = bundle_problems()
+    for problem in problems:
+        print("FAIL:", problem, file=sys.stderr)
     result, untouched = run(source, "production")
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
-    if result.returncode or untouched:
+    if result.returncode or untouched or problems:
         return 1
     if "--mutations" in sys.argv:
         mutations = {

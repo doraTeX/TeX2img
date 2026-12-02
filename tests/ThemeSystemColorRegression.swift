@@ -89,13 +89,40 @@ let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 let chosen = ["LiteTheme": "B3D7FF", "GLG-Lite": "B3D7FF", "Manteuffel": "B3D7FF", "TransparentTheme": "B3D7FF", "SolarizedLite": "B3D7FF",
               "DarkTheme": "3F638B", "PreTeXt-Dark": "3F638B", "Dracula": "44475A", "SolarizedDark": "274642",
               "TeX2img Lite": "B3D7FF", "TeX2img Dark": "264F78"]
+// The themes based on those of CotEditor (TeXShop 6.00) keep CotEditor's switches: (the cursor uses the system color, the
+// selection uses the system color, the selection color). A selection color kept only for the switch turned off is
+// TeXShop's for the appearance where CotEditor's could not be read under the text; a selection of the theme's own is
+// made lighter or darker where the syntax colors could not be read on it.
+let cotEditor: [String: (Bool, Bool, String)] = [
+    "Anura": (true, true, "A7CAFF"), "Anura (Dark)": (true, true, "3F638B"), "Classic": (true, true, "A7CAFF"),
+    "Classic (Dark)": (true, true, "3F638B"), "Dendrobates": (true, true, "A7CAFF"), "Dendrobates (Dark)": (true, true, "314F78"),
+    "Kawazu": (true, false, "DDE6D9"), "Lakritz": (true, false, "393823"), "Mono": (false, true, "A7CAFF"),
+    "Note": (false, false, "EBD74E"), "Printen": (false, false, "453D2D"), "Pulse": (false, false, "324A59"),
+    "Resinifictrix": (false, false, "C5D3D9"), "Resinifictrix (Dark)": (false, false, "3B4347"),
+]
 let store = ThemeStore(directory: folder)
-check(Set(store.titles()) == Set(chosen.keys), "the bundled themes: \(store.titles())")
-for (title, hex) in chosen {
+check(Set(store.titles()) == Set(chosen.keys).union(cotEditor.keys) && store.titles().count == 25, "the bundled themes: \(store.titles())")
+var expected: [String: (Bool, Bool, String)] = cotEditor
+for (title, hex) in chosen { expected[title] = (false, true, hex) }
+for (title, (cursor, selection, hex)) in expected {
     guard let theme = store.read(title: title) else { check(false, "\(title) readable"); continue }
-    check(theme[cursorKey] as? Bool == false && theme[selectionKey] as? Bool == true, "\(title) switches")
+    check(theme[cursorKey] as? Bool == cursor && theme[selectionKey] as? Bool == selection, "\(title) switches")
     let c = ThemePalette.components(theme, key: "EditorSelection") ?? []
     check(c.count == 4 && c[3] == 1 && c.prefix(3).map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined() == hex, "\(title) selection \(c)")
+    // Readable whether the switches are on or off: the text on the selection of the theme, the cursor of the theme on the
+    // background (TeX2img Dark and the themes from before the switches use the system's selection: the text on theirs is
+    // checked as before).
+    let text = ThemePalette.color(.text, in: theme, dark: false), background = ThemePalette.color(.background, in: theme, dark: false)
+    let selected = ThemePalette.color(.selection, in: theme, dark: false), cursorColor = ThemePalette.color(.cursor, in: theme, dark: false)
+    if cotEditor[title] != nil {
+        check(ThemePairs.contrast(text, selected) >= 3, "\(title): the text on its selection \(ThemePairs.contrast(text, selected))")
+        check(ThemePairs.contrast(cursorColor, background) >= 4.5, "\(title): its cursor on the background \(ThemePairs.contrast(cursorColor, background))")
+        // The theme's own file names what it is based on and where its license is.
+        let head = (try? String(contentsOf: store.url(forTitle: title)!, encoding: .utf8))?.prefix(600) ?? ""
+        check(head.contains("Based on the theme \"\(title)\" of CotEditor by 1024jp") && head.contains("Apache License")
+              && head.contains("Licenses/CotEditor Themes.txt in TeX2img"), "\(title) says what it is based on")
+        check(theme["Title"] as? String == title, "\(title): Title is the file name")
+    }
 }
 if failures == 0 { print("PASS: theme selection color and system color switches") }
 exit(failures == 0 ? 0 : 1)
