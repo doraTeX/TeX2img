@@ -1140,6 +1140,66 @@ pane.stopKeySearch()
 keyTable.selectRowIndexes(IndexSet(integer: rowOf(save)), byExtendingSelection: false)
 check(restoreButton?.isEnabled == true && statusText().contains("⌘S"), "another command can be changed: \(statusText())")
 
+// Function search lists, in gray, a menu item with a shortcut and no command, such as one AppKit adds; an item with
+// neither is left out. Such a row, like Enter Full Screen, links to App Shortcuts of System Settings (TeXShop 6.00).
+let windowMenu = add("Window", NSMenu())
+let minimizeAll = windowMenu.addItem(withTitle: "Minimize All", action: NSSelectorFromString("_minimizeAll:"), keyEquivalent: "m")
+minimizeAll.keyEquivalentModifierMask = [.option, .command]
+let bringAll = windowMenu.addItem(withTitle: "Bring All to Front", action: NSSelectorFromString("_bringAllToFront:"), keyEquivalent: "")
+shortcutStore = relaunch()
+pane.store = shortcutStore
+putPaneInWindow()
+pane.reloadCommands()
+check(shortcutStore.commands.allSatisfy { $0.item !== minimizeAll }, "Minimize All is not a command")
+let minimizeRow = rowOf(minimizeAll)
+check(minimizeRow >= 0 && rowOf(bringAll) < 0, "the item with a key is listed, the item without one is not")
+check(minimizeRow == keyTable.numberOfRows - 1 && rowOf(fullScreen) < minimizeRow, "rows in menu order")
+let minimizeCells = [0, 1].map { pane.tableView(keyTable, viewFor: keyTable.tableColumns[$0], row: minimizeRow) as? NSTextField }
+check(minimizeCells[0]?.stringValue == "Window › Minimize All" && minimizeCells[1]?.stringValue == "⌥⌘M"
+      && minimizeCells.allSatisfy { $0?.textColor == .disabledControlTextColor }, "the row is gray: \(minimizeCells.map { $0?.stringValue ?? "" })")
+func systemSettingsField(_ name: String) -> NSTextField? {
+    all(NSTextField.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.system-settings\(name)" }
+}
+func systemSettingsShown() -> [Bool] { ["-arrow", "", "-guide"].map { systemSettingsField($0)?.isHidden == false } }
+keyTable.selectRowIndexes(IndexSet(integer: minimizeRow), byExtendingSelection: false)
+check(statusText() == NSLocalizedString("Cannot Be Changed", comment: "") && restoreButton?.isEnabled == false
+      && systemSettingsShown() == [true, true, true], "a gray row cannot be changed and links to System Settings: \(statusText()) \(systemSettingsShown())")
+pane.beginRecording(at: minimizeRow)
+check(!pane.isRecording, "a gray row is not recorded")
+let linkField = systemSettingsField("")
+let linkURL = linkField.flatMap { $0.attributedStringValue.attribute(.link, at: 0, effectiveRange: nil) as? URL }
+check(linkURL?.absoluteString == "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts"
+      && linkField?.stringValue == NSLocalizedString("Change in System Settings…", comment: "")
+      && linkField?.stringValue.hasPrefix("Change") == (language == "en"), "the link opens Keyboard Shortcuts: \(linkURL?.absoluteString ?? "none")")
+check(systemSettingsField("-arrow")?.cell?.isAccessibilityElement() == false, "the arrow is not read out")
+check(systemSettingsField("-guide")?.stringValue.contains(language == "ja" ? "アプリのショートカット" : "App Shortcuts") == true, "the guide names App Shortcuts")
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(fullScreen)), byExtendingSelection: false)
+check(systemSettingsShown() == [true, true, true], "Enter Full Screen links to System Settings")
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(save)), byExtendingSelection: false)
+check(systemSettingsShown() == [false, false, false] && statusText().contains("⌘S"), "a command that can be changed has no link")
+for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+    putPaneInWindow()
+    keyTable.selectRowIndexes(IndexSet(integer: rowOf(minimizeAll)), byExtendingSelection: false)
+    keyTable.scrollRowToVisible(rowOf(minimizeAll))
+    render(pane.view, width: 560, appearance: appearance, to: output.appendingPathComponent("system-settings-\(language)-\(appearance == .aqua ? "light" : "dark").png"))
+}
+putPaneInWindow()
+// Words of the function search find the gray row.
+let searchField = all(NSSearchField.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.function" }!
+searchField.stringValue = "minimize"
+pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
+check(keyTable.numberOfRows == 1 && rowOf(minimizeAll) == 0, "the search finds the gray row: \(keyTable.numberOfRows)")
+searchField.stringValue = ""
+pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
+// Key search: the selected match that cannot be changed links to System Settings too.
+_ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
+    control.selectedSegment = 1
+    _ = control.target?.perform(control.action, with: control)
+}
+check(pane.handleKeySearchEvent(key("m", [.option, .command], code: 46)) && keyTable.numberOfRows == 1
+      && systemSettingsShown() == [true, true, true], "key search links a match that cannot be changed")
+pane.stopKeySearch()
+
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
 

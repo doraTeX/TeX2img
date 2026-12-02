@@ -301,6 +301,8 @@
 "Matches: %ld" = "該当：%ld件";
 "Assigned" = "割り当て中";
 "Cannot Be Changed" = "変更不可";
+"Change in System Settings…" = "システム設定で変更…";
+"To change it in System Settings, choose “App Shortcuts” in the sidebar." = "システム設定で変えるときは，サイドバーで「アプリのショートカット」を選びます。";
 "This shortcut is inactive because it conflicts with “%@” (%@)." = "「%@」（%@）と重なるため，このショートカットは働きません。";
 "Restore all keyboard shortcuts?" = "すべてのキーボードショートカットをデフォルトに戻しますか？";
 "Custom menu shortcuts will be removed." = "変更したメニューのショートカットは削除されます。";
