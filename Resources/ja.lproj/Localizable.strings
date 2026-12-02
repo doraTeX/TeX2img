@@ -303,6 +303,9 @@
 "Cannot Be Changed" = "変更不可";
 "Change in System Settings…" = "システム設定で変更…";
 "To change it in System Settings, choose “App Shortcuts” in the sidebar." = "システム設定で変えるときは，サイドバーで「アプリのショートカット」を選びます。";
+"This shortcut does not reach TeX2img because macOS uses it for “%@”." = "macOSの「%@」と重なるため，TeX2imgに届きません。";
+"This shortcut does not reach TeX2img because macOS uses it." = "macOSのショートカットと重なるため，TeX2imgに届きません。";
+"Choose “%@” in the sidebar." = "サイドバーで「%@」を選びます。";
 "Filter Shortcuts" = "ショートカットを絞り込む";
 "Filter Shortcuts: %@" = "ショートカットを絞り込む：%@";
 "Shortcut Filter: All" = "すべて";

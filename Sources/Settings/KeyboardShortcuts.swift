@@ -274,6 +274,16 @@ enum ShortcutKeys {
         return bindings
     }
 
+    /// The characters a key of a keyboard layout types with these modifiers; empty when none.
+    static func layoutCharacters(_ data: CFData?, keyCode: UInt16, flags: NSEvent.ModifierFlags, keyboardType: UInt32) -> String {
+        var state = 0
+        if flags.contains(.command) { state |= cmdKey }
+        if flags.contains(.shift) { state |= shiftKey }
+        if flags.contains(.option) { state |= optionKey }
+        if flags.contains(.control) { state |= controlKey }
+        return translate(data, keyCode: keyCode, modifierState: UInt32(state >> 8), keyboardType: keyboardType) ?? ""
+    }
+
     /// Spellings under which a default shortcut can be typed on the current layout. Used only to refuse
     /// restoring a default that a custom assignment already takes.
     static func restorationBindings(key: String, modifiers: NSEvent.ModifierFlags) -> [ShortcutBinding] {
@@ -285,12 +295,7 @@ enum ShortcutKeys {
         guard let data = layoutData(source) else { return bindings }
         let keyboardType = UInt32(LMGetKbdType())
         func characters(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> String {
-            var state = 0
-            if flags.contains(.command) { state |= cmdKey }
-            if flags.contains(.shift) { state |= shiftKey }
-            if flags.contains(.option) { state |= optionKey }
-            if flags.contains(.control) { state |= controlKey }
-            return translate(data, keyCode: code, modifierState: UInt32(state >> 8), keyboardType: keyboardType) ?? ""
+            layoutCharacters(data, keyCode: code, flags: flags, keyboardType: keyboardType)
         }
         // Constructs events for comparison only; nothing is posted.
         for code in UInt16(0)..<128 where ![66, 68, 70, 72, 73, 74, 77].contains(code) {
@@ -353,6 +358,10 @@ final class ShortcutStore {
     private var settleCheckPending = false
     private var settleRounds = 0
     private var observers: [NSObjectProtocol] = []
+    /// Items whose key a shortcut of macOS takes first: the key the item would show and that shortcut. An Option
+    /// alternate of such an item, or the item such an alternate belongs to, is here too without a shortcut: its key still
+    /// works (performHeldKey), but the menu does not show it, or the two would not be one line (TeXShop 6.00).
+    private var systemTaken: [ObjectIdentifier: (item: NSMenuItem, binding: ShortcutBinding, shortcut: SystemShortcut?)] = [:]
 
     final class BindingSet {
         let bindings: Set<ShortcutBinding>
@@ -375,8 +384,10 @@ final class ShortcutStore {
         // AppKit shows other keys on another keyboard layout; conflicts are worked out again with them. A layout chosen
         // while TeX2img was in the background is noticed when it comes to the front.
         for name in [NSTextInputContext.keyboardSelectionDidChangeNotification, NSApplication.didBecomeActiveNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 self?.keyboardLayoutChanged()
+                // Back from System Settings, a shortcut of macOS turned on or off gives its key to the menu or takes it.
+                if notification.name == NSApplication.didBecomeActiveNotification { self?.refreshForSystemShortcuts() }
             })
         }
     }
@@ -476,6 +487,8 @@ final class ShortcutStore {
 
     /// The key of a command as the list of Settings shows it.
     func shownBinding(for command: ShortcutCommand) -> ShortcutBinding {
+        // A key macOS takes first is still the command's key, which the menu does not show.
+        if command.item.keyEquivalent.isEmpty, let taken = systemTaken[ObjectIdentifier(command.item)] { return taken.binding }
         if command.item.keyEquivalent.isEmpty || !commandHoldsDefault(command) { return ShortcutKeys.shownBinding(command.item) }
         return shownDefault(for: command)
     }
@@ -759,7 +772,73 @@ final class ShortcutStore {
         itemBindings = bindings
         if assignedLayout == nil { assignedLayout = ShortcutKeys.keyboardLayoutID() }
         unavailableCommands = unavailable
+        takeSystemShortcutKeys()
         resumeLearning()
+    }
+
+    /// A key that a turned-on shortcut of macOS has never reaches TeX2img: the menu does not show it, while Settings ›
+    /// Keyboard keeps it as the command's key, so that no other command takes it, and says which shortcut of macOS has it
+    /// (TeXShop 6.00). The next assignment gives the key back to the menu when macOS no longer has it.
+    private func takeSystemShortcutKeys() {
+        var taken: [ObjectIdentifier: (item: NSMenuItem, binding: ShortcutBinding, shortcut: SystemShortcut?)] = [:]
+        var takenKeys: [(NSMenuItem, String)] = []
+        systemTaken = [:]
+        let system = SystemShortcuts.current
+        for command in commands where !command.managedBySystem && !command.item.keyEquivalent.isEmpty {
+            let shown = shownBinding(for: command)
+            guard let shortcut = system.shortcut(forKey: shown.key, modifiers: shown.modifiers) else { continue }
+            taken[ObjectIdentifier(command.item)] = (command.item, shown, shortcut)
+            takenKeys.append((command.item, command.item.keyEquivalent))
+            command.item.keyEquivalent = ""
+        }
+        // AppKit makes an item and its Option alternate one line only while both have the same key: with no key on one of
+        // them, both show at all times. The other items of that line give up showing their key too.
+        for (item, key) in takenKeys {
+            guard let menu = item.menu else { continue }
+            var first = menu.index(of: item)
+            guard first >= 0 else { continue }
+            while first > 0 && menu.item(at: first)!.isAlternate { first -= 1 }
+            var last = first
+            while last + 1 < menu.numberOfItems && menu.item(at: last + 1)!.isAlternate { last += 1 }
+            for index in first...last {
+                let partner = menu.item(at: index)!
+                guard partner !== item, taken[ObjectIdentifier(partner)] == nil, !partner.keyEquivalent.isEmpty,
+                      partner.keyEquivalent.caseInsensitiveCompare(key) == .orderedSame,
+                      // Only a command gets its key back when the menu is assigned again.
+                      let command = commands.first(where: { $0.item === partner }), !command.managedBySystem else { continue }
+                taken[ObjectIdentifier(partner)] = (partner, shownBinding(for: command), nil)
+                partner.keyEquivalent = ""
+            }
+        }
+        systemTaken = taken
+    }
+
+    /// The shortcut of macOS that takes the command's key first, so that the menu does not show it; nil when none.
+    func systemShortcut(taking command: ShortcutCommand) -> SystemShortcut? {
+        guard command.item.keyEquivalent.isEmpty else { return nil }
+        return systemTaken[ObjectIdentifier(command.item)]?.shortcut
+    }
+
+    /// The item whose key the menu does not show to keep it one line with its Option alternate, for this key press.
+    func heldItem(for event: NSEvent) -> NSMenuItem? {
+        guard !systemTaken.isEmpty else { return nil }
+        let pressed = ShortcutKeys.eventBindings(event, unshifted: event.charactersIgnoringModifiers(applying: []))
+        return systemTaken.values.first { $0.shortcut == nil && $0.item.keyEquivalent.isEmpty && pressed.contains($0.binding) }?.item
+    }
+
+    /// A key the menu does not show only to keep an item one line with its Option alternate still does the item's
+    /// command, after the key window, as the menu's keys come.
+    func performHeldKey(_ event: NSEvent) -> Bool {
+        guard let item = heldItem(for: event), NSApp.modalWindow == nil else { return false }
+        if NSApp.keyWindow?.performKeyEquivalent(with: event) == true { return true }
+        item.menu?.update()
+        guard item.isEnabled, let action = item.action else { return false }
+        return NSApp.sendAction(action, to: item.target, from: item)
+    }
+
+    /// Reads the shortcuts of macOS again, and assigns the menu again when they changed.
+    func refreshForSystemShortcuts() {
+        if SystemShortcuts.reload() { refreshMenu() }
     }
 
     /// A recorded key is assigned as recorded: it was typed on the current layout, and must not be adapted again.
@@ -785,7 +864,8 @@ final class ShortcutStore {
         guard !binding.key.isEmpty else { return [] }
         var matches: [ShortcutMatch] = []
         ShortcutKeys.visit(menu) { item, path in
-            guard item !== excluded, item.submenu == nil, !item.keyEquivalent.isEmpty,
+            // An item whose key macOS takes first keeps the key as its own: another command cannot have it.
+            guard item !== excluded, item.submenu == nil, !item.keyEquivalent.isEmpty || systemTaken[ObjectIdentifier(item)] != nil,
                   ShortcutKeys.shownBinding(item) == binding || itemBindings.object(forKey: item)?.bindings.contains(binding) == true else { return }
             matches.append(ShortcutMatch(path: path, item: item, command: commands.first { $0.item === item }, winner: matches.isEmpty))
         }
@@ -918,5 +998,259 @@ final class ShortcutStore {
 private extension NSEvent {
     func charactersIgnoringModifiers(applying flags: NSEvent.ModifierFlags) -> String? {
         characters(byApplyingModifiers: flags)
+    }
+}
+
+// MARK: Shortcuts of macOS
+
+/// A turned-on shortcut of macOS (System Settings › Keyboard › Keyboard Shortcuts…). macOS takes its key before any
+/// application, so a TeX2img command with the same key never gets it (TeXShop 6.00).
+struct SystemShortcut: Equatable {
+    /// The item and its group as System Settings names them in the language of TeX2img's interface; nil when unknown.
+    let name: String?
+    let category: String?
+    /// The key as menu items give it, in every spelling the current keyboard layout allows.
+    let bindings: [ShortcutBinding]
+}
+
+/// The turned-on shortcuts of macOS. Until useSystemShortcuts() is called (at launch) there are none, so that tests
+/// never depend on the Mac they run on; a test gives its own entries with entriesProvider.
+final class SystemShortcuts {
+    /// A shortcut as CopySymbolicHotKeys gives it: a virtual key code and Carbon modifiers, with System Settings' names.
+    struct Entry: Equatable {
+        let code: UInt16
+        let modifiers: UInt32
+        var name: String?
+        var category: String?
+    }
+
+    /// The keyboard layout the keys are on: its identifier, key layout data and keyboard type.
+    typealias Layout = (identifier: String, data: CFData?, keyboardType: UInt32)
+
+    /// Entries for tests, read at the next reload(); nil reads the shortcuts of macOS (once useSystemShortcuts() was called).
+    static var entriesProvider: (() -> [Entry])?
+    /// The keyboard layout for tests; nil is the current input source.
+    static var layoutProvider: (() -> Layout)?
+    private static var readsSystemShortcuts = false
+    private static var currentShortcuts: SystemShortcuts?
+
+    let entries: [Entry]
+    let shortcuts: [SystemShortcut]
+    /// The keyboard layout the keys were read on: another layout reads them again (current).
+    let layout: String
+
+    private init(entries: [Entry], shortcuts: [SystemShortcut], layout: String) {
+        self.entries = entries
+        self.shortcuts = shortcuts
+        self.layout = layout
+    }
+
+    static var current: SystemShortcuts {
+        // The same shortcuts of macOS are other keys of TeX2img on another keyboard layout.
+        guard let shortcuts = currentShortcuts else { reload(); return currentShortcuts! }
+        if shortcuts.layout != currentLayout().identifier { currentShortcuts = make(shortcuts.entries) }
+        return currentShortcuts!
+    }
+
+    /// Reads the shortcuts of macOS from now on.
+    static func useSystemShortcuts() {
+        readsSystemShortcuts = true
+        reload()
+    }
+
+    /// Reads the shortcuts again; true when they, or the keyboard layout they were read on, differ from those before.
+    @discardableResult static func reload() -> Bool {
+        let entries = entriesProvider?() ?? (readsSystemShortcuts ? systemEntries() : [])
+        let previous = currentShortcuts
+        let shortcuts = make(entries)
+        currentShortcuts = shortcuts
+        return previous?.entries != entries || previous?.layout != shortcuts.layout
+    }
+
+    /// The shortcut of macOS that a menu item with this key would never get; nil when none.
+    func shortcut(forKey key: String, modifiers: NSEvent.ModifierFlags) -> SystemShortcut? {
+        guard !key.isEmpty else { return nil }
+        let binding = ShortcutBinding(key, modifiers)
+        return shortcuts.first { $0.bindings.contains(binding) }
+    }
+
+    private static func currentLayout() -> Layout {
+        if let layoutProvider { return layoutProvider() }
+        let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
+        // The layout data lives as long as the input sources do.
+        let data = source.flatMap { source in
+            TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData).map { Unmanaged<CFData>.fromOpaque($0).takeUnretainedValue() }
+        }
+        return (ShortcutKeys.keyboardLayoutID(), data, UInt32(LMGetKbdType()))
+    }
+
+    private static func make(_ entries: [Entry]) -> SystemShortcuts {
+        let layout = currentLayout()
+        let shortcuts = entries.compactMap { entry -> SystemShortcut? in
+            let bindings = Self.bindings(code: entry.code, carbonModifiers: entry.modifiers, layout: layout.data, keyboardType: layout.keyboardType)
+            return bindings.isEmpty ? nil : SystemShortcut(name: entry.name, category: entry.category, bindings: bindings)
+        }
+        return SystemShortcuts(entries: entries, shortcuts: shortcuts, layout: layout.identifier)
+    }
+
+    // Carbon's modifier bits (CopySymbolicHotKeys) and the Globe key, kEventKeyModifierFnMask.
+    static let carbonGlobe: UInt32 = 1 << 17
+
+    static func flags(fromCarbon modifiers: UInt32) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        if modifiers & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        if modifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if modifiers & UInt32(controlKey) != 0 { flags.insert(.control) }
+        return flags
+    }
+
+    private static func carbon(fromFlags value: UInt) -> UInt32 {
+        let flags = NSEvent.ModifierFlags(rawValue: value)
+        var modifiers: UInt32 = 0
+        if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
+        if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
+        if flags.contains(.option) { modifiers |= UInt32(optionKey) }
+        if flags.contains(.control) { modifiers |= UInt32(controlKey) }
+        if flags.contains(.function) { modifiers |= carbonGlobe }
+        return modifiers
+    }
+
+    /// Keys that are not characters, by virtual key code, as AppKit names them.
+    private static let functionKeys: [UInt16: Int] = [
+        122: NSF1FunctionKey, 120: NSF2FunctionKey, 99: NSF3FunctionKey, 118: NSF4FunctionKey, 96: NSF5FunctionKey,
+        97: NSF6FunctionKey, 98: NSF7FunctionKey, 100: NSF8FunctionKey, 101: NSF9FunctionKey, 109: NSF10FunctionKey,
+        103: NSF11FunctionKey, 111: NSF12FunctionKey, 105: NSF13FunctionKey, 107: NSF14FunctionKey, 113: NSF15FunctionKey,
+        106: NSF16FunctionKey, 64: NSF17FunctionKey, 79: NSF18FunctionKey, 80: NSF19FunctionKey, 90: NSF20FunctionKey,
+        123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey, 125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey,
+        115: NSHomeFunctionKey, 119: NSEndFunctionKey, 116: NSPageUpFunctionKey, 121: NSPageDownFunctionKey,
+        117: NSDeleteFunctionKey, 114: NSHelpFunctionKey, 36: 0x0d, 76: 0x03, 48: 0x09, 51: 0x08, 53: 0x1b,
+    ]
+
+    /// The bindings of a key of macOS: its virtual key code and Carbon modifiers on a keyboard layout. A character key
+    /// with the Globe key is a key no TeX2img command has: none.
+    static func bindings(code: UInt16, carbonModifiers: UInt32, layout: CFData?, keyboardType: UInt32) -> [ShortcutBinding] {
+        guard code < 128 else { return [] }
+        let flags = self.flags(fromCarbon: carbonModifiers)
+        if let function = functionKeys[code], let scalar = Unicode.Scalar(function) {
+            // The Globe key comes with these keys by themselves; it changes nothing.
+            return [ShortcutBinding(String(Character(scalar)), flags)]
+        }
+        // A character key with the Globe key is a key TeX2img's commands never have (globeRecordingRefusal).
+        if carbonModifiers & carbonGlobe != 0 { return [] }
+        // As the recorder reads the key pressed (eventBindings), so that ⇧⌘/ is also ⌘? on a US layout.
+        let characters = ShortcutKeys.layoutCharacters(layout, keyCode: code, flags: flags, keyboardType: keyboardType)
+        let ignoring = ShortcutKeys.layoutCharacters(layout, keyCode: code, flags: flags.intersection(.shift), keyboardType: keyboardType)
+        let plain = ShortcutKeys.layoutCharacters(layout, keyCode: code, flags: [], keyboardType: keyboardType)
+        guard !ignoring.isEmpty,
+              let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: characters, charactersIgnoringModifiers: ignoring, isARepeat: false, keyCode: code)
+        else { return [] }
+        return ShortcutKeys.eventBindings(event, unshifted: plain)
+    }
+
+    /// System Settings' tables: an item has its number ("sybmolichotkey", as the tables spell it), its English name and
+    /// default key; Mission Control's desktops come from a table of their own.
+    private static func visitTable(_ node: Any?, category: String?, _ visit: ([String: Any], String?) -> Void) {
+        if let list = node as? [Any] { for child in list { visitTable(child, category: category, visit) }; return }
+        guard let item = node as? [String: Any] else { return }
+        if item["sybmolichotkey"] != nil { visit(item, category) }
+        // A group at the top names the category; its subgroups keep it.
+        let inner = category ?? (item["name"] as? String)?.replacingOccurrences(of: "DO_NOT_LOCALIZE: ", with: "")
+        for children in ["elements", "children", "items"] where item[children] != nil { visitTable(item[children], category: inner, visit) }
+    }
+
+    /// System Settings' names: each symbolic hot key number with its name and group (English), from its tables.
+    static func namesInTables(_ tables: [[String: Any]]) -> [Int: (name: String, category: String)] {
+        var names: [Int: (name: String, category: String)] = [:]
+        for table in tables {
+            visitTable(table["items"], category: table["category"] as? String) { item, category in
+                guard let name = (item["name"] as? String)?.replacingOccurrences(of: "DO_NOT_LOCALIZE: ", with: ""), !name.isEmpty else { return }
+                for field in ["sybmolichotkey", "slow_sybmolichotkey", "prefs_sybmolichotkey"] {
+                    if let number = (item[field] as? NSNumber)?.intValue, names[number] == nil { names[number] = (name, category ?? "") }
+                }
+            }
+        }
+        return names
+    }
+
+    /// The number of the shortcut that has this key now: the saved key (com.apple.symbolichotkeys) or else the default.
+    static func number(code: UInt16, carbonModifiers: UInt32, saved: [String: Any], tables: [[String: Any]]) -> Int? {
+        let wanted = carbonModifiers & (UInt32(cmdKey) | UInt32(shiftKey) | UInt32(optionKey) | UInt32(controlKey) | carbonGlobe)
+        // A saved key decides for its number: one turned off or moved is not the one that has the key.
+        for (number, value) in saved {
+            guard let entry = value as? [String: Any], (entry["enabled"] as? NSNumber)?.boolValue == true,
+                  let parameters = (entry["value"] as? [String: Any])?["parameters"] as? [NSNumber], parameters.count >= 3 else { continue }
+            if parameters[1].uint16Value == code && carbon(fromFlags: parameters[2].uintValue) == wanted { return Int(number) }
+        }
+        var found: Int?
+        for table in tables {
+            visitTable(table["items"], category: nil) { item, _ in
+                guard found == nil, let number = (item["sybmolichotkey"] as? NSNumber)?.intValue, saved[String(number)] == nil,
+                      (item["enabled"] as? NSNumber)?.boolValue != false else { return }
+                if (item["key"] as? NSNumber)?.uint16Value == code && carbon(fromFlags: (item["modifier"] as? NSNumber)?.uintValue ?? 0) == wanted {
+                    found = number
+                }
+            }
+        }
+        return found
+    }
+
+    /// The turned-on shortcuts with a key from CopySymbolicHotKeys' list, the saved keys (com.apple.symbolichotkeys'
+    /// AppleSymbolicHotKeys), System Settings' tables (["items": the table, "category": for a table with no groups]) and
+    /// its translations.
+    static func entries(hotKeys: [[String: Any]], saved: [String: Any], tables: [[String: Any]], localize: (String) -> String?) -> [Entry] {
+        let names = namesInTables(tables)
+        // With System Settings' tables at hand, a shortcut they do not name is one System Settings does not show and that
+        // could not be told; without them, every shortcut counts, without a name.
+        let named = !names.isEmpty
+        var entries: [Entry] = []
+        for hotKey in hotKeys {
+            guard (hotKey[kHISymbolicHotKeyEnabled as String] as? NSNumber)?.boolValue == true,
+                  let code = (hotKey[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint16Value, code < 128 else { continue }
+            let modifiers = (hotKey[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value ?? 0
+            let english = number(code: code, carbonModifiers: modifiers, saved: saved, tables: tables).flatMap { names[$0] }
+            if named && english == nil { continue }
+            // Window management (Minimize, Fill, tiles) works on the window in front as the application's own Window menu
+            // does, Command-M being the key of both: it takes no key from TeX2img.
+            if english?.category == "Windows" { continue }
+            var entry = Entry(code: code, modifiers: modifiers)
+            if let english {
+                entry.name = localize(english.name)
+                if !english.category.isEmpty { entry.category = localize(english.category) }
+            }
+            entries.append(entry)
+        }
+        return entries
+    }
+
+    private static let keyboardSettingsResources = "/System/Library/ExtensionKit/Extensions/KeyboardSettings.appex/Contents/Resources"
+
+    /// The tables of System Settings. Not an API of macOS: when they are missing or changed, the shortcuts have no names.
+    private static let keyboardSettingsTables: [[String: Any]] = {
+        var tables: [[String: Any]] = []
+        if let general = NSArray(contentsOfFile: keyboardSettingsResources + "/en.lproj/DefaultShortcutsTable.xml") { tables.append(["items": general]) }
+        if let spaces = NSArray(contentsOfFile: keyboardSettingsResources + "/DefaultSpacesShortcuts.xml") {
+            tables.append(["items": spaces, "category": "Expose and Spaces"])
+        }
+        return tables
+    }()
+
+    /// System Settings' names in the language of TeX2img's interface.
+    private static let localizedNames: [String: Any] = {
+        let all = NSDictionary(contentsOfFile: keyboardSettingsResources + "/DefaultShortcutsTable.loctable") as? [String: Any] ?? [:]
+        let language = Bundle.main.preferredLocalizations.first ?? "en"
+        let names = ["Base": "en", "pt": "pt_BR", "pt-PT": "pt_PT"]
+        return all[names[language] ?? language] as? [String: Any] ?? all["en"] as? [String: Any] ?? [:]
+    }()
+
+    /// The turned-on shortcuts of macOS with a key (CopySymbolicHotKeys), named after System Settings when it tells.
+    /// The saved keys are only read.
+    static func systemEntries() -> [Entry] {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr, let hotKeys = list?.takeRetainedValue() as? [[String: Any]] else { return [] }
+        CFPreferencesAppSynchronize("com.apple.symbolichotkeys" as CFString)
+        let saved = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: Any] ?? [:]
+        return entries(hotKeys: hotKeys, saved: saved, tables: keyboardSettingsTables) { localizedNames[$0] as? String }
     }
 }

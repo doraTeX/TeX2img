@@ -166,6 +166,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var updateCheckSwitch: NSSwitch!
     var settingsDependentRows: [SettingsDependentRow: SettingsRowView] = [:]
     var shortcutPane: ShortcutPaneController!
+    /// Does the command of a key the menu leaves out to keep an item one line with its Option alternate.
+    var heldKeyMonitor: Any?
 
     var cuiToolInstallButton: NSButton!
     var cuiToolStatusView: NSImageView!

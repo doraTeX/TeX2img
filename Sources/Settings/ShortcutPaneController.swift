@@ -318,6 +318,10 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     private let systemSettingsArrow = ShortcutPaneController.systemSettingsArrowField()
     private let systemSettingsLink = ShortcutPaneController.systemSettingsLinkField()
     private let systemSettingsGuide = ShortcutPaneController.systemSettingsGuideField()
+    /// The guide's line. For a key macOS takes, the arrow and the link follow the guide, so that the warning has its line
+    /// to itself.
+    private let guideLine = NSStackView()
+    private var linkFollowsGuide = false
 
     override init() {
         searchMode = NSSegmentedControl(labels: [NSLocalizedString("Search by Function", comment: ""), NSLocalizedString("Search by Key", comment: "")],
@@ -413,8 +417,15 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         status.setCustomSpacing(8, after: systemSettingsArrow)
         status.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         statusText.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        // The words are no wider than the pane allows (updateStatus); the hugging line must not squeeze them further.
+        statusText.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultHigh.rawValue + 1), for: .horizontal)
+        guideLine.orientation = .horizontal
+        guideLine.alignment = .firstBaseline
+        guideLine.identifier = NSUserInterfaceItemIdentifier("shortcut.system-settings-guide-line")
+        guideLine.addView(systemSettingsGuide, in: .center)
+        guideLine.isHidden = true
         // Hidden, the guide leaves the column the height of the status line alone.
-        let statusColumn = NSStackView(views: [status, systemSettingsGuide])
+        let statusColumn = NSStackView(views: [status, guideLine])
         statusColumn.orientation = .vertical
         statusColumn.alignment = .centerX
         statusColumn.spacing = 2
@@ -756,6 +767,24 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
                       owner.path, shownKey(owner.item, command: owner.command))
     }
 
+    /// Why a command's key never reaches TeX2img: a turned-on shortcut of macOS has it. nil when none does (TeXShop 6.00).
+    private func systemReason(for command: ShortcutCommand?) -> String? {
+        guard let command, let shortcut = store?.systemShortcut(taking: command) else { return nil }
+        if let name = shortcut.name, !name.isEmpty {
+            return String(format: NSLocalizedString("This shortcut does not reach TeX2img because macOS uses it for “%@”.", comment: ""), name)
+        }
+        return NSLocalizedString("This shortcut does not reach TeX2img because macOS uses it.", comment: "")
+    }
+
+    /// The warning under a row: why a key-search match does not run, or which shortcut of macOS takes a command's key.
+    private func warning(at row: Int) -> String? {
+        if showsKeyResults {
+            guard searchMatches.indices.contains(row) else { return nil }
+            return inactiveReason(for: searchMatches[row]) ?? systemReason(for: searchMatches[row].command)
+        }
+        return systemReason(for: functionRow(at: row)?.command)
+    }
+
     // Ordinary rows draw their text 2pt inside the cell; the warning row lines up with them.
     private static let warningIndent: CGFloat = 2, warningGap: CGFloat = 2, warningBottom: CGFloat = 4, warningSpacing: CGFloat = 4
 
@@ -787,9 +816,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        guard showsKeyResults, searchMatches.indices.contains(row), let reason = inactiveReason(for: searchMatches[row]) else {
-            return tableView.rowHeight
-        }
+        guard let reason = warning(at: row) else { return tableView.rowHeight }
         let warning = Self.warningLine(reason)
         guard let note = warning.arrangedSubviews.last as? NSTextField, let cell = note.cell else { return tableView.rowHeight }
         let path = NSTextField(labelWithString: " ")
@@ -802,7 +829,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func tableViewColumnDidResize(_ notification: Notification) {
-        guard showsKeyResults, table.numberOfRows > 0 else { return }
+        guard table.numberOfRows > 0 else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<table.numberOfRows))
@@ -818,7 +845,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
             guard searchMatches.indices.contains(row) else { return nil }
             let match = searchMatches[row]
             command = match.command
-            reason = inactiveReason(for: match)
+            reason = warning(at: row)
             // The row that runs: a command Settings can change says Assigned; a command macOS keeps, and a menu item
             // with no command, say they cannot be changed (TeXShop 6.00).
             let status = Self.cannotChange(command) ? NSLocalizedString("Cannot Be Changed", comment: "") : NSLocalizedString("Assigned", comment: "")
@@ -828,6 +855,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
             guard let functionRow = functionRow(at: row) else { return nil }
             command = functionRow.command
             text = isCommand ? functionRow.path : shownKey(functionRow.item, command: command)
+            reason = isCommand ? systemReason(for: command) : nil
         }
         if !isCommand, let command, command === editingCommand { return recordingCell }
         let unchangeable = Self.cannotChange(command)
@@ -841,6 +869,11 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = isCommand ? text : command?.path ?? text
         guard isCommand, let reason else { return label }
+        return cell(with: label, warning: reason)
+    }
+
+    /// A command's name with the warning line under it.
+    private func cell(with label: NSTextField, warning reason: String) -> NSView {
         let cell = NSView()
         cell.identifier = NSUserInterfaceItemIdentifier("shortcut.inactive-command")
         let warning = Self.warningLine(reason)
@@ -1039,9 +1072,11 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     private func updateRecorder() {
         guard let command = editingCommand else { return }
         // An empty field, as in Xcode, for a command without a shortcut (the list shows a dash).
-        let current = command.item.keyEquivalent.isEmpty ? "" : shownKey(command.item, command: command)
+        // A key macOS takes first is still the command's, though the menu does not show it.
+        let hasKey = !(store?.shownBinding(for: command).key.isEmpty ?? command.item.keyEquivalent.isEmpty)
+        let current = hasKey ? shownKey(command.item, command: command) : ""
         recorder.shortcut = capturedBinding.map { ShortcutKeys.display(key: $0.key, modifiers: $0.modifiers) } ?? current
-        recorder.removeButton.isHidden = command.item.keyEquivalent.isEmpty
+        recorder.removeButton.isHidden = !hasKey
         recordingCell.warning.isHidden = recordingError == nil
     }
 
@@ -1049,10 +1084,14 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     /// the selected command's default.
     private func updateStatus() {
         guard let statusText else { return }
-        let error = editingCommand != nil ? recordingError : nil
+        var error = editingCommand != nil ? recordingError : nil
+        let command = editingCommand ?? selectedCommand
+        // The key of the selected command, or the key just recorded, that a shortcut of macOS takes first (TeXShop 6.00).
+        let system = error == nil ? command.flatMap { store?.systemShortcut(taking: $0) } : nil
+        if system != nil { error = systemReason(for: command) }
         var text = error
         if text == nil, editingCommand == nil, selectedRowCannotChange { text = NSLocalizedString("Cannot Be Changed", comment: "") }
-        if text == nil, let command = editingCommand ?? selectedCommand {
+        if text == nil, let command {
             // The default as the current keyboard layout shows it (on a French layout, Command-& for Command-1).
             let shown = store?.displayDefaultKey(for: command)
                 ?? ShortcutKeys.display(key: command.defaultKey, modifiers: command.defaultModifiers)
@@ -1062,15 +1101,37 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         // A blank line keeps the list and the buttons where they are.
         statusText.stringValue = text?.isEmpty == false ? text! : " "
         status.arrangedSubviews[0].isHidden = error == nil
-        // A row that cannot be changed here may be changed in App Shortcuts of System Settings (TeXShop 6.00).
-        let showSystemSettings = error == nil && editingCommand == nil && selectedRowCannotChange
-        for field in [systemSettingsArrow, systemSettingsLink, systemSettingsGuide] { field.isHidden = !showSystemSettings }
-        // The words wrap only when the pane is too narrow for them, not because the arrow and the link sit beside them.
+        // A row that cannot be changed here may be changed in App Shortcuts of System Settings (TeXShop 6.00); a key
+        // macOS takes, in the group of System Settings that has it.
+        let showSystemSettings = system != nil || (error == nil && editingCommand == nil && selectedRowCannotChange)
+        let guide = system == nil ? NSLocalizedString("To change it in System Settings, choose “App Shortcuts” in the sidebar.", comment: "")
+            : system?.category.flatMap { $0.isEmpty ? nil : String(format: NSLocalizedString("Choose “%@” in the sidebar.", comment: ""), $0) }
+        if let guide, systemSettingsGuide.stringValue != guide { systemSettingsGuide.stringValue = guide }
+        let showGuide = showSystemSettings && guide != nil
+        systemSettingsArrow.isHidden = !showSystemSettings
+        systemSettingsLink.isHidden = !showSystemSettings
+        systemSettingsGuide.isHidden = !showGuide
+        guideLine.isHidden = !showGuide
+        placeSystemSettingsLink(afterGuide: system != nil && showGuide)
+        // Each line is as wide as the pane allows: the words wrap only when that is not enough, not because the arrow and
+        // the link sit beside them.
         let width = view.bounds.width - 24
-        let link = showSystemSettings ? 8 + systemSettingsArrow.intrinsicContentSize.width + 8 + systemSettingsLink.intrinsicContentSize.width : 0
-        let room = width - (error == nil ? 0 : status.arrangedSubviews[0].fittingSize.width + status.spacing) - link
+        let link = 8 + systemSettingsArrow.intrinsicContentSize.width + 8 + systemSettingsLink.intrinsicContentSize.width
+        let room = width - (error == nil ? 0 : status.arrangedSubviews[0].fittingSize.width + status.spacing)
+            - (systemSettingsLink.isHidden || linkFollowsGuide ? 0 : link)
         statusText.preferredMaxLayoutWidth = max(room, 120)
-        systemSettingsGuide.preferredMaxLayoutWidth = max(width, 120)
+        systemSettingsGuide.preferredMaxLayoutWidth = max(width - (linkFollowsGuide ? link : 0), 120)
+    }
+
+    /// The arrow and the link follow the status words, or the guide.
+    private func placeSystemSettingsLink(afterGuide: Bool) {
+        guard linkFollowsGuide != afterGuide else { return }
+        linkFollowsGuide = afterGuide
+        let from = afterGuide ? status! : guideLine, to = afterGuide ? guideLine : status!
+        for field in [systemSettingsArrow, systemSettingsLink] { from.removeView(field) }
+        for field in [systemSettingsArrow, systemSettingsLink] { to.addView(field, in: .center) }
+        to.setCustomSpacing(8, after: afterGuide ? systemSettingsGuide : statusText)
+        to.setCustomSpacing(8, after: systemSettingsArrow)
     }
 
     /// Keyboard Shortcuts of System Settings opens from this anchor. App Shortcuts, a section of it, has no anchor of its

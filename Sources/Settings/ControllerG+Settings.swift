@@ -271,9 +271,11 @@ extension ControllerG {
             guard let self, self.settingsWindowController.currentIdentifier == "Keyboard" else { return false }
             return self.shortcutPane.handleKeySearchEvent(event)
         }
-        settingsWindowController.willDisplayCategory = { [weak self] _ in
+        settingsWindowController.willDisplayCategory = { [weak self] identifier in
             self?.shortcutPane.endRecording()
             self?.shortcutPane.stopKeySearch()
+            // Settings shows the shortcuts of macOS as they are when it opens.
+            if identifier == "Keyboard" { self?.shortcutPane.store?.refreshForSystemShortcuts() }
         }
         settingsWindowController.firstResponderChanged = { [weak self] responder in
             guard let self, self.settingsWindowController.currentIdentifier == "Keyboard" else { return }
@@ -328,7 +330,16 @@ extension ControllerG {
         guard shortcutPane.store == nil, let menu = NSApp.mainMenu else { return }
         // Enter Full Screen takes Globe-F, the macOS key; Control-Command-F stays Next Mark's.
         ShortcutKeys.giveFullScreenGlobeKey(menu)
+        // The menu leaves out a key that a shortcut of macOS takes first (TeXShop 6.00).
+        SystemShortcuts.useSystemShortcuts()
         shortcutPane.store = ShortcutStore(menu: menu, defaults: settingsDefaults)
+        // A key the menu leaves out only to keep an item one line with its Option alternate still does the command.
+        // Settings records keys of its own.
+        heldKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.settingsWindowController?.window?.isKeyWindow != true,
+                  self.shortcutPane.store?.performHeldKey(event) == true else { return event }
+            return nil
+        }
     }
 
     /// Sidebar order, symbols and colors; the palette is TeXShop's.

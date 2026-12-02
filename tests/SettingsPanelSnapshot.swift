@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ObjectiveC
 
 // Builds the settings window with the product code and a stand-in for ControllerG,
@@ -86,6 +87,7 @@ final class ControllerG: NSObject {
     var updateCheckSwitch: NSSwitch!
     var settingsDependentRows: [SettingsDependentRow: SettingsRowView] = [:]
     var shortcutPane: ShortcutPaneController!
+    var heldKeyMonitor: Any?
     var cuiToolInstallButton: NSButton!
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
@@ -1332,6 +1334,70 @@ check(keyTable.selectedRow == 1, "the same key keeps the selected match: \(keyTa
 check(pane.handleKeySearchEvent(key("c", .command, code: 8)) && keyTable.selectedRow == 0, "the key pressed again selects the first match")
 pane.stopKeySearch()
 edit.removeItem(copyTwice)
+
+// A key a shortcut of macOS takes first: the command keeps it in the list with a warning that names the shortcut, and
+// the line under the list says it, with the group of System Settings before the link (TeXShop 6.00).
+SystemShortcuts.layoutProvider = {
+    let filter = [kTISPropertyInputSourceID as String: "com.apple.keylayout.US"] as CFDictionary
+    let source = (TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource])?.first
+    let data = source.flatMap { TISGetInputSourceProperty($0, kTISPropertyUnicodeKeyLayoutData).map { Unmanaged<CFData>.fromOpaque($0).takeUnretainedValue() } }
+    return ("com.apple.keylayout.US", data, UInt32(LMGetKbdType()))
+}
+SystemShortcuts.entriesProvider = { [SystemShortcuts.Entry(code: 31, modifiers: UInt32(cmdKey), name: "Test Shortcut", category: "Mission Control")] }
+shortcutStore.refreshForSystemShortcuts()
+pane.reloadCommands()
+putPaneInWindow()
+let systemReason = String(format: NSLocalizedString("This shortcut does not reach TeX2img because macOS uses it for “%@”.", comment: ""), "Test Shortcut")
+check(systemReason.contains("TeX2img") && systemReason.contains("Test Shortcut"), "the warning is localized: \(systemReason)")
+check(open.keyEquivalent == "" && rowOf(open) < 0, "the menu leaves out Command-O")
+let openRow = (0..<keyTable.numberOfRows).first { (pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: $0) as? NSTextField)?.toolTip == "File › Open" } ?? -1
+let openCell = openRow < 0 ? nil : pane.tableView(keyTable, viewFor: keyTable.tableColumns[0], row: openRow)
+check(openCell?.identifier?.rawValue == "shortcut.inactive-command" && openCell.map { all(NSTextField.self, in: $0).map(\.stringValue) } == ["File › Open", systemReason]
+      && (pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: openRow) as? NSTextField)?.stringValue == "⌘O"
+      && pane.tableView(keyTable, heightOfRow: openRow) > keyTable.rowHeight, "the command keeps its key, with the warning under it")
+keyTable.selectRowIndexes(IndexSet(integer: openRow), byExtendingSelection: false)
+let guideLineView = all(NSStackView.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.system-settings-guide-line" }
+check(statusText() == systemReason && statusWarns() && systemSettingsShown() == [true, true, true]
+      && systemSettingsField("-guide")?.stringValue == String(format: NSLocalizedString("Choose “%@” in the sidebar.", comment: ""), "Mission Control")
+      && systemSettingsField("")?.superview === guideLineView, "the line under the list names the shortcut and the group: \(statusText())")
+// Recording shows the key and offers to remove it.
+pane.beginRecording(at: openRow)
+let removeKey = all(NSButton.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.recorder-remove" }
+check(pane.isRecording && removeKey?.isHidden == false, "the key macOS takes can be removed while recording")
+_ = pane.handleKeySearchEvent(key("\u{1b}", code: 53))
+check(!pane.isRecording && keyTable.selectedRow == openRow, "Escape keeps it")
+for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+    render(pane.view, width: 560, appearance: appearance, to: output.appendingPathComponent("macos-shortcut-\(language)-\(appearance == .aqua ? "light" : "dark").png"))
+    putPaneInWindow()
+    keyTable.selectRowIndexes(IndexSet(integer: openRow), byExtendingSelection: false)
+}
+// Without a group, no guide: the link follows the warning.
+SystemShortcuts.entriesProvider = { [SystemShortcuts.Entry(code: 31, modifiers: UInt32(cmdKey), name: nil, category: nil)] }
+shortcutStore.refreshForSystemShortcuts()
+pane.reloadCommands()
+check(keyTable.selectedRow == openRow && statusText() == NSLocalizedString("This shortcut does not reach TeX2img because macOS uses it.", comment: "")
+      && systemSettingsShown() == [true, true, false] && systemSettingsField("")?.superview?.identifier?.rawValue == "shortcut.status",
+      "an unnamed shortcut of macOS: \(statusText()) \(systemSettingsShown())")
+// Key search shows the warning under the match.
+_ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
+    control.selectedSegment = 1
+    _ = control.target?.perform(control.action, with: control)
+}
+check(pane.handleKeySearchEvent(key("o", .command, code: 31)) && keyTable.numberOfRows == 1
+      && pane.tableView(keyTable, viewFor: keyTable.tableColumns[0], row: 0)?.identifier?.rawValue == "shortcut.inactive-command", "key search warns too")
+pane.stopKeySearch()
+// A command that can be changed and has no shortcut of macOS: the link goes back beside the words and hides.
+SystemShortcuts.entriesProvider = { [] }
+shortcutStore.refreshForSystemShortcuts()
+pane.reloadCommands()
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(open)), byExtendingSelection: false)
+check(open.keyEquivalent == "o" && systemSettingsShown() == [false, false, false] && !statusWarns() && statusText().contains("⌘O"), "the key comes back: \(statusText())")
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(minimizeAll)), byExtendingSelection: false)
+check(systemSettingsShown() == [true, true, true] && systemSettingsField("")?.superview?.identifier?.rawValue == "shortcut.status"
+      && systemSettingsField("-guide")?.stringValue.contains(language == "ja" ? "アプリのショートカット" : "App Shortcuts") == true,
+      "a gray row has the link beside the words again")
+SystemShortcuts.entriesProvider = nil
+SystemShortcuts.layoutProvider = nil
 
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
