@@ -54,8 +54,26 @@ for (saved, width) in [(1000, 100), (-2, 4)] {
     let actual = view.defaultParagraphStyle?.defaultTabInterval ?? 0
     if abs(actual - expected) > 0.01 { print("FAIL saved width \(saved): tab \(actual), \(width) spaces \(expected)"); failures += 1 }
 }
+// The theme's text color stays on the text and on what is typed next (TeXShop 6.00 ede1e4ed: a new source lost it there).
+do {
+    savedWidth = 4
+    let view = Probe(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+    view.font = NSFont.userFixedPitchFont(ofSize: 13) ?? NSFont.systemFont(ofSize: 13)
+    for text in ["", "a\tb"] {
+        view.string = text
+        let themeColor = NSColor(srgbRed: 0.8, green: 0.1, blue: 0.2, alpha: 1)
+        view.textColor = themeColor
+        view.fixupTabs()
+        let typed = view.typingAttributes[.foregroundColor] as? NSColor
+        let stored = text.isEmpty ? typed : view.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        if typed != themeColor || stored != themeColor || view.typingAttributes[.font] as? NSFont != view.font {
+            print("FAIL the theme text color is lost when the tabs are fixed (\(text.isEmpty ? "empty" : "text")): \(String(describing: typed)) \(String(describing: stored))")
+            failures += 1
+        }
+    }
+}
 if failures > 0 { exit(1) }
-print("PASS: a tab is as wide as the tab width in spaces")
+print("PASS: a tab is as wide as the tab width in spaces, and the text keeps its color")
 '''.replace('__METHOD__', method)
 
 with tempfile.TemporaryDirectory(prefix='tex2img-tab-width-') as tmp:
