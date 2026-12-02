@@ -40,14 +40,26 @@ for dark in [false, true] {
     check(rgb(ThemePalette.drawnColor(.text, in: on, dark: dark)) == rgb(ThemePalette.color(.text, in: on, dark: dark)), "other roles drawn as before")
 }
 
-// A text view keeps its other selection attributes when the selection color is set, the system's included.
+// A text view keeps its other selection attributes when the selection color is set, the system's included. Under the
+// theme's own selection the text keeps the theme's colors (no selected text color); under the system's, the system's
+// selected text color, as before (TeXShop 6.00).
 let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
-view.selectedTextAttributes = [.foregroundColor: NSColor.orange, .backgroundColor: NSColor.yellow]
+check(view.selectedTextAttributes[.foregroundColor] as? NSColor === NSColor.selectedTextColor, "a text view draws selected text in the system's color")
+view.selectedTextAttributes = [.foregroundColor: NSColor.orange, .backgroundColor: NSColor.yellow, .underlineStyle: 1]
 ThemeSystemColor.setSelectionColor(.green, of: view)
 check(view.selectedTextAttributes[.backgroundColor] as? NSColor == .green, "theme selection set")
+check(view.selectedTextAttributes[.foregroundColor] == nil, "the theme's colors on the theme's selection")
 ThemeSystemColor.setSelectionColor(.selectedTextBackgroundColor, of: view)
 check(view.selectedTextAttributes[.backgroundColor] as? NSColor === NSColor.selectedTextBackgroundColor, "system selection set again")
-check(view.selectedTextAttributes[.foregroundColor] as? NSColor == .orange, "other attributes kept")
+check(view.selectedTextAttributes[.foregroundColor] as? NSColor === NSColor.selectedTextColor, "the system's text color on the system's selection")
+check(view.selectedTextAttributes[.underlineStyle] as? Int == 1, "other attributes kept")
+// What the selection of a source is given: the theme's color while its switch is off, the system's while it is on.
+let lightSelection = ThemePalette.drawnColor(.selection, in: [selectionKey: false, "EditorSelection": [0.92, 0.84, 0.31, 1]], dark: false)
+ThemeSystemColor.setSelectionColor(lightSelection, of: view)
+check(view.selectedTextAttributes[.foregroundColor] == nil && rgb(view.selectedTextAttributes[.backgroundColor] as! NSColor) == [235, 214, 79],
+      "a theme's own selection keeps the text's colors")
+ThemeSystemColor.setSelectionColor(ThemePalette.drawnColor(.selection, in: [selectionKey: true], dark: false), of: view)
+check(view.selectedTextAttributes[.foregroundColor] as? NSColor === NSColor.selectedTextColor, "the system's selection with the system's text color")
 
 // A copy of a bundled theme from before the switches is not "changed"; a changed switch or color is.
 let bundled: ThemeColors = ["Title": "B", "EditorText": red, "EditorSelection": green, cursorKey: false, selectionKey: true]

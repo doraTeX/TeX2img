@@ -923,10 +923,15 @@ enum ThemeSystemColor {
     }
 
     /// Gives a text view its selection color, each time the theme's colors are applied: the system's included, so that
-    /// a view whose theme turns the switch on again draws the system's, not the color it had.
+    /// a view whose theme turns the switch on again draws the system's, not the color it had. Under the theme's own color
+    /// the text keeps the colors of the theme, which are chosen for it; under the system's, the system's selected text
+    /// color (white in a dark window), as before. Otherwise a light selection of a theme drew white text in a dark window
+    /// (TeXShop 6.00).
     static func setSelectionColor(_ color: NSColor, of view: NSTextView) {
         var attributes = view.selectedTextAttributes
-        attributes[.backgroundColor] = color
+        let system = color == NSColor.selectedTextBackgroundColor
+        attributes[.backgroundColor] = system ? NSColor.selectedTextBackgroundColor : color
+        attributes[.foregroundColor] = system ? NSColor.selectedTextColor : nil
         view.selectedTextAttributes = attributes
     }
 }

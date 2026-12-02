@@ -81,6 +81,8 @@ def main():
             "bundled color not used for a missing one": ("                    x = x ?? components(bundled, key: role.key)\n                    y = y ?? components(bundled, key: role.key)\n", ""),
             "every color filled in from the bundled theme": ("                if role == .selection, ThemeSystemColor.uses(role, in: a)", "                if ThemeSystemColor.uses(role, in: a)"),
             "a missing color taken as the same": ("                return x == y\n", "                return x == y || x == nil || y == nil\n"),
+            "the system's text color on a theme's own selection": ("system ? NSColor.selectedTextColor : nil", "NSColor.selectedTextColor"),
+            "a theme's own selection taken for the system's": ("let system = color == NSColor.selectedTextBackgroundColor", "let system = true"),
         }
         for name, (old, new) in mutations.items():
             assert source.count(old) == 1, name
