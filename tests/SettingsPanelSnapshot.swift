@@ -1018,6 +1018,13 @@ paneWindow.makeFirstResponder(all(NSView.self, in: pane.view).first { $0.identif
 let recordingWarning = all(NSImageView.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.recording-warning" }
 check(recordingWarning?.isHidden == false, "the row shows the triangle while a key is refused")
 check(pane.handleKeySearchEvent(key("x", code: 7)) && pane.isRecording && statusText().contains("F1"), "a plain key is refused")
+// The Globe key, which AppKit would drop from the key, is refused with a character key, a fullwidth one too (TeXShop 6.00).
+let globeRefusal = NSLocalizedString("Shortcuts with the Globe key (fn) can't be assigned to TeX2img commands.", comment: "")
+check(globeRefusal.contains("TeX2img"), "the Globe refusal is localized: \(globeRefusal)")
+check(pane.handleKeySearchEvent(key("b", [.control, .command, .function], code: 11)) && pane.isRecording && save.keyEquivalent == "s"
+      && statusText() == globeRefusal && statusWarns(), "a key with the Globe key is refused: \(statusText())")
+check(pane.handleKeySearchEvent(key("\u{FF0C}", [.command, .function], code: 43)) && pane.isRecording && save.keyEquivalent == "s"
+      && statusText() == globeRefusal, "a fullwidth key with the Globe key is refused: \(statusText())")
 // A free key is assigned at once and ends recording.
 check(pane.handleKeySearchEvent(key("j", [.command, .option], code: 38)) && !pane.isRecording, "a free key ends recording")
 check(save.keyEquivalent == "j" && save.keyEquivalentModifierMask == [.command, .option], "a free key is assigned at once")
@@ -1033,6 +1040,11 @@ check(recordingWarning?.superview.flatMap { all(NSButton.self, in: $0).first { $
 // A click elsewhere ends recording.
 paneWindow.makeFirstResponder(keyTable)
 check(!pane.isRecording, "moving the focus ends recording")
+// An arrow carries the Globe flag of its own: Control-Right Arrow is recorded.
+pane.beginRecording(at: rowOf(save))
+check(pane.handleKeySearchEvent(key("\u{F703}", [.control, .function], code: 124)) && !pane.isRecording
+      && save.keyEquivalent == "\u{F703}" && save.keyEquivalentModifierMask.intersection(ShortcutBinding.modifierMask) == .control,
+      "an arrow with its own Globe flag is recorded: \(statusText())")
 _ = shortcutStore.restore(shortcutStore.commands.first { $0.item === save }!)
 check(save.keyEquivalent == "s", "restored for the next checks")
 

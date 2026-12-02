@@ -292,6 +292,7 @@
 "Shortcut Unavailable" = "Shortcut Unavailable";
 "This command is no longer available." = "This command is no longer available.";
 "This key cannot be used as a shortcut. Use Command or Control with a key, or F1–F20." = "This key cannot be used as a shortcut. Use Command or Control with a key, or F1–F20.";
+"Shortcuts with the Globe key (fn) can't be assigned to TeX2img commands." = "Shortcuts with the Globe key (fn) can't be assigned to TeX2img commands.";
 "This shortcut is already used by “%@”." = "This shortcut is already used by “%@”.";
 "This shortcut is already used by:\n%@" = "This shortcut is already used by:\n%@";
 "This key is reserved for command completion." = "This key is reserved for command completion.";

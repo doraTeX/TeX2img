@@ -292,6 +292,7 @@
 "Shortcut Unavailable" = "使えないショートカット";
 "This command is no longer available." = "このコマンドは使えなくなりました。";
 "This key cannot be used as a shortcut. Use Command or Control with a key, or F1–F20." = "このキーはショートカットに使えません。CommandまたはControlとキーの組み合わせか，F1〜F20を使ってください。";
+"Shortcuts with the Globe key (fn) can't be assigned to TeX2img commands." = "地球儀（fn）キーを使うショートカットは，TeX2imgのコマンドには割り当てられません。";
 "This shortcut is already used by “%@”." = "このショートカットは「%@」で使われています。";
 "This shortcut is already used by:\n%@" = "このショートカットは次のコマンドで使われています：\n%@";
 "This key is reserved for command completion." = "このキーはコマンド補完に使われています。";

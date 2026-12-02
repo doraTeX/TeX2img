@@ -849,6 +849,12 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     private func record(_ event: NSEvent) {
         let key = ShortcutKeys.character(for: event)
         let flags = event.modifierFlags.intersection(ShortcutBinding.modifierMask)
+        if let globe = ShortcutKeys.globeRecordingRefusal(event) {
+            capturedBinding = nil
+            capturedBindings = []
+            showRecordingError(globe)
+            return
+        }
         guard !key.isEmpty, ShortcutKeys.isAllowed(key: key, modifiers: flags) else {
             capturedBinding = nil
             capturedBindings = []

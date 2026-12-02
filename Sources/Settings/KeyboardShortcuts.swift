@@ -140,6 +140,27 @@ enum ShortcutKeys {
         return !modifiers.intersection([.command, .control]).isEmpty && c >= 0x20 && c != 0x7f && !(0xd800...0xdfff).contains(c)
     }
 
+    /// The Globe (fn) key, which ShortcutBinding leaves out, with a character key only (TeXShop 6.00). Keys that are not
+    /// characters carry the flag of their own: Return, Enter, Tab, Escape and Delete (control characters), and AppKit's
+    /// function keys, the arrows, F1–F35, Forward Delete, Home, End and the Page keys, in the range OpenStep reserves for
+    /// them, U+F700–U+F8FF. Any other character, a fullwidth comma (U+FF0C) as much as B, is a character key.
+    static func globeModifier(key: String, modifiers: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        guard modifiers.contains(.function), let c = key.utf16.first else { return [] }
+        let character = c >= 0x20 && c != 0x7f && !(c >= UInt16(NSUpArrowFunctionKey) && c <= 0xf8ff)
+        return character ? .function : []
+    }
+
+    static func eventGlobeModifier(_ event: NSEvent) -> NSEvent.ModifierFlags {
+        globeModifier(key: character(for: event), modifiers: event.modifierFlags)
+    }
+
+    /// AppKit keeps the Globe key in a key equivalent only for the menu items macOS provides: on TeX2img's commands it
+    /// drops fn, so that 🌐︎⌃⌘B would be saved as ⌃⌘B. Recording refuses such a key (TeXShop 6.00).
+    static func globeRecordingRefusal(_ event: NSEvent) -> String? {
+        eventGlobeModifier(event).isEmpty ? nil
+            : NSLocalizedString("Shortcuts with the Globe key (fn) can't be assigned to TeX2img commands.", comment: "")
+    }
+
     static func display(key: String, modifiers: NSEvent.ModifierFlags) -> String {
         guard let c = key.utf16.first else { return "—" }
         var flags = modifiers
