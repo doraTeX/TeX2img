@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Runs the real paste of the source (TeXTextView.readSelection) on an NSTextView off screen.
+The paste goes through readSelection(from:), as Paste does, so AppKit names the type of plain text itself: it asks
+under the old name NSStringPboardType, not under .string (public.utf8-plain-text) (TeXShop 6.00).
 Pasted text gets LF line endings, as a file that is opened (TeXShop 6.00), with the yen sign setting on or off; text
 without CR is left to AppKit; Undo gives back the text before the paste. #PASTE# of command completion gets LF too.
 With --mutations, each mutation of the source must make the test fail.
@@ -29,6 +31,7 @@ import AppKit
 import PDFKit
 
 let ConvertYenMarkKey = "convertYenMark"
+__CONSTANTS__
 struct Profile { let yen: Bool; func boolForKey(_ key: String) -> Bool { key == ConvertYenMarkKey && yen } }
 final class FakeController {
     var yen = false
@@ -52,7 +55,7 @@ func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> Strin
     if !condition { print("FAIL \(name) \(detail())"); failures += 1 }
 }
 
-func paste(_ text: String, into original: String, yen: Bool) -> (TeXTextView, Bool) {
+func paste(_ text: String, into original: String, yen: Bool, type: NSPasteboard.PasteboardType? = nil) -> (TeXTextView, Bool) {
     let view = TeXTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
     view.isRichText = false
     view.allowsUndo = true
@@ -64,7 +67,8 @@ func paste(_ text: String, into original: String, yen: Bool) -> (TeXTextView, Bo
     board.clearContents()
     board.setString(text, forType: .string)
     view.manager.beginUndoGrouping()
-    let result = view.readSelection(from: board, type: .string)
+    // Without a type, AppKit picks it from readablePasteboardTypes, as Paste does.
+    let result = type.map { view.readSelection(from: board, type: $0) } ?? view.readSelection(from: board)
     view.manager.endUndoGrouping()
     board.releaseGlobally()
     return (view, result)
@@ -93,6 +97,13 @@ struct Main {
                 check("\(name) undo", view.string == "XYZ", view.string.debugDescription)
             }
         }
+        // Both names of plain text are filtered: the old one, which AppKit asks for, and .string.
+        let legacyName = NSPasteboard.PasteboardType("NSStringPboardType")
+        check("AppKit asks for plain text under the old name", TeXTextView().readablePasteboardTypes.contains(legacyName))
+        for type in [legacyName, .string] {
+            let (view, _) = paste("a\r\nb", into: "XYZ", yen: false, type: type)
+            check("\(type.rawValue) filtered", view.string == "Xa\nbZ", view.string.debugDescription)
+        }
         // Text without CR (and without the yen setting) is pasted by AppKit, as before.
         let (plain, result) = paste("a\nb", into: "XYZ", yen: false)
         check("LF only pasted", result)
@@ -119,7 +130,8 @@ def run(view_text, extension_text):
         return False
     with tempfile.TemporaryDirectory(prefix="paste-line-endings-") as directory:
         path = Path(directory)
-        (path / "main.swift").write_text(MAIN.replace("__METHOD__", method))
+        constants = "\n".join(line for line in view_text.splitlines() if line.startswith("private let legacy"))
+        (path / "main.swift").write_text(MAIN.replace("__METHOD__", method).replace("__CONSTANTS__", constants))
         (path / "Extension.swift").write_text(extension_text)
         build = subprocess.run(["swiftc", "-parse-as-library", str(path / "main.swift"), str(path / "Extension.swift"),
                                 "-o", str(path / "test")], capture_output=True, text=True)
@@ -144,6 +156,8 @@ def main():
         ("CR before CRLF", EXTENSION, 'for ending in ["\\r\\n", "\\r"]', 'for ending in ["\\r", "\\r\\n"]'),
         ("everything left to AppKit without the yen setting", VIEW,
          "guard convertYen || string as String != pasteboardString", "guard convertYen"),
+        ("only under the new name of plain text", VIEW, "type == .string || type == legacyStringType", "type == .string"),
+        ("only under the old name of plain text", VIEW, "type == .string || type == legacyStringType", "type == legacyStringType"),
         ("#PASTE# keeps CRLF", VIEW,
          'NSMutableString(string: NSPasteboard.general.string(forType: .string) ?? "").replaceLineEndingsWithLF()',
          'NSMutableString(string: NSPasteboard.general.string(forType: .string) ?? "")'),

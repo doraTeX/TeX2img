@@ -4,6 +4,8 @@ import Quartz
 
 private let importExtensions = ["eps", "pdf", "svg", "svgz", "jpg", "png", "gif", "tiff", "bmp", "tex"]
 private let legacyFilenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+/// The old name of plain text, under which AppKit asks a text view to paste it.
+private let legacyStringType = NSPasteboard.PasteboardType("NSStringPboardType")
 
 private func localizedString(_ key: String) -> String {
     NSLocalizedString(key, comment: "")
@@ -478,8 +480,9 @@ class TeXTextView: NSTextView {
         let currentProfile = controller.currentProfile()
 
         // Pasted text gets LF line endings, as a file that is opened (TeXShop 6.00), and with the setting backslashes
-        // for yen signs. Text that needs neither is pasted by AppKit.
-        if type == .string, let pasteboardString = pboard.string(forType: .string) {
+        // for yen signs. Text that needs neither is pasted by AppKit. AppKit asks for plain text under its old name
+        // NSStringPboardType, not under .string (public.utf8-plain-text): both are plain text.
+        if type == .string || type == legacyStringType, let pasteboardString = pboard.string(forType: .string) {
             let convertYen = currentProfile.boolForKey(ConvertYenMarkKey)
             let string = NSMutableString(string: pasteboardString)
             if convertYen { _ = string.replaceYenWithBackSlash() }
