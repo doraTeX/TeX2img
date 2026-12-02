@@ -303,6 +303,15 @@
 "Cannot Be Changed" = "Cannot Be Changed";
 "Change in System Settings…" = "Change in System Settings…";
 "To change it in System Settings, choose “App Shortcuts” in the sidebar." = "To change it in System Settings, choose “App Shortcuts” in the sidebar.";
+"Filter Shortcuts" = "Filter Shortcuts";
+"Filter Shortcuts: %@" = "Filter Shortcuts: %@";
+"Shortcut Filter: All" = "All";
+"Shortcut Filter: Assigned" = "Assigned";
+"Shortcut Filter: Unassigned" = "Unassigned";
+"Shortcut Filter: Changed" = "Changed";
+"No changed shortcuts." = "No changed shortcuts.";
+"No command has a shortcut." = "No command has a shortcut.";
+"Every command has a shortcut." = "Every command has a shortcut.";
 "This shortcut is inactive because it conflicts with “%@” (%@)." = "This shortcut is inactive because it conflicts with “%@” (%@).";
 "Restore all keyboard shortcuts?" = "Restore all keyboard shortcuts?";
 "Custom menu shortcuts will be removed." = "Custom menu shortcuts will be removed.";

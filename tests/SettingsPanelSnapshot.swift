@@ -1211,6 +1211,85 @@ check(pane.handleKeySearchEvent(key("g", .function, code: 5)) && keyTable.number
       "a key with no match keeps the Globe key: \(searchField.stringValue)")
 pane.stopKeySearch()
 
+// #76: a custom shortcut is bold with its command's name, and the filter button keeps All, Assigned, Unassigned or
+// Changed commands in the function list (TeXShop 6.00).
+let noDefault = edit.addItem(withTitle: "No Default", action: NSSelectorFromString("doNoDefault:"), keyEquivalent: "")
+shortcutStore = relaunch()
+pane.store = shortcutStore
+putPaneInWindow()
+pane.reloadCommands()
+func cellsOf(_ item: NSMenuItem) -> [NSTextField?] {
+    let row = rowOf(item)
+    return row < 0 ? [] : [0, 1].map { pane.tableView(keyTable, viewFor: keyTable.tableColumns[$0], row: row) as? NSTextField }
+}
+func isBold(_ field: NSTextField?) -> Bool { field?.font.map { NSFontManager.shared.traits(of: $0).contains(.boldFontMask) } ?? false }
+let saveCmd = shortcutStore.commands.first { $0.item === save }!
+let noDefaultCmd = shortcutStore.commands.first { $0.item === noDefault }!
+check(cellsOf(save).count == 2 && !cellsOf(save).contains(where: isBold), "a default shortcut is not bold")
+check(shortcutStore.setKey("k", modifiers: [.command, .option], for: saveCmd) == nil && shortcutStore.isCustomized(saveCmd), "a changed key is custom")
+pane.reloadCommands()
+check(cellsOf(save).count == 2 && cellsOf(save).allSatisfy(isBold) && !cellsOf(open).contains(where: isBold), "the custom shortcut and its command are bold")
+// A removed key of a command with no default shows what the default shows, and is not custom.
+check(shortcutStore.setKey("", modifiers: [], for: noDefaultCmd) == nil && !shortcutStore.isCustomized(noDefaultCmd), "no key for a command with none is not custom")
+let filterButton = all(NSButton.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.filter" }!
+check(filterButton.toolTip == String(format: NSLocalizedString("Filter Shortcuts: %@", comment: ""), NSLocalizedString("Shortcut Filter: All", comment: ""))
+      && filterButton.contentTintColor == nil, "the filter button names the filter: \(filterButton.toolTip ?? "")")
+let filterMenu = pane.filterMenu()
+check(filterMenu.items.map(\.isSeparatorItem) == [false, true, false, false, false] && filterMenu.items.first?.state == .on,
+      "the filter menu: All, a separator, then three filters")
+pane.setFilter(.changed)
+let hintField = all(NSTextField.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.hint" }!
+check(keyTable.numberOfRows == 1 && rowOf(save) == 0, "Changed lists the changed command: \(keyTable.numberOfRows)")
+check(filterButton.contentTintColor == .controlAccentColor && filterButton.toolTip?.hasSuffix(NSLocalizedString("Shortcut Filter: Changed", comment: "")) == true,
+      "the button shows that a filter is on")
+for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+    render(pane.view, width: 560, appearance: appearance, to: output.appendingPathComponent("filter-\(language)-\(appearance == .aqua ? "light" : "dark").png"))
+    putPaneInWindow()
+}
+// Restored while the list is filtered, the command stays until the filter or the search changes.
+_ = shortcutStore.restore(saveCmd)
+pane.reloadCommands()
+check(rowOf(save) == 0 && !cellsOf(save).contains(where: isBold), "a restored command stays in the filtered list, not bold")
+pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
+check(keyTable.numberOfRows == 0 && hintField.stringValue == NSLocalizedString("No changed shortcuts.", comment: ""),
+      "a new search works the list out again: \(hintField.stringValue)")
+pane.setFilter(.unassigned)
+check(keyTable.numberOfRows == 1 && rowOf(noDefault) == 0, "Unassigned lists the command with no key")
+check(shortcutStore.setKey("l", modifiers: [.command, .option], for: noDefaultCmd) == nil, "the command gets a key")
+pane.setFilter(.unassigned)
+check(keyTable.numberOfRows == 0 && hintField.stringValue == NSLocalizedString("Every command has a shortcut.", comment: ""), "every command has a key")
+pane.setFilter(.assigned)
+check(rowOf(minimizeAll) >= 0 && rowOf(save) >= 0 && keyTable.numberOfRows == shortcutStore.commands.count + 1, "Assigned lists the rows with a key, gray ones too")
+// A saved key another item has leaves the default shown: not custom, not bold.
+_ = shortcutStore.restore(noDefaultCmd)
+check(shortcutStore.setKey("k", modifiers: [.command, .option], for: saveCmd) == nil, "a key for Save")
+save.keyEquivalent = "s"
+save.keyEquivalentModifierMask = .command
+copy.keyEquivalent = "k"
+copy.keyEquivalentModifierMask = [.command, .option]
+shortcutStore = ShortcutStore(menu: menu, defaults: defaults)
+check(shortcutStore.commands.first { $0.item === save }.map { !shortcutStore.isCustomized($0) } == true && save.keyEquivalent == "s",
+      "an inactive saved key is not custom")
+shortcutStore = relaunch()
+shortcutStore.restoreAll()
+pane.store = shortcutStore
+pane.setFilter(.changed)
+check(keyTable.numberOfRows == 0, "nothing is changed after Restore All")
+// Key search is not filtered; the button is off meanwhile.
+_ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
+    control.selectedSegment = 1
+    _ = control.target?.perform(control.action, with: control)
+}
+check(!filterButton.isEnabled && pane.handleKeySearchEvent(key("o", .command, code: 31)) && keyTable.numberOfRows == 1, "key search is not filtered")
+pane.stopKeySearch()
+check(filterButton.isEnabled && pane.filter == .changed, "the filter is back after key search")
+// Search Settings shows the command it found, whatever the filter.
+pane.showCommand("File › Open")
+check(pane.filter == .all && rowOf(open) >= 0 && filterButton.contentTintColor == nil, "Search Settings turns the filter off")
+searchField.stringValue = ""
+pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
+edit.removeItem(noDefault)
+
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
 

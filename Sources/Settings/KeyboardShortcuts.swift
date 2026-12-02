@@ -858,7 +858,15 @@ final class ShortcutStore {
 
     var hasCustomShortcuts: Bool { !overrides.isEmpty }
 
-    func isCustomized(_ command: ShortcutCommand) -> Bool { !command.managedBySystem && overrides[command.commandID] != nil }
+    /// Whether a key saved for the command, an empty one included, shows instead of the default. A saved key that another
+    /// menu item has leaves the default shown, and an empty key for a command with no default shows no key, as its default
+    /// does (TeXShop 6.00).
+    func isCustomized(_ command: ShortcutCommand) -> Bool {
+        guard !command.managedBySystem, overrides[command.commandID] != nil else { return false }
+        let shown = shownBinding(for: command)
+        if shown.key.isEmpty { return !command.defaultKey.isEmpty }
+        return shown != shownDefault(for: command) && !defaultBindings(for: command).contains(shown)
+    }
 
     /// The key of a command as Settings shows it. A command whose key macOS keeps shows it as the menu does, with the
     /// Globe key that ShortcutBinding leaves out (TeXShop 6.00).

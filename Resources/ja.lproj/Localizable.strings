@@ -303,6 +303,15 @@
 "Cannot Be Changed" = "変更不可";
 "Change in System Settings…" = "システム設定で変更…";
 "To change it in System Settings, choose “App Shortcuts” in the sidebar." = "システム設定で変えるときは，サイドバーで「アプリのショートカット」を選びます。";
+"Filter Shortcuts" = "ショートカットを絞り込む";
+"Filter Shortcuts: %@" = "ショートカットを絞り込む：%@";
+"Shortcut Filter: All" = "すべて";
+"Shortcut Filter: Assigned" = "割り当てあり";
+"Shortcut Filter: Unassigned" = "割り当てなし";
+"Shortcut Filter: Changed" = "変更したもの";
+"No changed shortcuts." = "変更したショートカットはありません。";
+"No command has a shortcut." = "ショートカットのあるコマンドはありません。";
+"Every command has a shortcut." = "すべてのコマンドにショートカットがあります。";
 "This shortcut is inactive because it conflicts with “%@” (%@)." = "「%@」（%@）と重なるため，このショートカットは働きません。";
 "Restore all keyboard shortcuts?" = "すべてのキーボードショートカットをデフォルトに戻しますか？";
 "Custom menu shortcuts will be removed." = "変更したメニューのショートカットは削除されます。";

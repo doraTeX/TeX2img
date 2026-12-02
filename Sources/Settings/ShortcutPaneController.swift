@@ -208,6 +208,20 @@ private final class ShortcutRecordingCell: NSView {
 
 /// The menu shortcuts group of the Keyboard category (TeXShop's TSShortcutPaneController without macros).
 final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    /// What the filter button keeps in the function list (TeXShop 6.00).
+    enum Filter: Int, CaseIterable {
+        case all, assigned, unassigned, changed
+
+        var title: String {
+            switch self {
+            case .all: NSLocalizedString("Shortcut Filter: All", comment: "")
+            case .assigned: NSLocalizedString("Shortcut Filter: Assigned", comment: "")
+            case .unassigned: NSLocalizedString("Shortcut Filter: Unassigned", comment: "")
+            case .changed: NSLocalizedString("Shortcut Filter: Changed", comment: "")
+            }
+        }
+    }
+
     var store: ShortcutStore? {
         didSet {
             if let observer = shownKeysObserver { NotificationCenter.default.removeObserver(observer) }
@@ -248,6 +262,11 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     private(set) var searchingByKey = false
     private let search = NSSearchField()
     private let searchMode: NSSegmentedControl
+    /// Opens the menu that filters the function list; function search only.
+    private let filterButton = NSButton()
+    private(set) var filter = Filter.all
+    /// Commands the filtered list shows. A command that no longer matches stays until the filter or the search changes.
+    private var shownFilteredCommandIDs: Set<String> = []
     private let keySearchView = KeySearchView()
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let table = ShortcutTableView()
@@ -296,6 +315,17 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         searchMode.identifier = NSUserInterfaceItemIdentifier("shortcut.mode")
         searchMode.setContentHuggingPriority(.required, for: .horizontal)
         searchMode.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let filterTitle = NSLocalizedString("Filter Shortcuts", comment: "")
+        filterButton.image = NSImage(systemSymbolName: "line.3.horizontal.decrease.circle", accessibilityDescription: filterTitle)
+        filterButton.setButtonType(.momentaryChange)
+        filterButton.isBordered = false
+        filterButton.imageScaling = .scaleProportionallyUpOrDown
+        filterButton.symbolConfiguration = NSImage.SymbolConfiguration(scale: .large)
+        filterButton.identifier = NSUserInterfaceItemIdentifier("shortcut.filter")
+        filterButton.target = self
+        filterButton.action = #selector(showFilterMenu(_:))
+        filterButton.setContentHuggingPriority(.required, for: .horizontal)
+        filterButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         keySearchView.isHidden = true
         keySearchView.identifier = NSUserInterfaceItemIdentifier("shortcut.key")
         keySearchView.handleEvent = { [weak self] event in self?.handleKeySearchEvent(event) ?? false }
@@ -368,7 +398,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         statusColumn.alignment = .centerX
         statusColumn.spacing = 2
         statusColumn.identifier = NSUserInterfaceItemIdentifier("shortcut.status-column")
-        for subview in [search, searchMode, keySearchView, hint, scroll, statusColumn, buttons] as [NSView] {
+        for subview in [search, filterButton, searchMode, keySearchView, hint, scroll, statusColumn, buttons] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
@@ -377,7 +407,9 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         NSLayoutConstraint.activate([
             search.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
             search.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            search.trailingAnchor.constraint(equalTo: searchMode.leadingAnchor, constant: -8),
+            search.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -6),
+            filterButton.trailingAnchor.constraint(equalTo: searchMode.leadingAnchor, constant: -8),
+            filterButton.centerYAnchor.constraint(equalTo: search.centerYAnchor),
             search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
             searchMode.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             searchMode.centerYAnchor.constraint(equalTo: search.centerYAnchor),
@@ -405,6 +437,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         let statusCenter = status.centerXAnchor.constraint(equalTo: statusColumn.centerXAnchor)
         statusCenter.priority = .defaultHigh
         statusCenter.isActive = true
+        updateFilterButton()
         reloadCommands()
     }
 
@@ -436,17 +469,33 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         var byItem: [ObjectIdentifier: ShortcutCommand] = [:]
         for command in store?.commands ?? [] { byItem[ObjectIdentifier(command.item)] = command }
         var rows: [FunctionRow] = []
+        let filter = activeFilter
+        let shownFiltered = shownFilteredCommandIDs
+        var anyMatch = false
         ShortcutKeys.visit(store?.menu) { item, path in
             guard item.submenu == nil, !item.isSeparatorItem, !item.isHidden || item.allowsKeyEquivalentWhenHidden else { return }
             let command = byItem[ObjectIdentifier(item)]
             // An item with no command and no shortcut is not a row of this list.
             if command == nil && item.keyEquivalent.isEmpty { return }
+            let matches = self.command(command, matches: filter)
+            if matches { anyMatch = true }
+            if !matches && !(command.map { shownFiltered.contains($0.commandID) } ?? false) { return }
             let name = command?.path ?? path
             let text = SettingsWindowController.normalized(name)
             guard tokens.allSatisfy({ text.contains($0) }) else { return }
             rows.append(FunctionRow(command: command, item: item, path: name))
         }
         functionRows = rows
+        if filter != .all {
+            shownFilteredCommandIDs.formUnion(rows.compactMap { $0.command?.commandID })
+            // Only when no row matches the filter at all; a search that matches none of them leaves the list empty, as
+            // without the filter.
+            if !anyMatch && rows.isEmpty {
+                hint.stringValue = filter == .changed ? NSLocalizedString("No changed shortcuts.", comment: "")
+                    : filter == .assigned ? NSLocalizedString("No command has a shortcut.", comment: "")
+                    : NSLocalizedString("Every command has a shortcut.", comment: "")
+            }
+        }
         reloadTable()
         // The selected row stays selected when the list is filled again.
         if let previous, let row = functionRows.firstIndex(where: { $0.item === previous }), table.selectedRow != row {
@@ -459,9 +508,69 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         if searchingByKey { updateKeyResults() } else { reloadFunctionCommands() }
     }
 
+    private var activeFilter: Filter { searchingByKey ? .all : filter }
+
+    /// A row's shortcut as the list shows it decides Assigned and Unassigned. A menu item with no command has a shortcut,
+    /// or it would not be a row, and it is never changed.
+    private func command(_ command: ShortcutCommand?, matches filter: Filter) -> Bool {
+        guard filter != .all else { return true }
+        guard let command, let store else { return filter == .assigned }
+        if filter == .changed { return store.isCustomized(command) }
+        return store.shownBinding(for: command).key.isEmpty == (filter == .unassigned)
+    }
+
+    /// The filtered list is worked out again from the shortcuts there are now.
+    private func forgetShownFilteredCommands() { shownFilteredCommandIDs.removeAll() }
+
+    private func updateFilterButton() {
+        let on = filter != .all
+        filterButton.isEnabled = !searchingByKey
+        // VoiceOver reads the button cell, which names the button after its image, so the image names the filter in use.
+        let title = String(format: NSLocalizedString("Filter Shortcuts: %@", comment: ""), filter.title)
+        filterButton.image = NSImage(systemSymbolName: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
+                                     accessibilityDescription: title)
+        filterButton.contentTintColor = on ? .controlAccentColor : nil
+        filterButton.toolTip = title
+        filterButton.setAccessibilityLabel(title)
+    }
+
+    func filterMenu() -> NSMenu {
+        let menu = NSMenu(title: NSLocalizedString("Filter Shortcuts", comment: ""))
+        for choice in Filter.allCases {
+            let item = menu.addItem(withTitle: choice.title, action: #selector(chooseFilter(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = choice.rawValue
+            item.state = choice == filter ? .on : .off
+            if choice == .all { menu.addItem(.separator()) }
+        }
+        return menu
+    }
+
+    @objc private func showFilterMenu(_ sender: NSButton) {
+        endRecording()
+        let bounds = sender.bounds
+        filterMenu().popUp(positioning: nil, at: NSPoint(x: bounds.minX, y: sender.isFlipped ? bounds.maxY + 4 : bounds.minY - 4), in: sender)
+    }
+
+    @objc private func chooseFilter(_ sender: NSMenuItem) {
+        if let choice = Filter(rawValue: sender.tag) { setFilter(choice) }
+    }
+
+    func setFilter(_ choice: Filter) {
+        endRecording()
+        filter = choice
+        forgetShownFilteredCommands()
+        updateFilterButton()
+        reloadCommands()
+    }
+
     /// Shows the commands matching a settings search, as TeXShop does for menu command names.
     func showCommand(_ path: String) {
         stopKeySearch()
+        // The command Search Settings found is shown, whatever the filter.
+        filter = .all
+        updateFilterButton()
+        forgetShownFilteredCommands()
         search.stringValue = path
         reloadFunctionCommands()
         if let index = functionRows.firstIndex(where: { $0.command != nil && $0.path == path }) {
@@ -475,7 +584,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        if !searchingByKey { reloadCommands() }
+        if !searchingByKey { forgetShownFilteredCommands(); reloadCommands() }
     }
 
     // MARK: Search by key
@@ -484,6 +593,8 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         if sender.selectedSegment == 0 || searchingByKey { stopKeySearch(); return }
         textQuery = search.stringValue
         searchingByKey = true
+        forgetShownFilteredCommands()
+        updateFilterButton()
         search.isEditable = false
         searchEvent = nil
         keySearchView.isHidden = false
@@ -497,6 +608,8 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     func stopKeySearch() {
         guard searchingByKey else { return }
         searchingByKey = false
+        forgetShownFilteredCommands()
+        updateFilterButton()
         searchMode.selectedSegment = 0
         searchEvent = nil
         searchMatches = []
@@ -681,6 +794,10 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         let label = !isCommand && !unchangeable ? shortcutLabel(text) : NSTextField(labelWithString: text)
         // A command whose shortcut macOS keeps, and a menu item with no command, are dimmed and not recorded.
         if unchangeable { label.textColor = .disabledControlTextColor }
+        // A custom shortcut is bold with the name of its command, in the full list and in key search (TeXShop 6.00).
+        if let command, store?.isCustomized(command) == true, let size = label.font?.pointSize {
+            label.font = .boldSystemFont(ofSize: size)
+        }
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = isCommand ? text : command?.path ?? text
         guard isCommand, let reason else { return label }
@@ -773,6 +890,8 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
+            // After Restore All the filtered list is worked out again.
+            self?.forgetShownFilteredCommands()
             store.restoreAll()
             self?.reloadCommands()
         }
