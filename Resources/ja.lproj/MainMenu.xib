@@ -537,8 +537,7 @@
                                     <action selector="showCharacterInfo:" target="-1" id="8ad-Km-NSw"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="フルスクリーンにする" keyEquivalent="f" id="Cyh-8Z-gdM">
-                                <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
+                            <menuItem title="フルスクリーンにする" id="Cyh-8Z-gdM">
                                 <connections>
                                     <action selector="toggleFullScreen:" target="-1" id="VBY-9s-J8X"/>
                                 </connections>

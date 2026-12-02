@@ -300,6 +300,7 @@
 "No command uses this key." = "このキーを使うコマンドはありません。";
 "Matches: %ld" = "該当：%ld件";
 "Assigned" = "割り当て中";
+"Cannot Be Changed" = "変更不可";
 "This shortcut is inactive because it conflicts with “%@” (%@)." = "「%@」（%@）と重なるため，このショートカットは働きません。";
 "Restore all keyboard shortcuts?" = "すべてのキーボードショートカットをデフォルトに戻しますか？";
 "Custom menu shortcuts will be removed." = "変更したメニューのショートカットは削除されます。";

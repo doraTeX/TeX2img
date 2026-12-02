@@ -1073,6 +1073,73 @@ for appearance in [NSAppearance.Name.aqua, .darkAqua] {
     pane.endRecording()
     putPaneInWindow()
 }
+// View › Enter Full Screen has Globe-F, which macOS keeps; Control-Command-F stays Next Mark's (TeXShop 6.00).
+pane.endRecording()
+pane.stopKeySearch()
+let view = add("View", NSMenu())
+let fullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "")
+// The hidden copy AppKit adds for an item that has a key in the nib.
+let hiddenFullScreen = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+hiddenFullScreen.keyEquivalentModifierMask = [.control, .command]
+hiddenFullScreen.isHidden = true
+hiddenFullScreen.allowsKeyEquivalentWhenHidden = true
+let nextMark = edit.addItem(withTitle: "Next Mark", action: NSSelectorFromString("doNextMark:"), keyEquivalent: "f")
+nextMark.keyEquivalentModifierMask = [.control, .command]
+ShortcutKeys.giveFullScreenGlobeKey(menu)
+check(fullScreen.keyEquivalent == "f" && fullScreen.keyEquivalentModifierMask == .function, "Enter Full Screen has Globe-F: \(fullScreen.keyEquivalentModifierMask)")
+check(hiddenFullScreen.keyEquivalent == "", "the hidden copy keeps no key")
+// A key saved for Enter Full Screen before is left out.
+defaults.set([ShortcutStore.fullScreenCommandID: ShortcutBinding("g", [.command, .option]).propertyList], forKey: ShortcutStore.overridesKey)
+shortcutStore = relaunch()
+let fullScreenCommand = shortcutStore.commands.first { $0.item === fullScreen }
+check(fullScreenCommand?.managedBySystem == true && fullScreen.keyEquivalent == "f" && fullScreen.keyEquivalentModifierMask == .function
+      && !shortcutStore.hasCustomShortcuts, "a saved key for Enter Full Screen is not applied")
+defaults.removeObject(forKey: ShortcutStore.overridesKey)
+shortcutStore = relaunch()
+if let fullScreenCommand = shortcutStore.commands.first(where: { $0.item === fullScreen }) {
+    check(shortcutStore.setKey("g", modifiers: [.command, .option], for: fullScreenCommand) != nil && fullScreen.keyEquivalent == "f"
+          && !shortcutStore.isCustomized(fullScreenCommand) && shortcutStore.restore(fullScreenCommand) == nil
+          && fullScreen.keyEquivalentModifierMask == .function, "Enter Full Screen cannot be changed")
+    check(shortcutStore.displayKey(for: fullScreenCommand) == "\u{1F310}\u{FE0E}F" && shortcutStore.displayDefaultKey(for: fullScreenCommand) == "\u{1F310}\u{FE0E}F",
+          "Globe-F is shown: \(shortcutStore.displayKey(for: fullScreenCommand))")
+} else {
+    check(false, "Enter Full Screen is listed")
+}
+let nextMarkCommand = shortcutStore.commands.first { $0.item === nextMark }!
+check(shortcutStore.restore(nextMarkCommand) == nil && nextMark.keyEquivalent == "f" && nextMark.keyEquivalentModifierMask == [.control, .command],
+      "Next Mark keeps Control-Command-F")
+// Key search tells Globe-F from Control-Command-F.
+let globeF = key("f", .function, code: 3)
+let controlCommandF = key("f", [.control, .command], code: 3)
+check(shortcutStore.matches(for: globeF).map(\.path) == ["View › Enter Full Screen"], "Globe-F finds Enter Full Screen: \(shortcutStore.matches(for: globeF).map(\.path))")
+check(shortcutStore.matches(for: key("f", code: 3)).isEmpty, "a bare F does not find Enter Full Screen: \(shortcutStore.matches(for: key("f", code: 3)).map(\.path))")
+check(shortcutStore.matches(for: controlCommandF).map(\.path) == ["Edit › Next Mark"], "Control-Command-F finds Next Mark only: \(shortcutStore.matches(for: controlCommandF).map(\.path))")
+pane.store = shortcutStore
+putPaneInWindow()
+pane.reloadCommands()
+let fullScreenRow = rowOf(fullScreen)
+check(fullScreenRow >= 0, "Enter Full Screen is listed in the pane")
+let fullScreenKeyCell = pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: fullScreenRow) as? NSTextField
+check(fullScreenKeyCell?.stringValue == "\u{1F310}\u{FE0E}F" && fullScreenKeyCell?.textColor == .disabledControlTextColor,
+      "the row shows Globe-F dimmed: \(fullScreenKeyCell?.stringValue ?? "<none>")")
+keyTable.selectRowIndexes(IndexSet(integer: fullScreenRow), byExtendingSelection: false)
+let restoreButton = all(NSButton.self, in: pane.view).first { $0.identifier?.rawValue == "shortcut.restore" }
+check(statusText() == NSLocalizedString("Cannot Be Changed", comment: "") && restoreButton?.isEnabled == false,
+      "the line under the list says it cannot be changed: \(statusText())")
+pane.beginRecording(at: fullScreenRow)
+check(!pane.isRecording, "Enter Full Screen is not recorded")
+_ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
+    control.selectedSegment = 1
+    _ = control.target?.perform(control.action, with: control)
+}
+check(pane.handleKeySearchEvent(globeF) && keyTable.numberOfRows == 1
+      && (pane.tableView(keyTable, viewFor: keyTable.tableColumns[0], row: 0) as? NSTextField)?.stringValue
+         == "View › Enter Full Screen — \(NSLocalizedString("Cannot Be Changed", comment: ""))",
+      "key search says Enter Full Screen cannot be changed")
+pane.stopKeySearch()
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(save)), byExtendingSelection: false)
+check(restoreButton?.isEnabled == true && statusText().contains("⌘S"), "another command can be changed: \(statusText())")
+
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
 

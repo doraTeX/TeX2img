@@ -47,11 +47,14 @@ final class ShortcutCommand {
     let defaultLocalization: Bool
     /// The default as AppKit showed it, for each keyboard layout it was seen on.
     var shownDefaults: [String: ShortcutBinding] = [:]
+    /// macOS keeps this command's shortcut (Enter Full Screen with Globe-F); it is shown, not changed (TeXShop 6.00).
+    let managedBySystem: Bool
 
     init(item: NSMenuItem, identifier: String, path: String) {
         self.item = item
         commandID = identifier
         self.path = path
+        managedBySystem = item.action == #selector(NSWindow.toggleFullScreen(_:))
         // The key AppKit shows on this layout is read first: reading the given key makes AppKit work the shown key out
         // again (on a French layout, & for the 1 the item was given; giving & back would show Shift-Command-7).
         defaultLocalization = item.allowsAutomaticKeyEquivalentLocalization
@@ -119,6 +122,27 @@ enum ShortcutKeys {
         }
     }
 
+    /// View › Enter Full Screen gets Globe-F (🌐︎F), as in Finder and Preview; the xib gives it no key (TeXShop 6.00). AppKit
+    /// takes the Globe (fn) key only for its own items, and only once the item has its action. A key in the xib would also
+    /// make AppKit add a hidden copy of the item that keeps it (Control-Command-F, Next Mark's key). Called before the
+    /// shortcuts read the default keys; again does no harm.
+    static func giveFullScreenGlobeKey(_ menu: NSMenu?) {
+        var items: [NSMenuItem] = []
+        visit(menu) { item, _ in
+            if item.action == #selector(NSWindow.toggleFullScreen(_:)) && item.submenu == nil { items.append(item) }
+        }
+        for item in items {
+            // A hidden copy that AppKit added for a key the item had keeps no key.
+            if item.isHidden { item.keyEquivalent = ""; continue }
+            // The modifier first: the key alone would be Command-F (Find) for a moment.
+            item.allowsAutomaticKeyEquivalentLocalization = false
+            item.keyEquivalentModifierMask = .function
+            item.keyEquivalent = "f"
+            // Where AppKit does not take the Globe key, the item has no key rather than a bare F.
+            if item.keyEquivalentModifierMask != .function { item.keyEquivalent = "" }
+        }
+    }
+
     /// TeXShop gives each customizable menu item the identifier "TSShortcut.<action>.<tag>" in its nibs.
     /// TeX2img gives the same identifiers when the menu is first read. Items that AppKit adds and window
     /// list items have no stable identity and are not customizable.
@@ -171,6 +195,8 @@ enum ShortcutKeys {
         if flags.contains(.option) { text += "⌥" }
         if flags.contains(.shift) { text += "⇧" }
         if flags.contains(.command) { text += "⌘" }
+        // The Globe key, which only menu items macOS provides can have (Enter Full Screen), as AppKit shows it since macOS 27.
+        if !globeModifier(key: key, modifiers: flags).isEmpty { text += "\u{1F310}\u{FE0E}" }
         let symbols: [Int: String] = [NSLeftArrowFunctionKey: "←", NSRightArrowFunctionKey: "→", NSUpArrowFunctionKey: "↑",
                                       NSDownArrowFunctionKey: "↓", 13: "↩", 9: "⇥", 27: "⎋", 32: "␣", 127: "⌫", NSDeleteFunctionKey: "⌦"]
         if Int(c) >= NSF1FunctionKey && Int(c) <= NSF20FunctionKey {
@@ -295,6 +321,8 @@ enum ShortcutKeys {
 /// does not change are left alone. A default reserves its key as given and as the current layout shows it.
 final class ShortcutStore {
     static let overridesKey = "MenuShortcutOverrides"
+    /// Enter Full Screen has Globe-F (TeXShop 6.00); a key saved for it before is left out.
+    static let fullScreenCommandID = "TSShortcut.toggleFullScreen:.0"
     /// Posted when the keys AppKit shows changed after an assignment or a change of keyboard layout.
     static let shownKeysChangedNotification = Notification.Name("TeX2imgShortcutShownKeysChanged")
 
@@ -336,7 +364,7 @@ final class ShortcutStore {
         self.defaults = defaults
         // A malformed preference is treated as absent, entry by entry.
         if let saved = defaults.dictionary(forKey: Self.overridesKey) {
-            for (identifier, value) in saved {
+            for (identifier, value) in saved where identifier != Self.fullScreenCommandID {
                 guard let entry = value as? [String: Any], let key = entry["key"] as? String,
                       let modifiers = entry["modifiers"] as? NSNumber else { continue }
                 let flags = NSEvent.ModifierFlags(rawValue: modifiers.uintValue)
@@ -386,7 +414,7 @@ final class ShortcutStore {
 
     /// Whether the item of a command has its default key now, as the store assigned it.
     private func commandHoldsDefault(_ command: ShortcutCommand) -> Bool {
-        !heldCommandIDs.contains(command.commandID) && command.item.allowsAutomaticKeyEquivalentLocalization == command.defaultLocalization
+        !heldCommandIDs.contains(command.commandID) && !command.managedBySystem && command.item.allowsAutomaticKeyEquivalentLocalization == command.defaultLocalization
     }
 
     /// AppKit adapts a key with any modifiers as it adapts the same key with Command, or with Command and Shift when the
@@ -667,7 +695,8 @@ final class ShortcutStore {
         // What AppKit shows before anything is assigned; reading given keys below makes items show those until AppKit
         // adapts them again.
         assignedShownKeys = shownKeySignature()
-        var active = Set(commands.filter { overrides[$0.commandID] != nil }.map(\.commandID))
+        // A saved shortcut of a command macOS keeps is not applied.
+        var active = Set(commands.filter { overrides[$0.commandID] != nil && !$0.managedBySystem }.map(\.commandID))
         var unavailable: [String] = []
         func markUnavailable(_ path: String) { if !unavailable.contains(path) { unavailable.append(path) } }
         var defaultsOfItems: [ObjectIdentifier: Set<ShortcutBinding>] = [:]
@@ -704,6 +733,8 @@ final class ShortcutStore {
         // A default is assigned as the menu gives it, so that AppKit adapts it to the keyboard layout as it does the
         // menu's own keys; a saved key is assigned as recorded.
         let changing = commands.filter { command in
+            // Globe-F stays as it was given: assigning it again could lose the Globe key.
+            if command.managedBySystem { return false }
             let saved = active.contains(command.commandID)
             let target = saved ? overrides[command.commandID]! : ShortcutBinding(command.defaultKey, command.defaultModifiers)
             return !self.command(command, hasKey: target, localized: saved ? false : command.defaultLocalization)
@@ -785,6 +816,7 @@ final class ShortcutStore {
     /// Returns an error message, or nil when the shortcut was assigned.
     func setKey(_ key: String, modifiers: NSEvent.ModifierFlags, for command: ShortcutCommand) -> String? {
         guard commands.contains(where: { $0 === command }) else { return NSLocalizedString("This command is no longer available.", comment: "") }
+        if command.managedBySystem { return NSLocalizedString("Cannot Be Changed", comment: "") }
         guard ShortcutKeys.isAllowed(key: key, modifiers: modifiers) else {
             return NSLocalizedString("This key cannot be used as a shortcut. Use Command or Control with a key, or F1–F20.", comment: "")
         }
@@ -805,6 +837,7 @@ final class ShortcutStore {
 
     func restore(_ command: ShortcutCommand) -> String? {
         guard commands.contains(where: { $0 === command }) else { return NSLocalizedString("This command is no longer available.", comment: "") }
+        if command.managedBySystem { return nil }
         if let conflict = conflictForRestoring(command) {
             return String(format: NSLocalizedString("This shortcut is already used by “%@”.", comment: ""), conflict)
         }
@@ -825,14 +858,35 @@ final class ShortcutStore {
 
     var hasCustomShortcuts: Bool { !overrides.isEmpty }
 
-    func isCustomized(_ command: ShortcutCommand) -> Bool { overrides[command.commandID] != nil }
+    func isCustomized(_ command: ShortcutCommand) -> Bool { !command.managedBySystem && overrides[command.commandID] != nil }
+
+    /// The key of a command as Settings shows it. A command whose key macOS keeps shows it as the menu does, with the
+    /// Globe key that ShortcutBinding leaves out (TeXShop 6.00).
+    func displayKey(for command: ShortcutCommand) -> String {
+        if command.managedBySystem && command.item.keyEquivalentModifierMask.contains(.function) {
+            return ShortcutKeys.display(key: command.item.keyEquivalent, modifiers: command.item.keyEquivalentModifierMask)
+        }
+        let shown = shownBinding(for: command)
+        return ShortcutKeys.display(key: shown.key, modifiers: shown.modifiers)
+    }
+
+    func displayDefaultKey(for command: ShortcutCommand) -> String {
+        if command.managedBySystem && command.defaultModifiers.contains(.function) {
+            return ShortcutKeys.display(key: command.defaultKey, modifiers: command.defaultModifiers)
+        }
+        let shown = shownDefault(for: command)
+        return ShortcutKeys.display(key: shown.key, modifiers: shown.modifiers)
+    }
 
     /// Menu items an event would trigger, in menu order; the first item with a primary spelling wins.
     func matches(for event: NSEvent) -> [ShortcutMatch] {
         let unshifted = event.charactersIgnoringModifiers(applying: [])
         var found: [ObjectIdentifier: ShortcutMatch] = [:]
+        // The bindings leave out the Globe key; F finds only a bare F, and 🌐︎F only Enter Full Screen (TeXShop 6.00).
+        let globe = ShortcutKeys.eventGlobeModifier(event)
         for binding in ShortcutKeys.eventBindings(event, unshifted: unshifted) {
-            for match in menuMatches(binding) where !(match.item.isHidden && !match.item.allowsKeyEquivalentWhenHidden) {
+            for match in menuMatches(binding) where !(match.item.isHidden && !match.item.allowsKeyEquivalentWhenHidden)
+                && ShortcutKeys.globeModifier(key: match.item.keyEquivalent, modifiers: match.item.keyEquivalentModifierMask) == globe {
                 if found[ObjectIdentifier(match.item)] == nil { found[ObjectIdentifier(match.item)] = match }
             }
         }

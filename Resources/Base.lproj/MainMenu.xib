@@ -537,8 +537,7 @@
                                     <action selector="showCharacterInfo:" target="-1" id="Zbc-hZ-oQ6"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Enter Full Screen" keyEquivalent="f" id="TDe-6p-EUD">
-                                <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
+                            <menuItem title="Enter Full Screen" id="TDe-6p-EUD">
                                 <connections>
                                     <action selector="toggleFullScreen:" target="-1" id="8BJ-UP-e5Z"/>
                                 </connections>

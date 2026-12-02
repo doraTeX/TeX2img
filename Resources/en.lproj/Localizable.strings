@@ -300,6 +300,7 @@
 "No command uses this key." = "No command uses this key.";
 "Matches: %ld" = "Matches: %ld";
 "Assigned" = "Assigned";
+"Cannot Be Changed" = "Cannot Be Changed";
 "This shortcut is inactive because it conflicts with “%@” (%@)." = "This shortcut is inactive because it conflicts with “%@” (%@).";
 "Restore all keyboard shortcuts?" = "Restore all keyboard shortcuts?";
 "Custom menu shortcuts will be removed." = "Custom menu shortcuts will be removed.";

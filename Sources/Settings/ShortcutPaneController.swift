@@ -233,10 +233,11 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         updateStatus()
     }
 
-    /// A key as the list shows it: for a command, its key as AppKit shows it on the current keyboard layout.
+    /// A key as the list shows it: for a command, its key as AppKit shows it on the current keyboard layout; for another
+    /// item, its key as the menu shows it, with the Globe key.
     private func shownKey(_ item: NSMenuItem, command: ShortcutCommand?) -> String {
-        let binding = command.flatMap { store?.shownBinding(for: $0) } ?? ShortcutKeys.shownBinding(item)
-        return ShortcutKeys.display(key: binding.key, modifiers: binding.modifiers)
+        if let command, let store { return store.displayKey(for: command) }
+        return ShortcutKeys.display(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
     }
     /// Tab is reserved when it completes commands.
     var completionUsesTab: () -> Bool = { false }
@@ -616,15 +617,21 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
             let match = searchMatches[row]
             command = match.command
             reason = inactiveReason(for: match)
+            // The row that runs: a command Settings can change says Assigned; a command macOS keeps, and a menu item
+            // with no command, say they cannot be changed (TeXShop 6.00).
+            let status = Self.cannotChange(command) ? NSLocalizedString("Cannot Be Changed", comment: "") : NSLocalizedString("Assigned", comment: "")
             text = !isCommand ? shownKey(match.item, command: match.command)
-                : reason == nil ? "\(match.path) — \(NSLocalizedString("Assigned", comment: ""))" : match.path
+                : reason == nil ? "\(match.path) — \(status)" : match.path
         } else {
             guard visibleCommands.indices.contains(row) else { return nil }
             command = visibleCommands[row]
             text = isCommand ? command!.path : shownKey(command!.item, command: command)
         }
         if !isCommand, let command, command === editingCommand { return recordingCell }
-        let label = !isCommand && command != nil ? shortcutLabel(text) : NSTextField(labelWithString: text)
+        let unchangeable = Self.cannotChange(command)
+        let label = !isCommand && !unchangeable ? shortcutLabel(text) : NSTextField(labelWithString: text)
+        // A command whose shortcut macOS keeps, and a menu item with no command, are dimmed and not recorded.
+        if unchangeable { label.textColor = .disabledControlTextColor }
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = isCommand ? text : command?.path ?? text
         guard isCommand, let reason else { return label }
@@ -662,10 +669,16 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
 
     private var selectedCommand: ShortcutCommand? { command(at: table.selectedRow) }
 
+    /// A row whose shortcut Settings cannot record: a command whose key macOS keeps, or a menu item with no command.
+    private static func cannotChange(_ command: ShortcutCommand?) -> Bool { command?.managedBySystem ?? true }
+
+    /// The selected row cannot be changed.
+    private var selectedRowCannotChange: Bool { table.selectedRow >= 0 && Self.cannotChange(selectedCommand) }
+
     func tableViewSelectionDidChange(_ notification: Notification) { updateSelectionButtons() }
 
     private func updateSelectionButtons() {
-        for button in selectionButtons { button.isEnabled = selectedCommand != nil }
+        for button in selectionButtons { button.isEnabled = selectedCommand.map { !$0.managedBySystem } ?? false }
         updateStatus()
     }
 
@@ -680,7 +693,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     @objc private func removeShortcut(_ sender: Any?) {
-        guard let command = editingCommand ?? selectedCommand, let store else { return }
+        guard let command = editingCommand ?? selectedCommand, !command.managedBySystem, let store else { return }
         endRecording()
         showError(store.setKey("", modifiers: [], for: command))
         reloadCommands()
@@ -688,7 +701,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
 
     @objc private func restoreShortcut(_ sender: Any?) {
         endRecording()
-        guard let command = selectedCommand, let store else { return }
+        guard let command = selectedCommand, !command.managedBySystem, let store else { return }
         // Right after a change of keyboard layout, the keys it shows are worked out first (TeXShop 6.00).
         store.whenKeysOfCurrentLayoutAreKnown { [weak self] in
             guard let self, store.commands.contains(where: { $0 === command }) else { return }
@@ -739,7 +752,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func beginRecording(at row: Int) {
-        guard let command = command(at: row), let window, window.attachedSheet == nil else { return }
+        guard let command = command(at: row), !command.managedBySystem, let window, window.attachedSheet == nil else { return }
         if editingCommand !== command {
             endRecording()
             // A row whose recording ended by a click elsewhere may still hold the field.
@@ -822,11 +835,13 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         guard let statusText else { return }
         let error = editingCommand != nil ? recordingError : nil
         var text = error
+        if text == nil, editingCommand == nil, selectedRowCannotChange { text = NSLocalizedString("Cannot Be Changed", comment: "") }
         if text == nil, let command = editingCommand ?? selectedCommand {
             // The default as the current keyboard layout shows it (on a French layout, Command-& for Command-1).
-            let shown = store?.shownDefault(for: command) ?? ShortcutBinding(command.defaultKey, command.defaultModifiers)
+            let shown = store?.displayDefaultKey(for: command)
+                ?? ShortcutKeys.display(key: command.defaultKey, modifiers: command.defaultModifiers)
             text = command.defaultKey.isEmpty ? NSLocalizedString("Default shortcut: None", comment: "")
-                : String(format: NSLocalizedString("Default shortcut: %@", comment: ""), ShortcutKeys.display(key: shown.key, modifiers: shown.modifiers))
+                : String(format: NSLocalizedString("Default shortcut: %@", comment: ""), shown)
         }
         // A blank line keeps the list and the buttons where they are.
         statusText.stringValue = text?.isEmpty == false ? text! : " "

@@ -326,6 +326,8 @@ extension ControllerG {
     /// Applies the saved menu shortcuts once the main menu is in place.
     func startKeyboardShortcuts() {
         guard shortcutPane.store == nil, let menu = NSApp.mainMenu else { return }
+        // Enter Full Screen takes Globe-F, the macOS key; Control-Command-F stays Next Mark's.
+        ShortcutKeys.giveFullScreenGlobeKey(menu)
         shortcutPane.store = ShortcutStore(menu: menu, defaults: settingsDefaults)
     }
 
