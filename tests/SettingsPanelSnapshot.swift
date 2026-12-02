@@ -1290,6 +1290,49 @@ searchField.stringValue = ""
 pane.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
 edit.removeItem(noDefault)
 
+// The selected row stays selected when the list is made again, and a row in sight that moved stays in sight; key search
+// keeps its selected match while the key is the same (TeXShop 6.00).
+let manyHolder = NSMenuItem(title: "Many", action: nil, keyEquivalent: "")
+manyHolder.submenu = NSMenu(title: "Many")
+menu.insertItem(manyHolder, at: 0)
+for index in 1...40 { manyHolder.submenu!.addItem(withTitle: "Item \(index)", action: NSSelectorFromString("doItem\(index):"), keyEquivalent: "") }
+shortcutStore = relaunch()
+pane.store = shortcutStore
+putPaneInWindow()
+check(shortcutStore.setKey("k", modifiers: [.command, .option], for: shortcutStore.commands.first { $0.item === save }!) == nil, "Save is changed")
+pane.setFilter(.changed)
+keyTable.selectRowIndexes(IndexSet(integer: rowOf(save)), byExtendingSelection: false)
+// Off screen the list does not take its shorter height back by itself.
+keyTable.scrollRowToVisible(0)
+check(keyTable.selectedRow == 0 && keyTable.visibleRect.intersects(keyTable.rect(ofRow: 0)), "Save is the only row, in sight")
+pane.setFilter(.all)
+let movedRow = rowOf(save)
+check(movedRow > 30 && keyTable.selectedRow == movedRow, "the selected row stays selected: \(keyTable.selectedRow) of \(movedRow)")
+check(keyTable.visibleRect.intersects(keyTable.rect(ofRow: movedRow)), "the moved row is in sight: \(keyTable.visibleRect)")
+// Scrolled out of sight, it stays out of sight.
+keyTable.scrollRowToVisible(0)
+check(keyTable.visibleRect.intersects(keyTable.rect(ofRow: 0)), "the list scrolls at once")
+NotificationCenter.default.post(name: ShortcutStore.shownKeysChangedNotification, object: pane.store)
+check(keyTable.selectedRow == movedRow && !keyTable.visibleRect.intersects(keyTable.rect(ofRow: movedRow)), "a row out of sight stays out of sight")
+_ = shortcutStore.restore(shortcutStore.commands.first { $0.item === save }!)
+menu.removeItem(manyHolder)
+shortcutStore = relaunch()
+pane.store = shortcutStore
+putPaneInWindow()
+let copyTwice = edit.addItem(withTitle: "Copy Twice", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+_ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
+    control.selectedSegment = 1
+    _ = control.target?.perform(control.action, with: control)
+}
+let commandC = key("c", .command, code: 8)
+check(pane.handleKeySearchEvent(commandC) && keyTable.numberOfRows == 2 && keyTable.selectedRow == 0, "a key selects its first match")
+keyTable.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+NotificationCenter.default.post(name: ShortcutStore.shownKeysChangedNotification, object: pane.store)
+check(keyTable.selectedRow == 1, "the same key keeps the selected match: \(keyTable.selectedRow)")
+check(pane.handleKeySearchEvent(key("c", .command, code: 8)) && keyTable.selectedRow == 0, "the key pressed again selects the first match")
+pane.stopKeySearch()
+edit.removeItem(copyTwice)
+
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
 

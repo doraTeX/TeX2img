@@ -68,6 +68,23 @@ private final class ShortcutTableView: NSTableView {
         }
         super.keyDown(with: event)
     }
+
+    /// The list scrolls at once, as Finder's list view does. With the system's scroll animation, a held arrow key moved
+    /// the selection faster than the animated scroll followed it, and the selected row went out of sight (TeXShop 6.00).
+    override func scrollRowToVisible(_ row: Int) {
+        guard let scroll = enclosingScrollView, row >= 0, row < numberOfRows else { super.scrollRowToVisible(row); return }
+        let clip = scroll.contentView
+        let rowRect = rect(ofRow: row)
+        var bounds = clip.bounds
+        let insets = clip.contentInsets
+        if rowRect.minY < bounds.minY + insets.top {
+            bounds.origin.y = rowRect.minY - insets.top
+        } else if rowRect.maxY > bounds.maxY - insets.bottom {
+            bounds.origin.y = rowRect.maxY - bounds.height + insets.bottom
+        }
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
 }
 
 /// A shortcut in the list; assistive technologies press it to record a new one.
@@ -273,6 +290,10 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     private var selectionButtons: [NSButton] = []
     private var textQuery = ""
     private var searchEvent: NSEvent?
+    /// The key the key-search list was last made for; a list made again for it keeps its selected match.
+    private var listedSearchEvent: NSEvent?
+    /// The menu item of the selected row and the list it is in, kept across a reload of the list.
+    private var selectedRowItem: (item: NSMenuItem, inKeySearch: Bool)?
     private var searchMatches: [ShortcutMatch] = []
     /// One row of the function list, in menu order: a command Settings lists, or a menu item with a shortcut and no
     /// command, such as one AppKit adds (TeXShop 6.00).
@@ -450,10 +471,31 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
 
     // MARK: Listing
 
+    /// The list is made again when the shown keys change, after an assignment and with another filter. The selected row
+    /// stays selected: the arrow keys go on from it, and a row in sight that moved stays in sight (TeXShop 6.00).
     private func reloadTable() {
         if editingCommand != nil { endRecording() }
+        let selected = selectedRowItem
+        let before = table.selectedRow
+        // A selected row scrolled out of sight stays out of sight.
+        let beforeShown = before >= 0 && before < table.numberOfRows && table.visibleRect.intersects(table.rect(ofRow: before))
         table.reloadData()
+        if let selected, selected.inKeySearch == showsKeyResults,
+           let row = (0..<table.numberOfRows).first(where: { rowItem(at: $0) === selected.item }) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            if row != before && beforeShown { table.scrollRowToVisible(row) }
+        }
+        noteSelectedRow()
         updateStatus()
+    }
+
+    private func rowItem(at row: Int) -> NSMenuItem? {
+        if showsKeyResults { return searchMatches.indices.contains(row) ? searchMatches[row].item : nil }
+        return functionRow(at: row)?.item
+    }
+
+    private func noteSelectedRow() {
+        selectedRowItem = rowItem(at: table.selectedRow).map { ($0, showsKeyResults) }
     }
 
     private func reloadFunctionCommands() {
@@ -462,7 +504,6 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         } else {
             hint.stringValue = ""
         }
-        let previous = searchingByKey ? nil : functionRow(at: table.selectedRow)?.item
         let tokens = SettingsWindowController.tokens(search.stringValue)
         // In menu order. A menu item AppKit adds, such as Minimize All, has a shortcut and no command: key search shows
         // it as unchangeable, and so does this list (TeXShop 6.00).
@@ -497,10 +538,6 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
             }
         }
         reloadTable()
-        // The selected row stays selected when the list is filled again.
-        if let previous, let row = functionRows.firstIndex(where: { $0.item === previous }), table.selectedRow != row {
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        }
         updateSelectionButtons()
     }
 
@@ -658,6 +695,9 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     private func updateKeyResults() {
+        // A new key selects its first match; the same key again keeps the selected match.
+        let sameKey = searchEvent != nil && searchEvent === listedSearchEvent
+        listedSearchEvent = searchEvent
         searchMatches = []
         var message = NSLocalizedString("Press a key", comment: "")
         if let store, let event = searchEvent {
@@ -694,7 +734,7 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
                                  userInfo: [.announcement: value, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
         }
         reloadTable()
-        if !searchMatches.isEmpty {
+        if !searchMatches.isEmpty && !(sameKey && table.selectedRow >= 0) {
             table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
             table.scrollRowToVisible(0)
         }
@@ -845,7 +885,10 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
     /// The selected row cannot be changed.
     private var selectedRowCannotChange: Bool { table.selectedRow >= 0 && Self.cannotChange(selectedCommand) }
 
-    func tableViewSelectionDidChange(_ notification: Notification) { updateSelectionButtons() }
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        noteSelectedRow()
+        updateSelectionButtons()
+    }
 
     private func updateSelectionButtons() {
         for button in selectionButtons { button.isEnabled = selectedCommand.map { !$0.managedBySystem } ?? false }
