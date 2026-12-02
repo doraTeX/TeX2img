@@ -1198,6 +1198,17 @@ _ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
 }
 check(pane.handleKeySearchEvent(key("m", [.option, .command], code: 46)) && keyTable.numberOfRows == 1
       && systemSettingsShown() == [true, true, true], "key search links a match that cannot be changed")
+// The key-search field spells the key as the shortcut column of the command it runs: Shift-2 is compared as @ and
+// shown as ⇧⌘2; JIS Shift-¥ is | and ⇧⌘¥ alike (TeXShop 6.00).
+let digit = windowMenu.addItem(withTitle: "Digit", action: NSSelectorFromString("_digit:"), keyEquivalent: "2")
+digit.keyEquivalentModifierMask = [.command, .shift]
+check(pane.handleKeySearchEvent(key("@", [.command, .shift], code: 19)) && searchField.stringValue == "⇧⌘2"
+      && (pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: 0) as? NSTextField)?.stringValue == "⇧⌘2",
+      "the field shows the menu's spelling: \(searchField.stringValue)")
+windowMenu.removeItem(digit)
+check(pane.handleKeySearchEvent(key("f", .function, code: 3)) && searchField.stringValue == "\u{1F310}\u{FE0E}F", "Globe-F in the field: \(searchField.stringValue)")
+check(pane.handleKeySearchEvent(key("g", .function, code: 5)) && keyTable.numberOfRows == 0 && searchField.stringValue == "\u{1F310}\u{FE0E}G",
+      "a key with no match keeps the Globe key: \(searchField.stringValue)")
 pane.stopKeySearch()
 
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the

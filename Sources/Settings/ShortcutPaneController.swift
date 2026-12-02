@@ -549,8 +549,15 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         var message = NSLocalizedString("Press a key", comment: "")
         if let store, let event = searchEvent {
             let binding = ShortcutKeys.recordedBinding(event, unshifted: event.characters(byApplyingModifiers: []))
-            search.stringValue = ShortcutKeys.display(key: binding.key, modifiers: binding.modifiers)
             searchMatches = store.matches(for: event)
+            // The field shows the key as the shortcut column of the command it runs: comparison keeps the shifted
+            // punctuation (| for JIS Shift-¥), the menu spells it ⇧⌘¥. With no match, the recorded key, with the Globe
+            // key as the list shows Enter Full Screen's 🌐︎F (TeXShop 6.00).
+            if let winner = searchMatches.first(where: \.winner) {
+                search.stringValue = shownKey(winner.item, command: winner.command)
+            } else {
+                search.stringValue = ShortcutKeys.display(key: binding.key, modifiers: binding.modifiers.union(ShortcutKeys.eventGlobeModifier(event)))
+            }
             if binding.modifiers.isEmpty && binding.key == "\t" && completionUsesTab() {
                 searchMatches = []
                 message = NSLocalizedString("This key is reserved for command completion.", comment: "")
