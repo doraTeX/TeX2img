@@ -103,8 +103,23 @@ private final class ShortcutKeyLabel: NSTextField {
     }
 }
 
-/// The remove button stands on the field's own background, not on the row's: a selected row in a list that has the focus
-/// would have it drawn white on the white field.
+/// The key and the remove button stand on the field's own background, not on the row's: a selected row in a list that has
+/// the focus would have them drawn white on the white field.
+private final class ShortcutFieldTextCell: NSTextFieldCell {
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set { super.backgroundStyle = .normal }
+    }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+private final class ShortcutFieldText: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { ShortcutFieldTextCell.self }
+        set {}
+    }
+}
+
 private final class ShortcutRemoveButtonCell: NSButtonCell {
     override var backgroundStyle: NSView.BackgroundStyle {
         get { .normal }
@@ -126,7 +141,7 @@ private final class ShortcutKeyRecorder: NSView {
     // The text 4 points from the leading edge and 2 before the remove button, which is 14 points wide, 3 from the trailing edge.
     static let textInset: CGFloat = 4, textGap: CGFloat = 2, removeSize: CGFloat = 14, removeInset: CGFloat = 3
 
-    let label = NSTextField(labelWithString: "")
+    let label: NSTextField = ShortcutFieldText(labelWithString: "")
     let removeButton: NSButton
     var resigned: (() -> Void)?
     var shortcut = "" {

@@ -1000,17 +1000,21 @@ check(pane.isRecording && paneWindow.firstResponder?.isKind(of: NSView.self) == 
 check(pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: saveRow)?.identifier?.rawValue == "shortcut.recording",
       "the shortcut cell is the recording field")
 // A selected row of the list with the focus is drawn for a dark background, and AppKit has its controls drawn white. The
-// remove button stands on the white field: it keeps the normal background style, also when told it stands on a selected
-// row (TeXShop 6.00).
+// key and the remove button stand on the white field: they keep the normal background style, also when told they stand on
+// a selected row (TeXShop 6.00).
 if let recorder = all(NSView.self, in: pane.view).first(where: { $0.identifier?.rawValue == "shortcut.recorder" }),
    let removeButton = all(NSButton.self, in: recorder).first(where: { $0.identifier?.rawValue == "shortcut.recorder-remove" }),
-   let removeCell = removeButton.cell {
+   let removeCell = removeButton.cell,
+   let keyCell = all(NSTextField.self, in: recorder).first(where: { $0.identifier?.rawValue == "shortcut.recorder-text" })?.cell {
     removeCell.backgroundStyle = .emphasized
+    keyCell.backgroundStyle = .emphasized
     check(removeCell.backgroundStyle == .normal && removeCell.interiorBackgroundStyle == .normal,
           "the remove button keeps its own colors in a selected row: \(removeCell.backgroundStyle.rawValue)")
+    check(keyCell.backgroundStyle == .normal && keyCell.interiorBackgroundStyle == .normal,
+          "the key keeps its own color in a selected row: \(keyCell.backgroundStyle.rawValue)")
     check(!removeButton.isHidden && recorder.subviews.last === removeButton, "the remove button is in front of the field")
 } else {
-    check(false, "the recording field and its remove button")
+    check(false, "the recording field, its key and its remove button")
 }
 // The keys AppKit shows change (another keyboard layout) while recording: recording goes on, and the line under the list
 // still shows the default (as the layout shows it).
