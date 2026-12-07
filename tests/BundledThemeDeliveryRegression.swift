@@ -2,22 +2,30 @@ import AppKit
 
 // Themes added to TeX2img reach the theme folder of earlier users, and a theme of the user's own is never replaced
 // (TeXShop 6.00's copy of new themes). ThemeStore.swift is compiled as it is. Run through
-// tests/test_bundled_theme_delivery.py with the bundled themes' folder and a folder of its own to work in. No window is
-// shown, and no setting is read or written.
+// tests/test_bundled_theme_delivery.py with the bundled themes' folder and a folder of its own to work in; TeX2img's themes
+// and three made-up themes, standing for themes a new version adds, are put in a folder of the test. No window is shown,
+// and no setting is read or written.
 
 var failures = 0
 func check(_ ok: Bool, _ message: String) {
     if !ok { failures += 1; FileHandle.standardError.write("FAIL: \(message)\n".data(using: .utf8)!) }
 }
 
-let bundled = URL(fileURLWithPath: CommandLine.arguments[1])
+let themes = URL(fileURLWithPath: CommandLine.arguments[1])
 let work = URL(fileURLWithPath: CommandLine.arguments[2])
 let fm = FileManager.default
 let old = ThemeStore.themesBeforeDelivery
-let cotEditor = ["Anura", "Anura (Dark)", "Classic", "Classic (Dark)", "Dendrobates", "Dendrobates (Dark)", "Kawazu", "Lakritz",
-                 "Mono", "Note", "Printen", "Pulse", "Resinifictrix", "Resinifictrix (Dark)"]
+check(Set(ThemeStore(directory: themes).titles()) == Set(old), "the bundled themes are those copied before: \(ThemeStore(directory: themes).titles())")
+// Themes that a new version adds, made up from the Lite and Dark themes.
+let added = ["Added": "LiteTheme", "Added (Dark)": "DarkTheme", "Extra": "LiteTheme"]
+let bundled = work.appendingPathComponent("bundled", isDirectory: true)
+try! fm.copyItem(at: themes, to: bundled)
+for (title, base) in added {
+    try! fm.copyItem(at: themes.appendingPathComponent(base + ".plist"), to: bundled.appendingPathComponent(title + ".plist"))
+}
+let newThemes = added.keys.sorted()
 let names = ThemeStore(directory: bundled).titles()
-check(Set(names) == Set(old + cotEditor), "the bundled themes are the earlier ones and the new ones: \(names)")
+check(Set(names) == Set(old + newThemes), "the themes of the test are the earlier ones and the new ones: \(names)")
 
 func folder(_ name: String, with titles: [String]) -> ThemeStore {
     let url = work.appendingPathComponent(name, isDirectory: true)
@@ -58,22 +66,22 @@ lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
 check(same(lists.delivered, names) && lists.usersOwn.isEmpty, "an earlier folder: \(lists)")
 check(data(store, "Dracula") == nil, "an earlier folder: a removed theme is not brought back")
 check(data(store, "LiteTheme") == changed, "an earlier folder: a changed theme is not replaced")
-for title in cotEditor { check(data(store, title) == bundledData(title), "an earlier folder: \(title) is copied as it is") }
+for title in newThemes { check(data(store, title) == bundledData(title), "an earlier folder: \(title) is copied as it is") }
 
 // Themes of the user's own named as new ones (in another case, too) are kept, and their names are the user's. A theme
 // with the colors of TeX2img's (imported from TeXShop, written again) is TeX2img's.
 store = folder("own", with: old)
-try! mine.write(to: store.directory.appendingPathComponent("dendrobates.plist"))
-try! mine.write(to: store.directory.appendingPathComponent("Note.plist"))
-try! store.write(ThemeStore(directory: bundled).read(title: "Classic")!, title: "Classic")
-check(data(store, "Classic") != bundledData("Classic"), "the imported Classic is another file")
-let importedClassic = data(store, "Classic")
+try! mine.write(to: store.directory.appendingPathComponent("added.plist"))
+try! mine.write(to: store.directory.appendingPathComponent("Extra.plist"))
+try! store.write(ThemeStore(directory: bundled).read(title: "Added (Dark)")!, title: "Added (Dark)")
+check(data(store, "Added (Dark)") != bundledData("Added (Dark)"), "the imported Added (Dark) is another file")
+let imported = data(store, "Added (Dark)")
 lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
-check(same(lists.usersOwn, ["Dendrobates", "Note"]) && !ThemeStore.names(lists.delivered, contain: "Dendrobates")
-      && !ThemeStore.names(lists.delivered, contain: "Note") && ThemeStore.names(lists.delivered, contain: "Classic"),
+check(same(lists.usersOwn, ["Added", "Extra"]) && !ThemeStore.names(lists.delivered, contain: "Added")
+      && !ThemeStore.names(lists.delivered, contain: "Extra") && ThemeStore.names(lists.delivered, contain: "Added (Dark)"),
       "themes of the user's own: \(lists)")
-check(data(store, "dendrobates") == mine && data(store, "Note") == mine, "themes of the user's own are kept")
-check(data(store, "Classic") == importedClassic, "a theme with TeX2img's colors is kept as it is")
+check(data(store, "added") == mine && data(store, "Extra") == mine, "themes of the user's own are kept")
+check(data(store, "Added (Dark)") == imported, "a theme with TeX2img's colors is kept as it is")
 check(store.titles().count == names.count, "themes of the user's own: \(store.titles().count) themes for \(names.count)")
 
 // A second run changes nothing.
@@ -82,21 +90,21 @@ let again = store.deliverBundledThemes(from: bundled, delivered: lists.delivered
 check(again == lists && files(store) == before, "a second run changes something: \(again)")
 
 // A copied theme the user removed stays removed; a name the user's theme left is TeX2img's again.
-try! fm.removeItem(at: store.url(forTitle: "Kawazu")!)
-try! fm.removeItem(at: store.url(forTitle: "Note")!)
+try! fm.removeItem(at: store.url(forTitle: "Added (Dark)")!)
+try! fm.removeItem(at: store.url(forTitle: "Extra")!)
 let third = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)
-check(data(store, "Kawazu") == nil, "a removed copy is not brought back")
-check(data(store, "Note") == bundledData("Note"), "TeX2img's theme is copied when the user's theme of that name is gone")
-check(same(third.usersOwn, ["Dendrobates"]) && ThemeStore.names(third.delivered, contain: "Note"), "a name the user's theme left: \(third)")
+check(data(store, "Added (Dark)") == nil, "a removed copy is not brought back")
+check(data(store, "Extra") == bundledData("Extra"), "TeX2img's theme is copied when the user's theme of that name is gone")
+check(same(third.usersOwn, ["Added"]) && ThemeStore.names(third.delivered, contain: "Extra"), "a name the user's theme left: \(third)")
 
 // A folder that cannot be written, then can.
 store = folder("locked", with: old)
 try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: store.directory.path)
 lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: store.directory.path)
-check(!cotEditor.contains { ThemeStore.names(lists.delivered, contain: $0) } && lists.usersOwn.isEmpty, "a folder that cannot be written: \(lists)")
+check(!newThemes.contains { ThemeStore.names(lists.delivered, contain: $0) } && lists.usersOwn.isEmpty, "a folder that cannot be written: \(lists)")
 lists = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)
-check(same(lists.delivered, names) && cotEditor.allSatisfy { data(store, $0) != nil }, "the themes are copied once the folder can be written")
+check(same(lists.delivered, names) && newThemes.allSatisfy { data(store, $0) != nil }, "the themes are copied once the folder can be written")
 
 // A folder that is not there is not made.
 store = ThemeStore(directory: work.appendingPathComponent("missing", isDirectory: true))
@@ -107,35 +115,35 @@ check(!fm.fileExists(atPath: store.directory.path), "a missing folder is made")
 // The record is kept in the folder itself: the names of the user's own are read from it, in any case, and it goes with
 // the folder, keeping an edited copy of a new theme TeX2img's.
 store = folder("record", with: old)
-try! mine.write(to: store.directory.appendingPathComponent("Pulse.plist"))
-check(store.bundledRecord == nil && !store.isUsersOwn("Pulse"), "a folder without a record has no names of the user's own")
+try! mine.write(to: store.directory.appendingPathComponent("Extra.plist"))
+check(store.bundledRecord == nil && !store.isUsersOwn("Extra"), "a folder without a record has no names of the user's own")
 let recorded = store.deliverBundledThemes(from: bundled)
-check(store.bundledRecord == recorded && recorded.map { same($0.usersOwn, ["Pulse"]) } == true, "the record is written: \(String(describing: store.bundledRecord))")
-check(store.isUsersOwn("PULSE") && !store.isUsersOwn("Note") && !store.isUsersOwn(""), "the names of the user's own are read from the record")
+check(store.bundledRecord == recorded && recorded.map { same($0.usersOwn, ["Extra"]) } == true, "the record is written: \(String(describing: store.bundledRecord))")
+check(store.isUsersOwn("EXTRA") && !store.isUsersOwn("Added") && !store.isUsersOwn(""), "the names of the user's own are read from the record")
 check(!store.titles().contains { $0.hasPrefix(".") } && store.titles().count == names.count, "the record is not a theme")
-var anura = store.read(title: "Anura")!
-anura["EditorBackground"] = [0.2, 0.2, 0.2, 1]
-try! store.write(anura, title: "Anura")
+var edited = store.read(title: "Added")!
+edited["EditorBackground"] = [0.2, 0.2, 0.2, 1]
+try! store.write(edited, title: "Added")
 let moved = work.appendingPathComponent("record-moved", isDirectory: true)
 try! fm.copyItem(at: store.directory, to: moved)
 let movedLists = ThemeStore(directory: moved).deliverBundledThemes(from: bundled)
-check(movedLists.map { same($0.usersOwn, ["Pulse"]) && ThemeStore.names($0.delivered, contain: "Anura") } == true,
+check(movedLists.map { same($0.usersOwn, ["Extra"]) && ThemeStore.names($0.delivered, contain: "Added") } == true,
       "an edited copy of a new theme in a moved folder with its record: \(String(describing: movedLists))")
 
 // At launch: the new themes are copied before the repair. A damaged theme of the user's own with a name of TeX2img's
 // stays as it is and is not read from TeX2img's copy; a damaged copy of TeX2img's is put back.
 store = folder("launch", with: old)
-try! Data("garbage".utf8).write(to: store.directory.appendingPathComponent("Printen.plist"))
+try! Data("garbage".utf8).write(to: store.directory.appendingPathComponent("Extra.plist"))
 store.installBundledThemes(from: bundled)
-check(data(store, "Printen") == Data("garbage".utf8) && store.isUsersOwn("Printen"), "a damaged theme of the user's own is kept at launch")
-check(data(store, "Kawazu") == bundledData("Kawazu"), "the new themes are copied at launch")
+check(data(store, "Extra") == Data("garbage".utf8) && store.isUsersOwn("Extra"), "a damaged theme of the user's own is kept at launch")
+check(data(store, "Added") == bundledData("Added"), "the new themes are copied at launch")
 let library = ThemeLibrary(store: store, bundledDirectory: bundled)
-check(library.colors(title: "Printen") == nil, "a damaged theme of the user's own is not read from TeX2img's copy")
-try! Data("garbage".utf8).write(to: store.directory.appendingPathComponent("Kawazu.plist"))
-check(library.colors(title: "Kawazu").map { ThemePalette.sameColors($0, ThemeStore(directory: bundled).read(title: "Kawazu")!) } == true,
+check(library.colors(title: "Extra") == nil, "a damaged theme of the user's own is not read from TeX2img's copy")
+try! Data("garbage".utf8).write(to: store.directory.appendingPathComponent("Added.plist"))
+check(library.colors(title: "Added").map { ThemePalette.sameColors($0, ThemeStore(directory: bundled).read(title: "Added")!) } == true,
       "a damaged copy of TeX2img's is read from its copy")
 store.installBundledThemes(from: bundled)
-check(data(store, "Kawazu") == bundledData("Kawazu") && data(store, "Printen") == Data("garbage".utf8), "the next launch repairs only TeX2img's")
+check(data(store, "Added") == bundledData("Added") && data(store, "Extra") == Data("garbage".utf8), "the next launch repairs only TeX2img's")
 
 // The color updates leave a theme of the user's own with a name of TeX2img's alone.
 for (skip, kept) in [(["litetheme"], true), ([], false)] {

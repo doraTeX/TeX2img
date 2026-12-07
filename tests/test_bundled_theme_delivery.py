@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Themes added to TeX2img reach the theme folder of earlier users, and a theme of the user's own with the name of one of
 TeX2img's is never replaced (TeXShop 6.00). tests/BundledThemeDeliveryRegression.swift runs ThemeStore.swift, compiled as
-it is, on folders in a temporary folder of its own: the real theme folder is never used, and no setting is read or
-written. --mutations changes key parts
-and the test must fail."""
+it is, on folders in a temporary folder of its own, with TeX2img's themes and three made-up themes standing for themes a new
+version adds: the real theme folder is never used, and no setting is read or written. --mutations changes key parts and
+the test must fail."""
 import os
 import subprocess
 import sys

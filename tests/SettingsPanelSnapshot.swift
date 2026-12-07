@@ -359,20 +359,20 @@ do {
 do {
     let record = store.directory.appendingPathComponent(ThemeStore.bundledRecordName)
     let savedRecord = try? Data(contentsOf: record)
-    let savedPulse = try! Data(contentsOf: store.url(forTitle: "Pulse")!)
-    check(savedRecord != nil && themes.isBundled("Pulse") && !themes.isChanged("Pulse"), "TeX2img's Pulse is TeX2img's, with a record of the folder")
-    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["pulse"]], format: .xml, options: 0).write(to: record)
-    var own = store.read(title: "Pulse")!
+    let savedOwn = try! Data(contentsOf: store.url(forTitle: "TransparentTheme")!)
+    check(savedRecord != nil && themes.isBundled("TransparentTheme") && !themes.isChanged("TransparentTheme"), "TeX2img's TransparentTheme is TeX2img's, with a record of the folder")
+    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["transparenttheme"]], format: .xml, options: 0).write(to: record)
+    var own = store.read(title: "TransparentTheme")!
     own["EditorText"] = [0.5, 0.5, 0.5, 1]
-    try! store.write(own, title: "Pulse")
-    check(!themes.isBundled("Pulse") && !themes.isChanged("Pulse") && themes.isBundled("Mono"), "a theme of the user's own with the name of TeX2img's is the user's")
+    try! store.write(own, title: "TransparentTheme")
+    check(!themes.isBundled("TransparentTheme") && !themes.isChanged("TransparentTheme") && themes.isBundled("DarkTheme"), "a theme of the user's own with the name of TeX2img's is the user's")
     themes.reloadThemeMenus()
-    themes.chooseTheme("Pulse")
+    themes.chooseTheme("TransparentTheme")
     check(themes.removeButton.isEnabled && themes.validateMenuItem(NSMenuItem(title: "", action: #selector(ThemeSettingsController.renameTheme(_:)), keyEquivalent: "")),
-          "the user's Pulse can be moved to the Trash and renamed")
-    try! savedPulse.write(to: store.url(forTitle: "Pulse")!)
+          "the user's TransparentTheme can be moved to the Trash and renamed")
+    try! savedOwn.write(to: store.url(forTitle: "TransparentTheme")!)
     if let savedRecord { try! savedRecord.write(to: record) }
-    check(themes.isBundled("Pulse"), "Pulse is TeX2img's again")
+    check(themes.isBundled("TransparentTheme"), "TransparentTheme is TeX2img's again")
 }
 // Coming back to TeX2img (TeXShop 6.00): theme files changed, added or deleted outside it, as in the Finder, are noticed.
 // The theme files are changed here as another application would, past the library.
@@ -388,66 +388,67 @@ do {
         colors["EditorText"] = [value, value, value, 1]
         return colors
     }
-    let savedAnura = try! Data(contentsOf: store.url(forTitle: "Anura")!)
-    let savedNote = try! Data(contentsOf: store.url(forTitle: "Note")!)
+    let savedInUse = try! Data(contentsOf: store.url(forTitle: "PreTeXt-Dark")!)
+    let savedEdited = try! Data(contentsOf: store.url(forTitle: "SolarizedDark")!)
+    let savedUnused = try! Data(contentsOf: store.url(forTitle: "LiteTheme")!)
     // Settings closed: the themes of Light and Dark Mode.
     themes.settingsShown = { false }
     themes.prepareForDisplay(dark: false)
-    themes.select(light: "Anura", dark: ThemeStore.defaultDarkTitle)
-    let anuraText = text("Anura")
+    themes.select(light: "PreTeXt-Dark", dark: ThemeStore.defaultDarkTitle)
+    let inUseText = text("PreTeXt-Dark")
     themes.themesMayHaveChangedOutside()
     var changes = controller.themeChanges
-    try! store.write(colored("Anura", 0.5), title: "Anura")
-    check(text("Anura") == anuraText, "the colors read before are kept until TeX2img is active again")
+    try! store.write(colored("PreTeXt-Dark", 0.5), title: "PreTeXt-Dark")
+    check(text("PreTeXt-Dark") == inUseText, "the colors read before are kept until TeX2img is active again")
     themes.themesMayHaveChangedOutside()
-    check(text("Anura") == [128, 128, 128] && controller.themeChanges == changes + 1, "a theme in use changed outside is read again, and the sources recolored")
+    check(text("PreTeXt-Dark") == [128, 128, 128] && controller.themeChanges == changes + 1, "a theme in use changed outside is read again, and the sources recolored")
     changes = controller.themeChanges
     themes.themesMayHaveChangedOutside()
     check(controller.themeChanges == changes, "nothing changed: nothing is recolored")
     // A theme in use that comes with TeX2img and was deleted outside is put back from TeX2img's copy; one not in use is not.
-    try! FileManager.default.removeItem(at: store.url(forTitle: "Anura")!)
-    try! FileManager.default.removeItem(at: store.url(forTitle: "Kawazu")!)
+    try! FileManager.default.removeItem(at: store.url(forTitle: "PreTeXt-Dark")!)
+    try! FileManager.default.removeItem(at: store.url(forTitle: "LiteTheme")!)
     themes.themesMayHaveChangedOutside()
-    check((try? Data(contentsOf: store.url(forTitle: "Anura")!)) == (try! Data(contentsOf: ThemeStore.bundledDirectory!.appendingPathComponent("Anura.plist")))
-          && text("Anura") == anuraText && controller.themeChanges == changes + 1, "a theme of TeX2img's in use deleted outside is put back")
-    check(!store.contains(title: "Kawazu"), "a theme of TeX2img's not in use deleted outside stays deleted")
-    try! FileManager.default.copyItem(at: ThemeStore.bundledDirectory!.appendingPathComponent("Kawazu.plist"), to: store.url(forTitle: "Kawazu")!)
+    check((try? Data(contentsOf: store.url(forTitle: "PreTeXt-Dark")!)) == (try! Data(contentsOf: ThemeStore.bundledDirectory!.appendingPathComponent("PreTeXt-Dark.plist")))
+          && text("PreTeXt-Dark") == inUseText && controller.themeChanges == changes + 1, "a theme of TeX2img's in use deleted outside is put back")
+    check(!store.contains(title: "LiteTheme"), "a theme of TeX2img's not in use deleted outside stays deleted")
+    try! savedUnused.write(to: store.url(forTitle: "LiteTheme")!)
     // A file made unusable after it was read gives way to TeX2img's copy once, and is not read again after that.
-    try! store.write(colored("Anura", 0.25), title: "Anura")
+    try! store.write(colored("PreTeXt-Dark", 0.25), title: "PreTeXt-Dark")
     themes.themesMayHaveChangedOutside()
-    check(text("Anura") == [64, 64, 64], "Anura as changed outside")
-    try! Data("not a theme".utf8).write(to: store.url(forTitle: "Anura")!)
+    check(text("PreTeXt-Dark") == [64, 64, 64], "PreTeXt-Dark as changed outside")
+    try! Data("not a theme".utf8).write(to: store.url(forTitle: "PreTeXt-Dark")!)
     changes = controller.themeChanges
     themes.themesMayHaveChangedOutside()
-    check(text("Anura") == anuraText && controller.themeChanges == changes + 1, "a damaged theme in use is read from TeX2img's copy")
+    check(text("PreTeXt-Dark") == inUseText && controller.themeChanges == changes + 1, "a damaged theme in use is read from TeX2img's copy")
     themes.themesMayHaveChangedOutside()
-    check(controller.themeChanges == changes + 1 && (try? Data(contentsOf: store.url(forTitle: "Anura")!)) == Data("not a theme".utf8),
+    check(controller.themeChanges == changes + 1 && (try? Data(contentsOf: store.url(forTitle: "PreTeXt-Dark")!)) == Data("not a theme".utf8),
           "a damaged theme counts as changed once, and is left for the next launch")
     // A name that stands for a theme of the user's own is not put back from TeX2img's copy.
     let record = store.directory.appendingPathComponent(ThemeStore.bundledRecordName)
     let savedRecord = try! Data(contentsOf: record)
-    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["Anura"]], format: .xml, options: 0).write(to: record)
-    try! FileManager.default.removeItem(at: store.url(forTitle: "Anura")!)
+    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["PreTeXt-Dark"]], format: .xml, options: 0).write(to: record)
+    try! FileManager.default.removeItem(at: store.url(forTitle: "PreTeXt-Dark")!)
     themes.themesMayHaveChangedOutside()
-    check(!store.contains(title: "Anura"), "a deleted theme of the user's own with a name of TeX2img's is not put back")
-    check(text("Anura") == text(ThemeStore.defaultLightTitle), "a missing theme gives way to the default theme")
+    check(!store.contains(title: "PreTeXt-Dark"), "a deleted theme of the user's own with a name of TeX2img's is not put back")
+    check(text("PreTeXt-Dark") == text(ThemeStore.defaultLightTitle), "a missing theme gives way to the default theme")
     try! savedRecord.write(to: record)
-    try! savedAnura.write(to: store.url(forTitle: "Anura")!)
+    try! savedInUse.write(to: store.url(forTitle: "PreTeXt-Dark")!)
     changes = controller.themeChanges
     themes.themesMayHaveChangedOutside()
-    check(text("Anura") == anuraText && controller.themeChanges == changes + 1, "a missing theme in use that is back is read again")
+    check(text("PreTeXt-Dark") == inUseText && controller.themeChanges == changes + 1, "a missing theme in use that is back is read again")
 
     // Settings open: the menus, the list and the theme being edited follow.
     themes.settingsShown = { true }
     themes.prepareForDisplay(dark: false)
-    themes.chooseTheme("Note")
-    try! store.write(colored("Note", 0.75), title: "Note")
-    try! store.write(colored("Note", 0.1), title: "Outside")
+    themes.chooseTheme("SolarizedDark")
+    try! store.write(colored("SolarizedDark", 0.75), title: "SolarizedDark")
+    try! store.write(colored("SolarizedDark", 0.1), title: "Outside")
     themes.themesMayHaveChangedOutside()
     check(themes.listTitles.contains("Outside") && themes.lightPopup.itemTitles.contains("Outside") && themes.darkPopup.itemTitles.contains("Outside"),
           "a theme added outside is listed")
-    let noteWell = themes.wells[.text]!.color.usingColorSpace(.sRGB)!
-    check(themes.editingTitle == "Note" && Int((noteWell.redComponent * 255).rounded()) == 191, "the theme being edited is read again when changed outside")
+    let editedWell = themes.wells[.text]!.color.usingColorSpace(.sRGB)!
+    check(themes.editingTitle == "SolarizedDark" && Int((editedWell.redComponent * 255).rounded()) == 191, "the theme being edited is read again when changed outside")
     themes.select(light: "Outside", dark: ThemeStore.defaultDarkTitle)
     themes.chooseTheme("Outside")
     _ = text("Outside")
@@ -461,7 +462,7 @@ do {
     check(themes.editingTitle == (windowIsDark ? themes.darkTitle : themes.lightTitle),
           "the theme of the window's appearance is edited instead of one deleted outside: \(String(describing: themes.editingTitle))")
     themes.settingsShown = nil
-    try! savedNote.write(to: store.url(forTitle: "Note")!)
+    try! savedEdited.write(to: store.url(forTitle: "SolarizedDark")!)
     themes.reloadThemeMenus()
 }
 // Fullwidth letters and symbols are colored only by themes that define them.
