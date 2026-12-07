@@ -101,13 +101,14 @@ struct ThemeStore {
     /// against `reference`, the colors of LiteTheme. A key that the reference has as a color, a color TeX2img draws, or
     /// any other array is a color: an array of three numbers or more (TeX2img reads three as an opaque color, and the
     /// first four of more). A color TeX2img draws must be finite in the four it reads; others are only numbers, as in
-    /// TeXShop. The old SyntaxMarker is drawn only in a theme without SyntaxMarkerCurly, which inherits it. Another key the reference has must hold a value of its kind (the title a string). The
+    /// TeXShop. The old SyntaxMarker is drawn only in a theme without SyntaxMarkerCurly, which inherits it; the cursor
+    /// and the selection of a theme are not drawn while it uses the system's (ThemeSystemColor.uses). Another key the reference has must hold a value of its kind (the title a string). The
     /// switches of the cursor and the selection may hold anything. The theme must have a color the reference has, or
     /// nothing but a title and the switches. A file of other settings put in a theme's place shows none.
     static func showsSample(_ colors: ThemeColors, reference: ThemeColors?) -> Bool {
-        var drawnKeys = Set(ThemeRole.allCases.map(\.key))
+        var drawnKeys = Set(ThemeRole.allCases.filter { !ThemeSystemColor.uses($0, in: colors) }.map(\.key))
         if colors[ThemeRole.marker.key] == nil { drawnKeys.insert("SyntaxMarker") }
-        var colorKeys = drawnKeys.union(["SyntaxMarker"])
+        var colorKeys = Set(ThemeRole.allCases.map(\.key) + ["SyntaxMarker"])
         for (key, value) in reference ?? [:] where value is [Any] { colorKeys.insert(key) }
         let switches = Set(ThemeSystemColor.roles.compactMap(ThemeSystemColor.key))
         func kind(_ value: Any) -> Int {

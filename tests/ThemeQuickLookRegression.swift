@@ -441,6 +441,18 @@ writePlist(["Title": "Extra Marker", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMa
 // of SyntaxMarkerCurly. A NaN in SyntaxMarkerCurly itself shows none.
 writePlist(["Title": "Extra Curly", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMarkerCurly": [0.7, 0.15, 0.3, 1],
             "SyntaxMarker": [0, Double.nan, 0, 1]], "Extra Curly.plist")
+// The cursor and the selection are drawn in the system's colors while their switches are on (the selection's is on
+// where the theme has none): a NaN in a color not drawn does no harm. A NaN in a color drawn shows none.
+writePlist(["Title": "Extra System Selection", "EditorText": [0.1, 0.2, 0.3, 1], "EditorSelectionUsesSystemColor": true,
+            "EditorSelection": [0, Double.nan, 0, 1]], "Extra System Selection.plist")
+writePlist(["Title": "Extra Default Selection", "EditorText": [0.1, 0.2, 0.3, 1], "EditorSelection": [0, Double.nan, 0, 1]],
+           "Extra Default Selection.plist")
+writePlist(["Title": "Extra Own Selection NaN", "EditorText": [0.1, 0.2, 0.3, 1], "EditorSelectionUsesSystemColor": false,
+            "EditorSelection": [0, Double.nan, 0, 1]], "Extra Own Selection NaN.plist")
+writePlist(["Title": "Extra System Cursor", "EditorText": [0.1, 0.2, 0.3, 1], "EditorInsertionPointUsesSystemColor": true,
+            "EditorInsertionPoint": [0, Double.nan, 0, 1]], "Extra System Cursor.plist")
+writePlist(["Title": "Extra Own Cursor NaN", "EditorText": [0.1, 0.2, 0.3, 1], "EditorInsertionPoint": [0, Double.nan, 0, 1]],
+           "Extra Own Cursor NaN.plist")
 writePlist(["Title": "Extra Curly NaN", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMarkerCurly": [0, Double.nan, 0, 1],
             "SyntaxMarker": [0, 0.5, 0, 1]], "Extra Curly NaN.plist")
 // A color TeX2img does not draw is only numbers, as in TeXShop: a NaN there does no harm.
@@ -454,25 +466,35 @@ try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.p
 setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
 let rejected = ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five",
-              "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN", "Extra Marker NaN", "Extra Curly NaN"]
+              "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN", "Extra Marker NaN", "Extra Curly NaN", "Extra Own Selection NaN", "Extra Own Cursor NaN"]
+// Each from the same start: no sample, Extra 3 selected, and the count of samples asked for taken just before.
 rejected.forEach { title in
+    themes.preview.close()
+    select("Extra 3")
+    let start = presented
     eye(title)!.performClick(nil)
-    check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
+    check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == start, "the eye of \(title) changes nothing")
 }
 // The Space bar on such a row shows none either.
 rejected.forEach { title in
+    themes.preview.close()
     select(title)
+    let start = presented
     space()
-    check(themes.listTitles[table.selectedRow] == title && themes.preview.shownTitle == nil && presented == before, "the Space bar on \(title) shows nothing")
+    check(themes.listTitles[table.selectedRow] == title && themes.preview.shownTitle == nil && presented == start, "the Space bar on \(title) shows nothing")
 }
 select("Extra 3")
 setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN", "Extra Private NaN", "Extra Marker", "Extra Curly"] {
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN", "Extra Private NaN", "Extra Marker", "Extra Curly",
+              "Extra System Selection", "Extra Default Selection", "Extra System Cursor"] {
     eye(title)!.performClick(nil)
     checkShown(title, "a theme with some colors only, or none")
     if title == "Extra Marker", let shown = themes.preview.shownSample {
         check(same(foreground(shown, at("{article}")), NSColor(srgbRed: 0, green: 0.5, blue: 0, alpha: 1)), "the braces in the color of SyntaxMarker")
+    }
+    if title.hasSuffix(" Selection"), let shown = themes.preview.shownSample {
+        check(same(background(shown, at("real")), NSColor.selectedTextBackgroundColor), "\(title): the selection in the system's color")
     }
     if title == "Extra Curly", let shown = themes.preview.shownSample {
         check(same(foreground(shown, at("{article}")), NSColor(srgbRed: 0.7, green: 0.15, blue: 0.3, alpha: 1)), "the braces in the color of SyntaxMarkerCurly")
