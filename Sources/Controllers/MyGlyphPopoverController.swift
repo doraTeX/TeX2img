@@ -188,26 +188,22 @@ private func hasBinaryProperty(_ c: UInt32, _ property: UProperty) -> Bool {
     u_hasBinaryProperty(UChar32(bitPattern: c), property) != 0
 }
 
-/// Emoji_Modifier, which the ICU headers of TeX2img (ICU 55) do not name yet; the system's ICU knows it.
+/// Emoji properties the ICU headers of TeX2img (ICU 55) do not name yet; the system's ICU knows them.
 private let emojiModifierProperty = UProperty(rawValue: 59)
+private let emojiModifierBaseProperty = UProperty(rawValue: 60)
 
-/// What the second code point of a pair does to the first: the style a variation selector asks for, or the skin
-/// tone of an emoji modifier; nil for any other code point.
-private func modifierDescription(_ c: UInt32) -> String? {
+/// What the second code point of a pair does to the first (`base`): the style a variation selector asks for, or the
+/// skin tone of an emoji modifier after an emoji that takes one; nil for anything else.
+private func modifierDescription(_ base: UInt32, _ c: UInt32) -> String? {
     if hasBinaryProperty(c, UCHAR_VARIATION_SELECTOR) {
         if c == 0xFE0E { return NSLocalizedString("Text Style", comment: "Character Info: what the variation selector U+FE0E asks for") }
         if c == 0xFE0F { return NSLocalizedString("Emoji Style", comment: "Character Info: what the variation selector U+FE0F asks for") }
         return NSLocalizedString("Variant", comment: "Character Info: what any other variation selector asks for")
     }
-    if hasBinaryProperty(c, emojiModifierProperty) {
-        switch c {
-        case 0x1F3FB: return NSLocalizedString("Skin Tone I-II", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-1-2")
-        case 0x1F3FC: return NSLocalizedString("Skin Tone III", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-3")
-        case 0x1F3FD: return NSLocalizedString("Skin Tone IV", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-4")
-        case 0x1F3FE: return NSLocalizedString("Skin Tone V", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-5")
-        case 0x1F3FF: return NSLocalizedString("Skin Tone VI", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-6")
-        default: break
-        }
+    if hasBinaryProperty(c, emojiModifierProperty) && hasBinaryProperty(base, emojiModifierBaseProperty) {
+        // The skin tone by the type of the Fitzpatrick scale the modifier is named after ("TYPE-1-2" to "TYPE-6").
+        let type = c == 0x1F3FB ? "1\u{2013}2" : String(c - 0x1F3FB + 2)
+        return String(format: NSLocalizedString("Fitzpatrick Type %@", comment: "Character Info: the skin tone an emoji modifier gives, by its type of the Fitzpatrick scale"), type)
     }
     return nil
 }
@@ -747,7 +743,7 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     private func characterContents(_ character: NSString) -> NSView {
         let codePoints = codePoints(character)
         let base = codePoints.first ?? 0
-        let modifier = codePoints.count == 2 ? modifierDescription(codePoints[1]) : nil
+        let modifier = codePoints.count == 2 ? modifierDescription(codePoints[0], codePoints[1]) : nil
         // One code point, or a base with a style: described by the table of the base.
         let described = codePoints.count == 1 || modifier != nil
 

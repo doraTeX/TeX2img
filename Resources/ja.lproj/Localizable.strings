@@ -64,11 +64,7 @@
 "Text Style" = "テキストスタイル";
 "Character Info" = "文字情報";
 "Variant" = "異体字";
-"Skin Tone I-II" = "スキントーンI-II";
-"Skin Tone III" = "スキントーンIII";
-"Skin Tone IV" = "スキントーンIV";
-"Skin Tone V" = "スキントーンV";
-"Skin Tone VI" = "スキントーンVI";
+"Fitzpatrick Type %@" = "フィッツパトリック%@型";
 "Unicode Normalization" = "Unicode正規化";
 "Auto Completion" = "オートコンプリート";
 "Do you apply it to the entire document?" = "文書全体に対して適用しますか？";

@@ -64,11 +64,7 @@
 "Text Style" = "Text Style";
 "Character Info" = "Character Info";
 "Variant" = "Variant";
-"Skin Tone I-II" = "Light";
-"Skin Tone III" = "Medium Light";
-"Skin Tone IV" = "Medium";
-"Skin Tone V" = "Medium Dark";
-"Skin Tone VI" = "Dark";
+"Fitzpatrick Type %@" = "Fitzpatrick Type %@";
 "Unicode Normalization" = "Unicode Normalization";
 "Auto Completion" = "Auto Completion";
 "Do you apply it to the entire document?" = "Do you apply it to the entire document?";

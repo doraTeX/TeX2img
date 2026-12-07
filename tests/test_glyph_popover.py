@@ -37,7 +37,10 @@ MUTATIONS = {
     # The misspelled original name of U+FE18 ("BRAKCET") instead of its correction.
     "no-correction": ("icuName(c, U_CHAR_NAME_ALIAS) ?? icuName(c, U_UNICODE_CHAR_NAME)", "icuName(c, U_UNICODE_CHAR_NAME)"),
     # A variation sequence is taken for a character of several code points.
-    "no-variant": ("let modifier = codePoints.count == 2 ? modifierDescription(codePoints[1]) : nil", "let modifier: String? = nil"),
+    "no-variant": ("let modifier = codePoints.count == 2 ? modifierDescription(codePoints[0], codePoints[1]) : nil", "let modifier: String? = nil"),
+    # A skin tone after anything is taken for the tone of what comes before it.
+    "tone-after-anything": ("hasBinaryProperty(c, emojiModifierProperty) && hasBinaryProperty(base, emojiModifierBaseProperty)",
+                            "hasBinaryProperty(c, emojiModifierProperty)"),
     # The box of a glyph follows the line height only: stacked marks are cut off.
     "ink-ignored": ("    if ink.isNull || ink.isEmpty { return typographic }", "    return typographic"),
     # Closing one code point closes them all.
