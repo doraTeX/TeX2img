@@ -97,6 +97,14 @@ struct ThemeStore {
         colors.keys.contains { $0 != "Title" && ThemePalette.components(colors, key: $0) != nil }
     }
 
+    /// Whether every color of a theme that TeX2img draws reads as a color: a key with another value (a string, too few
+    /// numbers) makes the file no theme to show a sample of, as in TeXShop 6.00. A color the theme lacks is no fault.
+    static func hasReadableColors(_ colors: ThemeColors) -> Bool {
+        (ThemeRole.allCases.map(\.key) + ["SyntaxMarker"]).allSatisfy { key in
+            colors[key] == nil || ThemePalette.components([key: colors[key]!], key: key) != nil
+        }
+    }
+
     /// An error about a theme, named by its title (the list tells the user which).
     static func error(_ code: CocoaError.Code, title: String) -> CocoaError {
         CocoaError(code, userInfo: [NSFilePathErrorKey: title])
@@ -796,8 +804,8 @@ enum ThemePalette {
         return NSDictionary(dictionary: a).isEqual(to: b)
     }
 
-    /// Whether two themes agree in every color TeX2img draws, and in the system color switches. Keys that only TeXShop
-    /// uses, such as the expl3 colors, are ignored.
+    /// Whether two themes agree in every color TeX2img draws (to half a step of 8 bits), and in the system color switches.
+    /// Keys that only TeXShop uses, such as the expl3 colors, are ignored.
     /// A color whose system color switch is on in both comes back when the switch is turned off: the one stored, or, for a
     /// selection color that a theme does not store (an earlier copy), the color of the bundled theme of the same name
     /// (`bundled`), which turning the switch off gives it (the cursor gets no color then). An earlier copy and the new
@@ -810,8 +818,15 @@ enum ThemePalette {
                     x = x ?? components(bundled, key: role.key)
                     y = y ?? components(bundled, key: role.key)
                 }
-                return x == y
+                return sameComponents(x, y)
             }
+    }
+
+    /// Two colors that differ by less than half a step of 8 bits are the same color (TeXShop 6.00 judges a changed bundled
+    /// theme so): TeXShop's update of its bundled colors writes some of them with fewer digits than its plists have.
+    static func sameComponents(_ a: [Double]?, _ b: [Double]?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 0.5 / 255 }
     }
 
     /// The color drawn for a role: the system's while the theme's switch of the cursor or the selection is on, left

@@ -31,6 +31,7 @@ SOURCES = [
     "Sources/Extensions/Foundation/NSDictionary-Extension.swift",
 ]
 
+LIST = "Sources/Settings/ThemeSettingsController.swift"
 # (file, text, replacement, what the mutation breaks)
 MUTATIONS = [
     ("Sources/Settings/ThemeSamplePreview.swift", "shownTitle = title\n        popover.show(relativeTo: rect, of: view, preferredEdge: .maxX)",
@@ -41,27 +42,35 @@ MUTATIONS = [
      "the source font"),
     ("Sources/Settings/ThemeSamplePreview.swift", "case .comment: layout.addTemporaryAttribute(.foregroundColor, value: drawn(.comment)",
      "case .comment: layout.addTemporaryAttribute(.foregroundColor, value: drawn(.command)", "comment color"),
-    ("Sources/Settings/ThemeSettingsController.swift", "    @objc private func applicationDidResignActive(_ notification: Notification) {\n        preview.close()",
+    (LIST, "    @objc private func applicationDidResignActive(_ notification: Notification) {\n        preview.close()",
      "    @objc private func applicationDidResignActive(_ notification: Notification) {\n        _ = 0", "closes when TeX2img is left"),
-    ("Sources/Settings/ThemeSettingsController.swift", "guard let window = themeTable.window, notification.object as? NSWindow === window else",
+    (LIST, "guard let window = themeTable.window, notification.object as? NSWindow === window else",
      "guard let window = themeTable.window, notification.object as? NSWindow !== window else", "closes with its own window only"),
-    ("Sources/Settings/ThemeSettingsController.swift", "    private func reloadList() {\n        preview.close()\n", "    private func reloadList() {\n", "closes when the list is read again"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        // The sample is of a theme under its name: it does not stay while the name is typed.\n        preview.close()\n", "",
+    (LIST, "    private func reloadList() {\n        preview.close()\n", "    private func reloadList() {\n", "closes when the list is read again"),
+    (LIST, "        // The sample is of a theme under its name: it does not stay while the name is typed.\n        preview.close()\n", "",
      "closes when a name is edited"),
-    ("Sources/Settings/ThemeSettingsController.swift", "guard library.store.existingTitle(for: title) == title else { return nil }", "",
+    (LIST, "guard library.store.titles().contains(title), let colors", "guard let colors",
      "no sample of a theme renamed elsewhere"),
-    ("Sources/Settings/ThemeSettingsController.swift", "if !handlingKey { previewFollowsSelection(bringingRowIntoView: false) }", "",
+    (LIST, "if !handlingKey { previewFollowsSelection(bringingRowIntoView: false) }", "",
      "follows a selection"),
-    ("Sources/Settings/ThemeSettingsController.swift", "if !event.isARepeat { toggleQuickLook(themeTable) }", "toggleQuickLook(themeTable)", "the Space bar held down"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        typedNameTookSpace = true\n", "", "a space in a typed name"),
-    ("Sources/Settings/ThemeSettingsController.swift", "if let themes, themes.spaceBeingHandled === event { return }", "", "the Space bar stays in the list"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        if modifiers.isEmpty, characters == \"\\u{1b}\", themes.preview.shownTitle != nil {", "        if false {",
+    (LIST, "if !event.isARepeat { toggleQuickLook(themeTable) }", "toggleQuickLook(themeTable)", "the Space bar held down"),
+    (LIST, "        typedNameTookSpace = true\n", "", "a space in a typed name"),
+    (LIST, "if let themes, themes.spaceBeingHandled === event { return }", "", "the Space bar stays in the list"),
+    (LIST, "        if modifiers.isEmpty, characters == \"\\u{1b}\", themes.preview.shownTitle != nil {", "        if false {",
      "Escape closes the sample"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        previewScrollOrigin = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero\n        outerOriginsAtPreview = outerScrollOrigins()\n        preview.move(relativeTo: rect, of: themeTable)",
+    (LIST, "        previewScrollOrigin = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero\n        outerOriginsAtPreview = outerScrollOrigins()\n        preview.move(relativeTo: rect, of: themeTable)",
      "        preview.close()", "moves with its row"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        if outerScrollOrigins() != outerOriginsAtPreview { previewMovesWithRow() }", "", "moves when the pane scrolls"),
-    ("Sources/Settings/ThemeSettingsController.swift", "        if newWindow == nil { themes?.preview.close() }", "", "closes when the list leaves its window"),
-    ("Sources/Settings/ThemeSettingsController.swift", "if let new = renamedTo, renamedFrom == title { title = new }", "", "the eye of a theme being renamed"),
+    (LIST, "        if outerScrollOrigins() != outerOriginsAtPreview { previewMovesWithRow() }", "", "moves when the pane scrolls"),
+    (LIST, "        if newWindow == nil { themes?.preview.close() }", "", "closes when the list leaves its window"),
+    (LIST, "if let new = renamedTo, renamedFrom == title { title = new }", "", "the eye of a theme being renamed"),
+    (LIST, "guard themeTable.window?.makeFirstResponder(themeTable) == true, !renameFailed else", "guard themeTable.window?.makeFirstResponder(themeTable) == true else",
+     "the eye of a theme whose new name is taken"),
+    (LIST, "ThemeStore.isTheme(colors), ThemeStore.hasReadableColors(colors) else", "ThemeStore.isTheme(colors) else", "a color that is not one"),
+    (LIST, "guard library.store.titles().contains(title), let colors", "guard library.store.existingTitle(for: title) == title, let colors",
+     "a file of another extension"),
+    (LIST, " || preview.closed(title: title, atPressOf: NSApp.currentEvent)", "", "the click whose press closed the sample"),
+    (LIST, "            document.scrollToVisible(document.convert(rect, from: themeTable))\n", "",
+     "the pane brings the row into view"),
 ]
 
 
@@ -101,7 +110,7 @@ def run(work, replaced=None, quiet=False):
     if compiled.returncode != 0:
         if quiet:
             sys.stderr.write(compiled.stderr)
-        return None
+        return "did not compile"
     shutil.copytree(os.path.join(ROOT, "Resources/Themes"), os.path.join(binary_dir, "Themes"))
     shutil.copytree(os.path.join(ROOT, "Resources/en.lproj"), os.path.join(binary_dir, "en.lproj"),
                     ignore=shutil.ignore_patterns("*.xib"))
@@ -120,28 +129,36 @@ def run(work, replaced=None, quiet=False):
         if result.returncode != 0:
             print(f"exit status {result.returncode}")
     if defaults_guard.check_untouched(domain):
-        return 1
-    return result.returncode
+        return "wrote user defaults"
+    # Only checks that ran to the end and failed count; a crash or another exit is the harness's failure.
+    if result.returncode == 0 and "PASS: theme quick look" in result.stdout:
+        return "pass"
+    if result.returncode == 1 and re.search(r"^FAIL: \d+ check", result.stdout, re.M):
+        return "fail"
+    return f"ended with status {result.returncode}"
 
 
 def main():
     work = tempfile.mkdtemp(prefix="tex2img-theme-quick-look-")
     try:
-        code = run(work)
-        if code != 0:
-            print("FAIL: theme quick look" if code is not None else "FAIL: the test did not compile")
+        status = run(work)
+        if status != "pass":
+            print(f"FAIL: theme quick look ({status})")
             return 1
         if "--mutations" in sys.argv:
-            survived = 0
+            bad = 0
             for index, (_, _, _, what) in enumerate(MUTATIONS):
                 replaced = mutate(work, index)
-                code = run(work, replaced, quiet=True)
-                if code == 0:
-                    survived += 1
+                status = run(work, replaced, quiet=True)
+                if status == "fail":
+                    print(f"killed mutation {index}: {what}")
+                elif status == "pass":
+                    bad += 1
                     print(f"SURVIVED mutation {index}: {what}")
                 else:
-                    print(f"killed mutation {index}: {what}")
-            if survived:
+                    bad += 1
+                    print(f"BROKEN mutation {index}: {what} ({status})")
+            if bad:
                 return 1
         return 0
     finally:

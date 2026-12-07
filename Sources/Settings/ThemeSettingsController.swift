@@ -59,8 +59,9 @@ final class ThemeSettingsController: NSObject {
     /// placed or last moved with its row.
     private var outerClips: [NSClipView] = []
     private var outerOriginsAtPreview: [NSPoint] = []
-    /// The theme that the name just taken from the list renamed, and its new name.
+    /// The theme that the name just taken from the list renamed, and its new name; whether the name could not be taken.
     private var renamedFrom: String?, renamedTo: String?
+    private var renameFailed = false
     /// While the list scrolls to bring a row into view for the sample.
     private var placingSample = false
 
@@ -859,11 +860,13 @@ final class ThemeSettingsController: NSObject {
     }
 
     /// The colors to show the sample of a theme with: those its file has now, read when the sample is opened. Nil when the
-    /// file has not that very name now (renamed elsewhere, in case only too: the list shows the new name when it is read
-    /// again) or cannot be read as a theme.
+    /// folder has no file of that very name now, as the list reads it (renamed elsewhere, in case only too, or with another
+    /// extension: the list shows the new name when it is read again), or when the file cannot be read as a theme or has a
+    /// color that is not one.
     private func sampleColors(of title: String) -> ThemeColors? {
-        guard library.store.existingTitle(for: title) == title else { return nil }
-        return library.store.read(title: title)
+        guard library.store.titles().contains(title), let colors = library.store.read(title: title),
+              ThemeStore.isTheme(colors), ThemeStore.hasReadableColors(colors) else { return nil }
+        return colors
     }
 
     /// Shows the sample of a theme beside the part of its row that is in view, in the colors its file has now. A theme
@@ -1031,7 +1034,9 @@ final class ThemeSettingsController: NSObject {
         if isEditingName {
             renamedFrom = nil
             renamedTo = nil
-            guard themeTable.window?.makeFirstResponder(themeTable) == true else { return }
+            renameFailed = false
+            // A name that could not be taken has been told about: the click does no more.
+            guard themeTable.window?.makeFirstResponder(themeTable) == true, !renameFailed else { return }
             if let new = renamedTo, renamedFrom == title { title = new }
             guard let found = listTitles.firstIndex(of: title) else { return }
             row = found
@@ -1255,6 +1260,7 @@ extension ThemeSettingsController: NSTableViewDataSource, NSTableViewDelegate, N
             renamedFrom = old
             renamedTo = new
         } else {
+            renameFailed = true
             field.stringValue = old
         }
     }

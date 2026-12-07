@@ -180,6 +180,17 @@ func key(_ characters: String, code: UInt16, repeat isARepeat: Bool = false, fla
                      windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
                      isARepeat: isARepeat, keyCode: code)!
 }
+/// Makes a press or a release of the mouse button the application's current event, without sending it anywhere.
+func mouse(_ type: NSEvent.EventType, _ number: Int) {
+    let event = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: 0, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+    NSApp.postEvent(event, atStart: true)
+    let current = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date(timeIntervalSinceNow: 5), inMode: .default, dequeue: true)
+    check(current != nil && NSApp.currentEvent === current && current?.eventNumber == number, "the harness makes a mouse event current")
+}
+func popoverClosedItself() {
+    themes.preview.popoverWillClose(Notification(name: NSPopover.willCloseNotification, object: themes.preview.popover))
+}
 func space(repeat isARepeat: Bool = false) { table.keyDown(with: key(" ", code: 49, repeat: isARepeat)) }
 func escape() { table.keyDown(with: key("\u{1b}", code: 53)) }
 func arrow(down: Bool) {
@@ -233,6 +244,30 @@ eye("SolarizedDark")!.performClick(nil)
 eye("DarkTheme")!.performClick(nil)
 checkShown("DarkTheme", "the eye of another row")
 check(themes.editingTitle == "DarkTheme", "the theme edited follows")
+// A press outside the popover closes it before the click reaches what was pressed: a click on the eye of the theme shown
+// leaves it closed, and the next click shows it. The press that closed the sample of one theme does not keep the eye of
+// another from showing its own.
+mouse(.leftMouseDown, 41)
+popoverClosedItself()
+checkClosed("the popover closed by itself")
+before = presented
+mouse(.leftMouseUp, 41)
+eye("DarkTheme")!.performClick(nil)
+checkClosed("the click whose press closed the popover")
+check(presented == before, "that click asks for nothing")
+mouse(.leftMouseDown, 42)
+mouse(.leftMouseUp, 42)
+eye("DarkTheme")!.performClick(nil)
+checkShown("DarkTheme", "the next click")
+mouse(.leftMouseDown, 43)
+popoverClosedItself()
+mouse(.leftMouseUp, 43)
+eye("SolarizedDark")!.performClick(nil)
+checkShown("SolarizedDark", "a click on another eye whose press closed the popover")
+themes.preview.popoverWillClose(Notification(name: NSPopover.willCloseNotification, object: NSPopover()))
+checkShown("SolarizedDark", "another popover closed")
+eye("DarkTheme")!.performClick(nil)
+checkShown("DarkTheme", "the eye of DarkTheme again")
 
 // The Space bar shows the sample of the selected theme or closes it; held down it does so once. Escape closes it.
 escape()
@@ -322,18 +357,44 @@ if let editor = window.firstResponder as? NSTextView {
 }
 themes.preview.close()
 window.makeFirstResponder(table)
+// A name that cannot be taken (another theme has it): the eye does no more than tell why.
+select("Extra 1")
+themes.renameTheme(nil)
+if let editor = window.firstResponder as? NSTextView {
+    editor.string = "Extra 3"
+    messages = []
+    before = presented
+    eye("Extra 1")!.performClick(nil)
+    check(themes.listTitles.contains("Extra 1") && messages.count == 1 && presented == before && themes.preview.shownTitle == nil,
+          "the eye of a theme whose new name is taken: \(messages)")
+} else {
+    check(false, "the name of Extra 1 is edited again")
+}
+window.makeFirstResponder(table)
 
-// A theme whose file was renamed elsewhere (in case only too) or cannot be read shows none, and a click on its eye
-// changes nothing.
+// A theme whose file was renamed elsewhere (in case only too, or its extension) or cannot be read or has a color that
+// is not one shows none, and a click on its eye changes nothing. The list lists ".plist" only.
+func writePlist(_ colors: [String: Any], _ name: String) {
+    try! PropertyListSerialization.data(fromPropertyList: colors, format: .xml, options: 0).write(to: folder.appendingPathComponent(name))
+}
+writePlist(["Title": "Extra Damaged", "EditorBackground": "damaged", "EditorText": [0.1, 0.1, 0.1]], "Extra Damaged.plist")
+writePlist(["Title": "Extra Partial", "EditorBackground": [0.9, 0.85, 0.7]], "Extra Partial.plist")
+themes.reloadThemeMenus()
 select("Extra 3")
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 5.plist"), to: folder.appendingPathComponent("extra 5.plist"))
 try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.plist"))
+check(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
-for title in ["Extra 4", "Extra 5", "Extra 6"] {
+for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1"] {
     eye(title)!.performClick(nil)
     check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
 }
+check(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
+// A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
+eye("Extra Partial")!.performClick(nil)
+checkShown("Extra Partial", "a theme with some colors only")
+themes.preview.close()
 // A sample shown follows the arrow onto such a theme only by closing.
 select("Extra 6")
 select("Extra 3")
@@ -392,6 +453,38 @@ table.keyDown(with: key(String(Character(UnicodeScalar(NSEndFunctionKey)!)), cod
 check(themes.preview.shownTitle == nil || !rowRect(themes.preview.shownTitle!).isEmpty, "End: a sample is beside a row in view")
 select(last)
 check(themes.preview.shownTitle == nil || themes.preview.shownTitle == last, "the selection of the last row")
+
+// The pane around the list hides the first rows and part of the next: the Space bar and the up arrow bring each row
+// wholly into view in the pane, and the sample follows.
+themes.preview.close()
+clip.scroll(to: .zero)
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+let rowHeight = table.rect(ofRow: 3).height
+func cutPane(_ row: Int, _ cut: CGFloat) {
+    let rect = pane.convert(table.rect(ofRow: row), from: table)
+    outer.contentView.scroll(to: NSPoint(x: 0, y: rect.minY + cut))
+    outer.reflectScrolledClipView(outer.contentView)
+}
+cutPane(3, 10)
+check(abs(rowRect(themes.listTitles[3]).height - (rowHeight - 10)) < 0.5 && rowRect(themes.listTitles[2]).isEmpty,
+      "the pane hides rows 0 to 2 and part of row 3: \(rowRect(themes.listTitles[3]))")
+select(themes.listTitles[3])
+var paneBefore = outer.contentView.bounds.origin.y
+space()
+checkShown(themes.listTitles[3], "the Space bar on the row the pane hides in part")
+check(abs(rowRect(themes.listTitles[3]).height - rowHeight) < 0.5 && abs(paneBefore - outer.contentView.bounds.origin.y - 10) < 0.5,
+      "the Space bar brings the row into view: the pane scrolled \(paneBefore - outer.contentView.bounds.origin.y)")
+for row in [2, 1, 0] {
+    paneBefore = outer.contentView.bounds.origin.y
+    arrow(down: false)
+    check(table.selectedRow == row && abs(rowRect(themes.listTitles[row]).height - rowHeight) < 0.5,
+          "the up arrow selects row \(row) and brings it into view: \(rowRect(themes.listTitles[row]))")
+    check(paneBefore - outer.contentView.bounds.origin.y > 0.5, "the pane scrolled for row \(row)")
+    checkShown(themes.listTitles[row], "the up arrow to row \(row)")
+}
+themes.preview.close()
+outer.contentView.scroll(to: .zero)
+outer.reflectScrolledClipView(outer.contentView)
 
 // The sample closes when the list leaves its window.
 open("SolarizedDark")

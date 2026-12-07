@@ -338,6 +338,15 @@ check(ThemePalette.sameUsedColors(solarized, withExpl) && !ThemePalette.sameColo
 var otherComment = solarized
 otherComment["SyntaxComment"] = [0.9, 0.1, 0.1, 1]
 check(!ThemePalette.sameUsedColors(solarized, otherComment), "a different comment color counts")
+// TeXShop's update of its bundled colors writes the brackets of SolarizedDark with three digits ([0.165, 0.63, 0.596]):
+// a copy updated so is the bundled theme, and is not offered for import. Half a step of 8 bits apart is another color.
+var shortDigits = solarized
+for key in ["SyntaxMarkerParen", "SyntaxMarkerCurly", "SyntaxMarkerSquare"] { shortDigits[key] = [0.165, 0.63, 0.596, 1.0] }
+check(!ThemePalette.sameColors(solarized, shortDigits) && ThemePalette.sameUsedColors(solarized, shortDigits) && ThemePalette.sameUsedColors(shortDigits, solarized),
+      "TeXShop's updated SolarizedDark is TeX2img's")
+var nextStep = solarized
+nextStep["SyntaxMarkerCurly"] = [0.1650000065565109 + 0.6 / 255, 0.6299999952316284, 0.5960000157356262, 1.0]
+check(!ThemePalette.sameUsedColors(solarized, nextStep), "a color more than half a step of 8 bits apart counts")
 // TeXShop's themes with expl3 colors are not offered again when TeX2img draws them the same.
 let texShopThemes = ThemeStore(directory: ThemeStore.texShopDirectory)
 try? FileManager.default.createDirectory(at: ThemeStore.texShopDirectory, withIntermediateDirectories: true)
