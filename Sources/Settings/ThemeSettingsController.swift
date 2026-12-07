@@ -4,7 +4,13 @@ import AppKit
 /// Follows TeXShop's theme settings (TSPreferences-Color): a color change is written to the edited theme file at once
 /// (the changes of one drag in the color panel together). The themes are listed as in TeXShop 6.00 (TSSettingsThemeList):
 /// ＋, − and the actions menu under the list, and the same actions in each row's contextual menu. A theme that comes with
-/// TeX2img cannot be renamed or deleted; one whose colors differ from TeX2img's copy can be restored.
+/// TeX2img cannot be renamed or deleted; one whose colors differ from TeX2img's copy can be restored. The eye at the end of
+/// a row, or the Space bar for the selected row, shows a sample of the theme beside the row (ThemeSamplePreview) and closes
+/// it again; Escape closes it too. (A space in a name being typed to select its row is part of the name.) The sample shows
+/// what the theme's file holds when it is opened; a theme whose file has another name now, or cannot be read, shows none.
+/// While the sample is shown it follows the selection, brought into view by the keys that move it. When the list, or the
+/// pane around it, scrolls, the sample moves with its row as it is, and closes when the row has left the view. It closes
+/// when TeX2img is left and when the window closes or is minimized, when a name is edited, and when the list is read again.
 final class ThemeSettingsController: NSObject {
     let library: ThemeLibrary
     let lightPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -33,6 +39,30 @@ final class ThemeSettingsController: NSObject {
     private var colorLabels: [SettingsLabel] = []
     /// The narrowest pane that shows the three columns of colors, known once the groups are made.
     private(set) var minimumPaneWidth: CGFloat = 0
+
+    /// How the source shows text with a theme, for the sample of a theme; with it, each row of the list has an eye.
+    var sampleSettings: (() -> ThemeSampleSettings?)?
+    /// The sample of a theme shown beside its row.
+    let preview = ThemeSamplePreview()
+    /// While the table handles a key, the sample waits: the key may change the selection and scroll the list, in either
+    /// order, and the sample is placed once both are done.
+    private var handlingKey = false
+    /// The row selected and where the list was scrolled to before the table handled the key.
+    private var rowBeforeKey = -1
+    private var scrollOriginBeforeKey = NSPoint.zero
+    /// The press of the Space bar the table is handling, and whether it went into a name being typed to select its row.
+    fileprivate var spaceBeingHandled: NSEvent?
+    private var typedNameTookSpace = false
+    /// Where the list was scrolled to when the sample was placed or last moved with its row.
+    private var previewScrollOrigin = NSPoint.zero
+    /// The clip views around the list (Settings scrolls its pane), and where they were scrolled to when the sample was
+    /// placed or last moved with its row.
+    private var outerClips: [NSClipView] = []
+    private var outerOriginsAtPreview: [NSPoint] = []
+    /// The theme that the name just taken from the list renamed, and its new name.
+    private var renamedFrom: String?, renamedTo: String?
+    /// While the list scrolls to bring a row into view for the sample.
+    private var placingSample = false
 
     /// Called after the selected themes or the colors of a selected theme change.
     var colorsChanged: (() -> Void)?
@@ -68,6 +98,26 @@ final class ThemeSettingsController: NSObject {
                                                name: NSApplication.willTerminateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(themesMayHaveChangedOutside),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
+        // The sample shows what the theme's file held when it was opened. It closes when TeX2img or the window is left: a
+        // theme may be changed elsewhere then, and opened again it is read again.
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationDidResignActive(_:)),
+                                               name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillGoAway(_:)), name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillGoAway(_:)), name: NSWindow.willMiniaturizeNotification, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        preview.close()
+    }
+
+    @objc private func applicationDidResignActive(_ notification: Notification) {
+        preview.close()
+    }
+
+    @objc private func windowWillGoAway(_ notification: Notification) {
+        guard let window = themeTable.window, notification.object as? NSWindow === window else { return }
+        preview.close()
     }
 
     // MARK: Groups
@@ -84,6 +134,7 @@ final class ThemeSettingsController: NSObject {
             NSLocalizedString("Delete", comment: ""), NSLocalizedString("Move to Trash", comment: ""),
             NSLocalizedString("Export…", comment: ""), NSLocalizedString("Import…", comment: ""),
             NSLocalizedString("Show in Finder", comment: ""), NSLocalizedString("Import from TeXShop", comment: ""),
+            NSLocalizedString("Quick Look", comment: ""),
         ].joined(separator: "\n"))
         listView.trailingAnchor.constraint(equalTo: listRow.trailingAnchor, constant: -12).isActive = true
         let editing = SettingsUI.group(NSLocalizedString("Editing Themes", comment: ""), [listRow])
@@ -393,6 +444,7 @@ final class ThemeSettingsController: NSObject {
         themeTable.backgroundColor = .clear
         themeTable.dataSource = self
         themeTable.delegate = self
+        themeTable.themes = self
         themeTable.identifier = NSUserInterfaceItemIdentifier("settings.theme-list.table")
         themeTable.setAccessibilityLabel(NSLocalizedString("Editing Themes", comment: ""))
         themeTable.registerForDraggedTypes([.fileURL])
@@ -413,6 +465,9 @@ final class ThemeSettingsController: NSObject {
         // The names take the visible width of the list, never more: the list never scrolls sideways.
         scroll.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(fitListColumn), name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        // The sample of a theme stands beside its row: it moves with the row when the list scrolls.
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(listDidScroll(_:)), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
 
         func barButton(_ symbol: String, _ toolTip: String, _ action: Selector) -> NSButton {
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: toolTip) ?? NSImage()
@@ -449,6 +504,7 @@ final class ThemeSettingsController: NSObject {
         for child in [separator, left, actionsButton] { bar.addSubview(child) }
 
         let frame = ThemeListFrame()
+        frame.themes = self
         frame.translatesAutoresizingMaskIntoConstraints = false
         frame.identifier = NSUserInterfaceItemIdentifier("settings.theme-list.frame")
         frame.addSubview(scroll)
@@ -487,6 +543,7 @@ final class ThemeSettingsController: NSObject {
 
     /// Reads the folder again and selects the theme being edited.
     private func reloadList() {
+        preview.close()
         reloadingList = true
         listTitles = library.store.titles()
         themeTable.reloadData()
@@ -502,6 +559,8 @@ final class ThemeSettingsController: NSObject {
 
     private func refreshListRow(_ title: String) {
         guard let row = listTitles.firstIndex(of: title) else { return }
+        // Its sample shows the colors as they were.
+        if preview.shownTitle == title { preview.close() }
         themeTable.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
         updateListButtons()
     }
@@ -647,6 +706,8 @@ final class ThemeSettingsController: NSObject {
 
     private func beginEditingName(_ title: String) {
         guard let row = listTitles.firstIndex(of: title), themeTable.window != nil else { return }
+        // The sample is of a theme under its name: it does not stay while the name is typed.
+        preview.close()
         themeTable.editColumn(0, row: row, with: nil, select: true)
     }
 
@@ -778,6 +839,234 @@ final class ThemeSettingsController: NSObject {
                 if response == .alertFirstButtonReturn { write() }
             }
         }
+    }
+
+    // MARK: Quick Look
+
+    private var offersQuickLook: Bool { sampleSettings != nil }
+
+    /// The inset of the rows of the list.
+    private var listInset: CGFloat {
+        if #available(macOS 11.0, *), themeTable.effectiveStyle == .inset { return 10 }
+        return 0
+    }
+
+    /// Whether the name of a theme is being edited in the list.
+    private var isEditingName: Bool {
+        guard let editor = themeTable.window?.firstResponder as? NSTextView, editor.isFieldEditor,
+              let field = editor.delegate as? NSView else { return false }
+        return field.isDescendant(of: themeTable)
+    }
+
+    /// The colors to show the sample of a theme with: those its file has now, read when the sample is opened. Nil when the
+    /// file has not that very name now (renamed elsewhere, in case only too: the list shows the new name when it is read
+    /// again) or cannot be read as a theme.
+    private func sampleColors(of title: String) -> ThemeColors? {
+        guard library.store.existingTitle(for: title) == title else { return nil }
+        return library.store.read(title: title)
+    }
+
+    /// Shows the sample of a theme beside the part of its row that is in view, in the colors its file has now. A theme
+    /// that cannot be shown (see sampleColors(of:)), or a row out of view, shows none.
+    private func showPreview(of title: String, bringingRowIntoView scrolls: Bool) {
+        guard listTitles.contains(title), offersQuickLook, let colors = sampleColors(of: title) else {
+            preview.close()
+            return
+        }
+        placePreview(of: title, colors: colors, bringingRowIntoView: scrolls)
+    }
+
+    /// The part of the row of a theme that is in view; empty when none is.
+    private func visibleRect(ofRow row: Int) -> NSRect {
+        themeTable.rect(ofRow: row).insetBy(dx: listInset, dy: 0).intersection(themeTable.visibleRect)
+    }
+
+    /// Shows the sample of a theme in the colors given (read from its file) beside the part of its row that is in view,
+    /// after bringing the row into view if asked to. A row out of view shows none.
+    private func placePreview(of title: String, colors: ThemeColors, bringingRowIntoView scrolls: Bool) {
+        guard let row = listTitles.firstIndex(of: title), let settings = sampleSettings?() ?? nil, themeTable.window != nil else {
+            preview.close()
+            return
+        }
+        if scrolls { bringRowIntoView(row) }
+        let rect = visibleRect(ofRow: row)
+        guard !rect.isEmpty else {
+            preview.close()
+            return
+        }
+        previewScrollOrigin = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero
+        observeOuterScrolling()
+        outerOriginsAtPreview = outerScrollOrigins()
+        preview.show(title: title, colors: colors, settings: settings, relativeTo: rect, of: themeTable)
+    }
+
+    /// Brings a row into view as far as needed: in the list, then in each view around it that scrolls (the pane of
+    /// Settings). The sample is placed again after it: these scrolls do not close it.
+    private func bringRowIntoView(_ row: Int) {
+        placingSample = true
+        defer { placingSample = false }
+        themeTable.scrollRowToVisible(row)
+        let rect = themeTable.rect(ofRow: row)
+        var outer = themeTable.enclosingScrollView?.enclosingScrollView
+        while let scroll = outer, let document = scroll.documentView {
+            document.scrollToVisible(document.convert(rect, from: themeTable))
+            outer = scroll.enclosingScrollView
+        }
+    }
+
+    /// While a sample is shown, it is the selected theme's, beside its row, in the colors its file has now; a row that a
+    /// key selected is brought into view for it. It does not stay while a name is edited.
+    private func previewFollowsSelection(bringingRowIntoView scrolls: Bool) {
+        guard preview.shownTitle != nil else { return }
+        guard let title = selectedListTitle, !isEditingName else {
+            preview.close()
+            return
+        }
+        showPreview(of: title, bringingRowIntoView: scrolls)
+    }
+
+    fileprivate func tableWillHandleKey(_ event: NSEvent) {
+        handlingKey = true
+        typedNameTookSpace = false
+        rowBeforeKey = themeTable.selectedRow
+        scrollOriginBeforeKey = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero
+    }
+
+    fileprivate func tableDidHandleKey(_ event: NSEvent) {
+        handlingKey = false
+        let space = spaceBeingHandled === event
+        spaceBeingHandled = nil
+        // The Space bar pressed alone shows the sample of the selected theme or closes it; held down it does so once.
+        if space && !typedNameTookSpace {
+            if !event.isARepeat { toggleQuickLook(themeTable) }
+            return
+        }
+        guard preview.shownTitle != nil else { return }
+        // The key scrolled the list and left the selection where it was (Page Down, End): the sample moves with its row,
+        // as it is, and closes when the row has left the view. A key that moved the selection may have scrolled the list
+        // for it: the sample follows the selection.
+        let origin = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero
+        if themeTable.selectedRow == rowBeforeKey && origin != scrollOriginBeforeKey {
+            previewMovesWithRow()
+            return
+        }
+        // The key left the same row selected at the same place (the down arrow on the last row): the sample stays as it is.
+        let moved = themeTable.selectedRow != rowBeforeKey
+        if !moved && !isEditingName && preview.shownTitle == selectedListTitle { return }
+        // Return begins the editing of the name: the sample closes. A row the key selected may be out of view, in the list
+        // or in the pane around it: it is brought into view for the sample.
+        previewFollowsSelection(bringingRowIntoView: moved)
+    }
+
+    /// The list scrolls by itself after a key too: a key that selects a row beyond the edge of the view scrolls the list
+    /// with an animation that goes on after the key. The sample moves with its row, as it is, wherever the list scrolls
+    /// to, and closes only when its row has left the view.
+    @objc private func listDidScroll(_ notification: Notification) {
+        guard !handlingKey, !placingSample, preview.shownTitle != nil else { return }
+        if themeTable.enclosingScrollView?.contentView.bounds.origin != previewScrollOrigin { previewMovesWithRow() }
+    }
+
+    /// Moves the sample shown, as it is, beside the part of its row that is in view; closes it when none is.
+    private func previewMovesWithRow() {
+        guard let title = preview.shownTitle else { return }
+        let rect = listTitles.firstIndex(of: title).map(visibleRect(ofRow:)) ?? .zero
+        guard !rect.isEmpty, themeTable.window != nil else {
+            preview.close()
+            return
+        }
+        previewScrollOrigin = themeTable.enclosingScrollView?.contentView.bounds.origin ?? .zero
+        outerOriginsAtPreview = outerScrollOrigins()
+        preview.move(relativeTo: rect, of: themeTable)
+    }
+
+    /// The row moves also when a view around the list scrolls (the pane of Settings): those clip views are looked up
+    /// again each time a sample is placed, wherever the list stands then.
+    private func observeOuterScrolling() {
+        for clip in outerClips {
+            NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+        }
+        var clips: [NSClipView] = []
+        let inner = themeTable.enclosingScrollView?.contentView
+        var view = listView.superview
+        while let current = view {
+            if let clip = current as? NSClipView, clip !== inner {
+                clip.postsBoundsChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(outerDidScroll(_:)), name: NSView.boundsDidChangeNotification, object: clip)
+                clips.append(clip)
+            }
+            view = current.superview
+        }
+        outerClips = clips
+    }
+
+    private func outerScrollOrigins() -> [NSPoint] { outerClips.map(\.bounds.origin) }
+
+    @objc private func outerDidScroll(_ notification: Notification) {
+        // A key the table handles may scroll the pane to bring a row into view, and so may the list for the sample: the
+        // sample is placed again after it. Any other scroll of the pane moves the sample with its row.
+        guard preview.shownTitle != nil, !handlingKey, !placingSample else { return }
+        if outerScrollOrigins() != outerOriginsAtPreview { previewMovesWithRow() }
+    }
+
+    /// Shows the sample of the selected theme, or closes it when it is the one shown.
+    @objc func toggleQuickLook(_ sender: Any?) {
+        guard let title = selectedListTitle, preview.shownTitle != title else {
+            preview.close()
+            return
+        }
+        showPreview(of: title, bringingRowIntoView: true)
+    }
+
+    /// The eye of a row: selects the row, and shows its sample or closes it.
+    @objc func quickLookRow(_ sender: NSButton) {
+        var row = themeTable.row(for: sender)
+        guard listTitles.indices.contains(row) else { return }
+        var title = listTitles[row]
+        // The press on the eye of the theme shown has closed the sample already, being a press outside the popover: the
+        // click leaves it closed.
+        let shown = preview.shownTitle == title || preview.closed(title: title, atPressOf: NSApp.currentEvent)
+        // A name being edited is taken first. The list is read again when it has changed: the theme is then looked up by
+        // its name, the new one when it is the theme that was being renamed, and the click does no more when that name is
+        // gone.
+        if isEditingName {
+            renamedFrom = nil
+            renamedTo = nil
+            guard themeTable.window?.makeFirstResponder(themeTable) == true else { return }
+            if let new = renamedTo, renamedFrom == title { title = new }
+            guard let found = listTitles.firstIndex(of: title) else { return }
+            row = found
+        }
+        if shown {
+            preview.close()
+            return
+        }
+        // The row is selected only for a sample that can be shown: a click on the eye of a theme whose file has another
+        // name now, or cannot be read, changes nothing.
+        guard offersQuickLook, let colors = sampleColors(of: title) else { return }
+        preview.close()
+        if themeTable.selectedRow != row { themeTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        guard selectedListTitle == title else { return }
+        placePreview(of: title, colors: colors, bringingRowIntoView: true)
+    }
+
+    private func quickLookButton(for title: String) -> NSButton {
+        let label = NSLocalizedString("Quick Look", comment: "")
+        var image = NSImage(systemSymbolName: "eye", accessibilityDescription: label) ?? NSImage()
+        image = image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)) ?? image
+        let button = NSButton(image: image, target: self, action: #selector(quickLookRow(_:)))
+        button.title = ""
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.contentTintColor = .secondaryLabelColor
+        // The table keeps the keyboard: the arrow keys go on choosing themes, and the Space bar is the eye of the selected one.
+        button.refusesFirstResponder = true
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.identifier = NSUserInterfaceItemIdentifier("settings.theme-list.quicklook." + title)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return button
     }
 
     // MARK: TeXShop
@@ -921,11 +1210,24 @@ extension ThemeSettingsController: NSTableViewDataSource, NSTableViewDelegate, N
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.setContentHuggingPriority(.required, for: .horizontal)
         cell.addSubview(stack)
+        // The eye stands after the marks, at the end of the row.
+        var end = cell.trailingAnchor
+        var gap: CGFloat = -2
+        if offersQuickLook {
+            let eye = quickLookButton(for: title)
+            cell.addSubview(eye)
+            NSLayoutConstraint.activate([
+                eye.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+                eye.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+            end = eye.leadingAnchor
+            gap = -6
+        }
         NSLayoutConstraint.activate([
             field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
             field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             stack.leadingAnchor.constraint(greaterThanOrEqualTo: field.trailingAnchor, constant: 6),
-            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            stack.trailingAnchor.constraint(equalTo: end, constant: gap),
             stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         cell.identifier = NSUserInterfaceItemIdentifier("settings.theme-list.row." + title)
@@ -934,8 +1236,10 @@ extension ThemeSettingsController: NSTableViewDataSource, NSTableViewDelegate, N
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         updateListButtons()
-        guard !reloadingList, let title = selectedListTitle, title != editingTitle else { return }
-        chooseTheme(title)
+        guard !reloadingList else { return }
+        // The theme selected is edited whether a sample is shown or not; the sample follows only to a theme it can show.
+        if let title = selectedListTitle, title != editingTitle { chooseTheme(title) }
+        if !handlingKey { previewFollowsSelection(bringingRowIntoView: false) }
     }
 
     /// Renaming in the list renames the theme's file.
@@ -947,7 +1251,24 @@ extension ThemeSettingsController: NSTableViewDataSource, NSTableViewDelegate, N
         // Composed, as the names of the list.
         let new = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
         guard !new.isEmpty, new != old else { field.stringValue = old; return }
-        if !renameTheme(old, to: new) { field.stringValue = old }
+        if renameTheme(old, to: new) {
+            renamedFrom = old
+            renamedTo = new
+        } else {
+            field.stringValue = old
+        }
+    }
+
+    /// AppKit asks this with each key that may go into a name typed to select its row, and gives the name typed so far:
+    /// nil when none is being typed, which is also when the pause after the last character has ended the name. AppKit ends
+    /// it itself, so the list keeps no clock of its own to tell a Space bar inside a name from one pressed alone, and the
+    /// two agree whatever that pause becomes. The table never begins a name with a space: it leaves that press to the next
+    /// responder (ThemeListFrame), and the list shows or closes the sample.
+    func tableView(_ tableView: NSTableView, shouldTypeSelectFor event: NSEvent, withCurrentSearch searchString: String?) -> Bool {
+        guard event === spaceBeingHandled else { return true }
+        guard let typed = searchString, !typed.isEmpty else { return false }
+        typedNameTookSpace = true
+        return true
     }
 
     /// Theme files dropped on the list are added; a row dragged out is a copy of its file.
@@ -971,11 +1292,51 @@ extension ThemeSettingsController: NSTableViewDataSource, NSTableViewDelegate, N
     }
 }
 
-/// The list of themes.
-final class ThemeListTable: NSTableView {}
+/// The list of themes. The Space bar and Escape are the list's, for the sample of the selected theme.
+final class ThemeListTable: NSTableView {
+    weak var themes: ThemeSettingsController?
+
+    override func keyDown(with event: NSEvent) {
+        guard let themes else {
+            super.keyDown(with: event)
+            return
+        }
+        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        let characters = event.charactersIgnoringModifiers ?? ""
+        if modifiers.isEmpty, characters == "\u{1b}", themes.preview.shownTitle != nil {
+            themes.preview.close()
+            return
+        }
+        // The Space bar goes to the table first, as every other key: it belongs to a name while one is being typed to
+        // select its row. The list learns from the table whether it did, and shows or closes the sample when it did not.
+        themes.spaceBeingHandled = modifiers.isEmpty && characters == " " ? event : nil
+        themes.tableWillHandleKey(event)
+        super.keyDown(with: event)
+        themes.tableDidHandleKey(event)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { themes?.preview.close() }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        themes?.preview.close()
+    }
+}
 
 /// The rounded frame around the list and its bar, drawn in the separator color of the current appearance.
 final class ThemeListFrame: NSView {
+    weak var themes: ThemeSettingsController?
+
+    /// A press of the Space bar that the table left to the next responder ends here: the list has shown or closed the
+    /// sample for it.
+    override func keyDown(with event: NSEvent) {
+        if let themes, themes.spaceBeingHandled === event { return }
+        super.keyDown(with: event)
+    }
+
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         guard let layer else { return }

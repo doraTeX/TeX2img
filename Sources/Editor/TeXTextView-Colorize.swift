@@ -63,49 +63,25 @@ extension TeXTextView {
         var aLineEnd: Int = 0
         textString.getLineStart(&aLineStart, end: &aLineEnd, contentsEnd: nil, for: range)
 
-        var colorRange = NSRange(location: aLineStart, length: aLineEnd - aLineStart)
+        let colorRange = NSRange(location: aLineStart, length: aLineEnd - aLineStart)
         layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: colorRange)
         // The background of fullwidth letters goes with their color: a character that is now in a comment (a deleted
         // line end joined it to one) has none. Other backgrounds, such as that of enclosed contents, stay.
         removeFullwidthBackground(in: colorRange)
 
-        var location = aLineStart
-        while location < aLineEnd {
-            let theChar = textString.character(at: location)
-
-            if let fullwidthAttributes, ThemeLibrary.isHighlightedFullwidthCharacter(theChar) {
-                // Fullwidth letters, digits and symbols are easily mistaken for ASCII (TeXShop 5.60).
-                layoutManager.addTemporaryAttributes(fullwidthAttributes, forCharacterRange: NSRange(location: location, length: 1))
+        // The parts colored are those of the sample of a theme in Settings too (SourceSyntax).
+        let atIsLetter = controller.makeatletterEnabledCheckBox.state == .on
+        SourceSyntax.scan(textString, from: aLineStart, to: aLineEnd, fullwidth: fullwidthAttributes != nil, atIsLetter: atIsLetter) { kind, range in
+            switch kind {
+            case .fullwidth:
+                guard let fullwidthAttributes else { return }
+                layoutManager.addTemporaryAttributes(fullwidthAttributes, forCharacterRange: range)
                 if fullwidthAttributes[.backgroundColor] != nil {
-                    layoutManager.addTemporaryAttribute(.fullwidthBackgroundMark, value: true, forCharacterRange: NSRange(location: location, length: 1))
+                    layoutManager.addTemporaryAttribute(.fullwidthBackgroundMark, value: true, forCharacterRange: range)
                 }
-                location += 1
-            } else if theChar == "{".utf16.first! || theChar == "}".utf16.first! || theChar == "$".utf16.first! {
-                colorRange = NSRange(location: location, length: 1)
-                layoutManager.addTemporaryAttributes(braceColorAttribute, forCharacterRange: colorRange)
-                location += 1
-            } else if theChar == "%".utf16.first! {
-                colorRange = NSRange(location: location, length: 1)
-                var end = 0
-                textString.getLineStart(nil, end: nil, contentsEnd: &end, for: colorRange)
-                colorRange.length = end - location
-                layoutManager.addTemporaryAttributes(commentColorAttribute, forCharacterRange: colorRange)
-                location = end
-            } else if theChar == "\\".utf16.first! || theChar == 0x00a5 {
-                colorRange = NSRange(location: location, length: 1)
-                location += 1
-                if location < aLineEnd, !isValidTeXCommandChar(textString.character(at: location)) {
-                    location += 1
-                    colorRange.length = location - colorRange.location
-                } else {
-                    while location < aLineEnd, isValidTeXCommandChar(textString.character(at: location)) {
-                        location += 1
-                        colorRange.length = location - colorRange.location
-                    }
-                }
-                layoutManager.addTemporaryAttributes(commandColorAttribute, forCharacterRange: colorRange)
-            } else {
-                location += 1
+            case .marker: layoutManager.addTemporaryAttributes(braceColorAttribute, forCharacterRange: range)
+            case .comment: layoutManager.addTemporaryAttributes(commentColorAttribute, forCharacterRange: range)
+            case .command: layoutManager.addTemporaryAttributes(commandColorAttribute, forCharacterRange: range)
             }
         }
 

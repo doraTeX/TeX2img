@@ -16,6 +16,7 @@
 		34D0D596777D08134C74BD06 /* SettingsUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */; };
 		34A35042392694E9140FF3F4 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */; };
 		34547A9A90F4F2A3735BEADE /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */; };
+		3C5CA83FEC12210C1AC458A5 /* ThemeSamplePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */; };
 		346D07535BA9ECB18BE27EBC /* ThemeSettingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34CE07527C76B90FF16E88DD /* ThemeSettingsController.swift */; };
 		34B021262624F8F226275295 /* ControllerG+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3472954DE3DD42CA9EB1C9B7 /* ControllerG+Settings.swift */; };
 		345CB637752C337F5B9C1468 /* Themes in Resources */ = {isa = PBXBuildFile; fileRef = 3436F2997071FCA6CA2C0B18 /* Themes */; };
@@ -105,6 +106,7 @@
 		34D0A0042F10000400A1FA04 /* mainc.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D0A0032F10000300A1FA03 /* mainc.swift */; };
 		34E0A0112F20000100A1FA11 /* TeXTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E0A0012F20000100A1FA01 /* TeXTextView.swift */; };
 		34E0A0122F20000100A1FA12 /* TeXTextView-Colorize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E0A0022F20000100A1FA02 /* TeXTextView-Colorize.swift */; };
+		32D4B747684123B2AEFF35C2 /* SourceSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = B253F46DB9417F7A159D4F9F /* SourceSyntax.swift */; };
 		34E0A0132F20000100A1FA13 /* TeXTextView-CommandCompletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E0A0032F20000100A1FA03 /* TeXTextView-CommandCompletion.swift */; };
 		34FMEXT12F40000300A1FA03 /* FileManager-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3408053C1A96E6B50067AA56 /* FileManager-Extension.swift */; };
 		34HDR032F30000300A1FA03 /* GlobalConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34HDR012F30000100A1FA01 /* GlobalConstants.swift */; };
@@ -164,6 +166,7 @@
 		34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsUI.swift"; sourceTree = "<group>"; };
 		3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsWindowController.swift"; sourceTree = "<group>"; };
 		34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ThemeStore.swift"; sourceTree = "<group>"; };
+		D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ThemeSamplePreview.swift"; sourceTree = "<group>"; };
 		34CE07527C76B90FF16E88DD /* ThemeSettingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ThemeSettingsController.swift"; sourceTree = "<group>"; };
 		3472954DE3DD42CA9EB1C9B7 /* ControllerG+Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ControllerG+Settings.swift"; sourceTree = "<group>"; };
 		3436F2997071FCA6CA2C0B18 /* Themes */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Themes; sourceTree = "<group>"; };
@@ -238,6 +241,7 @@
 		34E058F323DDA2CD0038DC90 /* TeX2img.entitlements */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.entitlements; path = TeX2img.entitlements; sourceTree = "<group>"; };
 		34E0A0012F20000100A1FA01 /* TeXTextView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TeXTextView.swift; sourceTree = "<group>"; };
 		34E0A0022F20000100A1FA02 /* TeXTextView-Colorize.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "TeXTextView-Colorize.swift"; sourceTree = "<group>"; };
+		B253F46DB9417F7A159D4F9F /* SourceSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SourceSyntax.swift"; sourceTree = "<group>"; };
 		34E0A0032F20000100A1FA03 /* TeXTextView-CommandCompletion.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "TeXTextView-CommandCompletion.swift"; sourceTree = "<group>"; };
 		34F5F5A11B8BF404002F194B /* localpointer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = localpointer.h; sourceTree = "<group>"; };
 		34F5F5A21B8BF404002F194B /* platform.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = platform.h; sourceTree = "<group>"; };
@@ -396,6 +400,7 @@
 			children = (
 				34E0A0012F20000100A1FA01 /* TeXTextView.swift */,
 				34E0A0022F20000100A1FA02 /* TeXTextView-Colorize.swift */,
+				B253F46DB9417F7A159D4F9F /* SourceSyntax.swift */,
 				34E0A0032F20000100A1FA03 /* TeXTextView-CommandCompletion.swift */,
 				34675B29251CE3F8000EBBA3 /* TeXTextView-Bullet.swift */,
 				3486591F252659A600B8B190 /* MyATSTypesetter.swift */,
@@ -426,6 +431,7 @@
 				34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */,
 				3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */,
 				34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */,
+				D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */,
 				34CE07527C76B90FF16E88DD /* ThemeSettingsController.swift */,
 				3472954DE3DD42CA9EB1C9B7 /* ControllerG+Settings.swift */,
 			);
@@ -763,6 +769,7 @@
 				34D0D596777D08134C74BD06 /* SettingsUI.swift in Sources */,
 				34A35042392694E9140FF3F4 /* SettingsWindowController.swift in Sources */,
 				34547A9A90F4F2A3735BEADE /* ThemeStore.swift in Sources */,
+				3C5CA83FEC12210C1AC458A5 /* ThemeSamplePreview.swift in Sources */,
 				346D07535BA9ECB18BE27EBC /* ThemeSettingsController.swift in Sources */,
 				34B021262624F8F226275295 /* ControllerG+Settings.swift in Sources */,
 				3419977025282F9D0022F53C /* PDFPageBox.swift in Sources */,
@@ -783,6 +790,7 @@
 				34865900252643A600B8B190 /* NSIndexSet-Extension.swift in Sources */,
 				34E0A0112F20000100A1FA11 /* TeXTextView.swift in Sources */,
 				34E0A0122F20000100A1FA12 /* TeXTextView-Colorize.swift in Sources */,
+				32D4B747684123B2AEFF35C2 /* SourceSyntax.swift in Sources */,
 				34E0A0132F20000100A1FA13 /* TeXTextView-CommandCompletion.swift in Sources */,
 				34675B2B251CE443000EBBA3 /* TeXTextView-Bullet.swift in Sources */,
 				3408053D1A96E6B50067AA56 /* FileManager-Extension.swift in Sources */,

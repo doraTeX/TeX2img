@@ -19,6 +19,8 @@ SOURCES = [
     "Sources/Settings/SettingsWindowController.swift",
     "Sources/Settings/ThemeStore.swift",
     "Sources/Settings/ThemeSettingsController.swift",
+    "Sources/Settings/ThemeSamplePreview.swift",
+    "Sources/Editor/SourceSyntax.swift",
     "Sources/Settings/ControllerG+Settings.swift",
     "Sources/Settings/KeyboardShortcuts.swift",
     "Sources/Settings/ShortcutPaneController.swift",

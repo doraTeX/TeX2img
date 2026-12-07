@@ -233,6 +233,7 @@
 "Export…" = "書き出す…";
 "Export “%@”…" = "“%@”を書き出す…";
 "Show in Finder" = "Finderに表示";
+"Quick Look" = "クイックルック";
 "Show “%@” in Finder" = "“%@”をFinderに表示";
 "Import…" = "読み込む…";
 "Untitled" = "名称未設定";

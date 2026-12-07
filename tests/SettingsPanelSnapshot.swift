@@ -106,6 +106,10 @@ final class ControllerG: NSObject {
     @objc func invisibleCharacterKindChanged(_ sender: Any?) {}
     @objc func fullwidthHighlightChanged(_ sender: Any?) {}
     func themeColorsChanged() { themeChanges += 1 }
+    func themeSampleSettings() -> ThemeSampleSettings {
+        ThemeSampleSettings(font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), highlightsFullwidth: true, atIsLetter: false,
+                            matchedBraces: true, enclosedContent: true)
+    }
     var themeRenames: [String] = []
     func themeWasRenamed(from old: String, to new: String) { themeRenames.append("\(old) → \(new)") }
 }

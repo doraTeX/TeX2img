@@ -255,6 +255,8 @@ extension ControllerG {
         themeSettings = ThemeSettingsController(library: ThemeLibrary.shared)
         themeSettings.colorsChanged = { [weak self] in self?.themeColorsChanged() }
         themeSettings.themeRenamed = { [weak self] old, new in self?.themeWasRenamed(from: old, to: new) }
+        // The sample of a theme in the list is shown as the source shows text with it.
+        themeSettings.sampleSettings = { [weak self] in self?.themeSampleSettings() }
         let appearance = SettingsUI.pane(header: header("Appearance"), groups: themeSettings.groups())
 
         settingsDependentRows = [.pageBox: pageBoxRow, .animationDelay: delayRow, .animationLoop: loopRow, .autoPaste: autoPasteRow, .ungroup: ungroupRow]

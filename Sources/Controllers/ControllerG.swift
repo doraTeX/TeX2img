@@ -1396,6 +1396,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     @_optimize(none)
     private static func presentFont(_ font: NSFont?) -> NSFont? { font }
 
+    /// How the source shows text with a theme, for the sample of a theme in Settings: the source font at its own size, and
+    /// the settings of the editor that change what is colored.
+    func themeSampleSettings() -> ThemeSampleSettings {
+        ThemeSampleSettings(font: resolvedSourceFont(), highlightsFullwidth: highlightFullwidthCharactersCheckBox.state == .on,
+                            atIsLetter: makeatletterEnabledCheckBox.state == .on, matchedBraces: checkBraceCheckBox.state == .on,
+                            enclosedContent: checkBraceCheckBox.state == .on && highlightContentCheckBox.state == .on)
+    }
+
     private func resolvedSourceFont() -> NSFont {
         if let font = Self.presentFont(sourceFont) { return font }
         if let font = Self.presentFont(Self.defaultSourceFont() ?? .systemFont(ofSize: 13)) {

@@ -1161,6 +1161,12 @@ final class ThemeLibrary {
     func fullwidthAttributes(lightTitle: String?, darkTitle: String?, dark: Bool) -> [NSAttributedString.Key: Any]? {
         let title = (dark ? darkTitle : lightTitle) ?? (dark ? ThemeStore.defaultDarkTitle : ThemeStore.defaultLightTitle)
         let theme = colors(title: title) ?? colors(title: dark ? ThemeStore.defaultDarkTitle : ThemeStore.defaultLightTitle)
+        return Self.fullwidthAttributes(of: theme)
+    }
+
+    /// The attributes of fullwidth letters, digits and symbols in a theme, or nil when it does not color them (the sample
+    /// of a theme in Settings is given them too).
+    static func fullwidthAttributes(of theme: ThemeColors?) -> [NSAttributedString.Key: Any]? {
         var attributes: [NSAttributedString.Key: Any] = [:]
         if let text = ThemePalette.color(theme, key: ThemeRole.fullwidthSymbol.key) { attributes[.foregroundColor] = text.withAlphaComponent(1) }
         if let background = ThemePalette.color(theme, key: ThemeRole.fullwidthBackground.key), background.alphaComponent > 0 {

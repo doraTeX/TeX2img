@@ -1,0 +1,402 @@
+import AppKit
+import ObjectiveC
+
+// Settings › Themes: the Quick Look of a theme (ThemeSettingsController.swift, ThemeSamplePreview.swift), as TeXShop 6.00
+// has it. The list stands in a window that is never put on screen, the popover is never shown (NSPopover's own method
+// that shows it is replaced by one that notes what was asked), and the themes are in a folder of this run.
+// Run through tests/test_theme_quick_look.py.
+
+setvbuf(stdout, nil, _IONBF, 0)
+_ = NSApplication.shared
+NSApp.setActivationPolicy(.prohibited)
+
+var failures = 0
+func check(_ condition: Bool, _ message: @autoclosure () -> String, line: Int = #line) {
+    if !condition {
+        failures += 1
+        print("FAIL line \(line): \(message())")
+    }
+}
+
+// What NSPopover was last asked to show: how many times, beside which rect of which view, on which edge.
+var presented = 0
+var presentedRect = NSRect.zero
+var presentedView: NSView?
+var presentedEdge: UInt = 99
+let showSelector = #selector(NSPopover.show(relativeTo:of:preferredEdge:))
+let noteShow: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { _, rect, view, edge in
+    presented += 1
+    presentedRect = rect
+    presentedView = view
+    presentedEdge = edge
+}
+method_setImplementation(class_getInstanceMethod(NSPopover.self, showSelector)!, imp_implementationWithBlock(noteShow))
+
+func same(_ a: NSColor?, _ b: NSColor?, _ tolerance: CGFloat = 0.002) -> Bool {
+    guard let x = a?.usingColorSpace(.sRGB), let y = b?.usingColorSpace(.sRGB) else { return false }
+    return abs(x.redComponent - y.redComponent) <= tolerance && abs(x.greenComponent - y.greenComponent) <= tolerance
+        && abs(x.blueComponent - y.blueComponent) <= tolerance && abs(x.alphaComponent - y.alphaComponent) <= tolerance
+}
+
+let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let bundled = ThemeStore(directory: ThemeStore.bundledDirectory!)
+
+// MARK: The sample
+
+let sample = ThemeSamplePreview.sampleText as NSString
+func at(_ part: String, offset: Int = 0) -> Int { sample.range(of: part).location + offset }
+func foreground(_ view: NSTextView, _ index: Int) -> NSColor? {
+    view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        ?? view.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+}
+func background(_ view: NSTextView, _ index: Int) -> NSColor? {
+    view.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+}
+let font17 = NSFont.userFixedPitchFont(ofSize: 17) ?? NSFont.monospacedSystemFont(ofSize: 17, weight: .regular)
+var settings = ThemeSampleSettings(font: font17, highlightsFullwidth: true, atIsLetter: false, matchedBraces: true, enclosedContent: true)
+
+check(sample.hasPrefix("% The quadratic formula\n\\documentclass[11pt]{article}") && sample.hasSuffix("\\end{document}")
+      && sample.contains("  x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}."), "the sample is TeXShop's")
+for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLightTitle, ThemeStore.defaultDarkTitle] {
+    let theme = bundled.read(title: title)!
+    let dark = ThemePairs.luminance(ThemePalette.color(.background, in: theme, dark: false)) < 0.18
+    func drawn(_ role: ThemeRole) -> NSColor { ThemePalette.drawnColor(role, in: theme, dark: dark) }
+    let view = ThemeSamplePreview.sampleView(colors: theme, settings: settings)
+    check(view.string == ThemeSamplePreview.sampleText, "\(title): the text")
+    check(view.font?.fontName == font17.fontName && view.font?.pointSize == 17, "\(title): the source font at its own size")
+    check(!view.isEditable && !view.isSelectable, "\(title): the sample cannot be edited or selected")
+    check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == (dark ? .darkAqua : .aqua), "\(title): the appearance of its background")
+    check(same(view.backgroundColor, drawn(.background)) && view.drawsBackground, "\(title): the background")
+    check(same(foreground(view, at("The roots")), drawn(.text)), "\(title): the text color")
+    check(same(foreground(view, at("\\documentclass", offset: 3)), drawn(.command)), "\(title): a command")
+    check(same(foreground(view, at("\\label", offset: 5)), drawn(.command)), "\(title): another command")
+    check(same(foreground(view, at("% The quadratic", offset: 5)), drawn(.comment)), "\(title): a comment")
+    check(same(foreground(view, at("% a comment", offset: 4)), drawn(.comment)), "\(title): a comment after text")
+    check(same(foreground(view, at("{article}")), drawn(.marker)) && same(foreground(view, at("$ax^2")), drawn(.marker)),
+          "\(title): braces and dollar signs")
+    check(same(foreground(view, at("article")), drawn(.text)), "\(title): an argument has the text color")
+    // The braces matched at the insertion point (after the argument of \sqrt) and what they enclose.
+    let enclosed = ThemeSamplePreview.sampleEnclosedRange
+    check(enclosed == sample.range(of: "{b^2 - 4ac}"), "\(title): the braces of the argument of \\sqrt")
+    check(same(foreground(view, enclosed.location), drawn(.highlightedBrace)) && same(foreground(view, NSMaxRange(enclosed) - 1), drawn(.highlightedBrace)),
+          "\(title): the matched braces")
+    check(same(background(view, enclosed.location + 1), drawn(.enclosedContent)) && same(background(view, enclosed.location), drawn(.enclosedContent))
+          && background(view, NSMaxRange(enclosed)) == nil && background(view, enclosed.location - 1) == nil, "\(title): what they enclose, braces included")
+    check(same(foreground(view, at("{2a}")), drawn(.marker)), "\(title): other braces are not matched")
+    // The selected word.
+    let selected = ThemeSamplePreview.sampleSelectedRange
+    check(selected == sample.range(of: "real") && same(background(view, selected.location), view.selectedTextAttributes[.backgroundColor] as? NSColor),
+          "\(title): the selected word")
+    if !ThemeSystemColor.uses(.selection, in: theme) {
+        check(same(background(view, selected.location), drawn(.selection)), "\(title): the selection color")
+    }
+    // The view is as large as the text with its margins.
+    let used = view.layoutManager!.usedRect(for: view.textContainer!)
+    check(view.frame.width >= used.width + 24 && view.frame.height >= used.height + 20 && view.frame.height < used.height + 22, "\(title): the size")
+}
+// The source matches no braces, or does not color what they enclose: neither does the sample.
+do {
+    let theme = bundled.read(title: "SolarizedDark")!
+    let enclosed = ThemeSamplePreview.sampleEnclosedRange
+    settings.enclosedContent = false
+    var view = ThemeSamplePreview.sampleView(colors: theme, settings: settings)
+    check(same(foreground(view, enclosed.location), ThemePalette.drawnColor(.highlightedBrace, in: theme, dark: true))
+          && background(view, enclosed.location + 1) == nil, "braces matched without what they enclose")
+    settings.matchedBraces = false
+    view = ThemeSamplePreview.sampleView(colors: theme, settings: settings)
+    check(same(foreground(view, enclosed.location), ThemePalette.drawnColor(.marker, in: theme, dark: true))
+          && background(view, enclosed.location + 1) == nil, "no braces matched")
+    settings.matchedBraces = true
+    settings.enclosedContent = true
+}
+// A theme that lacks colors is shown with those of a light or a dark window, as its background is light or dark.
+do {
+    let darkOnly: ThemeColors = ["EditorBackground": [0.1, 0.1, 0.1, 1]]
+    var view = ThemeSamplePreview.sampleView(colors: darkOnly, settings: settings)
+    check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+          && same(foreground(view, at("\\documentclass", offset: 2)), ThemePalette.color(.command, in: darkOnly, dark: true))
+          && same(foreground(view, at("The roots")), ThemePalette.color(.text, in: darkOnly, dark: true)), "a dark theme without colors")
+    let lightOnly: ThemeColors = ["EditorBackground": [0.95, 0.95, 0.9, 1]]
+    view = ThemeSamplePreview.sampleView(colors: lightOnly, settings: settings)
+    check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+          && same(foreground(view, at("\\documentclass", offset: 2)), ThemePalette.color(.command, in: lightOnly, dark: false)), "a light theme without colors")
+    // Fullwidth letters and symbols are not in the sample; @ is a letter of commands only with \makeatletter.
+    check(!(0..<sample.length).contains { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) }, "the sample is in ASCII")
+}
+
+// MARK: The list
+
+/// A view that notes the keys left to it by the list.
+final class KeyCatcher: NSView {
+    var keys: [String] = []
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) { keys.append(event.characters ?? "") }
+    override var isFlipped: Bool { true }
+}
+
+let folder = scratch.appendingPathComponent("Themes", isDirectory: true)
+try? FileManager.default.removeItem(at: folder)
+let store = ThemeStore(directory: folder)
+// A folder that does not exist yet is given the bundled themes.
+store.installBundledThemes(from: ThemeStore.bundledDirectory)
+check(store.titles().contains("SolarizedDark") && store.titles().count >= 8, "the bundled themes: \(store.titles())")
+for index in 1...6 { try! store.write(bundled.read(title: "SolarizedLite")!, title: "Extra \(index)") }
+let library = ThemeLibrary(store: store)
+let themes = ThemeSettingsController(library: library)
+var messages: [String] = []
+themes.presentMessage = { messages.append($0) }
+themes.settingsShown = { true }
+themes.sampleSettings = { settings }
+
+// The list in a pane that scrolls, in a window that is never put on screen.
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300), styleMask: [.titled, .closable, .miniaturizable],
+                      backing: .buffered, defer: false)
+window.isReleasedWhenClosed = false
+let outer = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 300))
+outer.hasVerticalScroller = true
+let pane = KeyCatcher(frame: NSRect(x: 0, y: 0, width: 440, height: 900))
+outer.documentView = pane
+window.contentView = outer
+themes.window = window
+let listView = themes.listView!
+pane.addSubview(listView)
+NSLayoutConstraint.activate([
+    listView.topAnchor.constraint(equalTo: pane.topAnchor, constant: 100),
+    listView.leadingAnchor.constraint(equalTo: pane.leadingAnchor, constant: 20),
+    listView.widthAnchor.constraint(equalToConstant: 400),
+])
+themes.prepareForDisplay(dark: false)
+window.layoutIfNeeded()
+let table = themes.themeTable
+let clip = table.enclosingScrollView!.contentView
+
+func eye(_ title: String) -> NSButton? {
+    guard let row = themes.listTitles.firstIndex(of: title),
+          let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) else { return nil }
+    return cell.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "settings.theme-list.quicklook." + title }
+}
+func key(_ characters: String, code: UInt16, repeat isARepeat: Bool = false, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                     windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                     isARepeat: isARepeat, keyCode: code)!
+}
+func space(repeat isARepeat: Bool = false) { table.keyDown(with: key(" ", code: 49, repeat: isARepeat)) }
+func escape() { table.keyDown(with: key("\u{1b}", code: 53)) }
+func arrow(down: Bool) {
+    let c = String(Character(UnicodeScalar(down ? NSDownArrowFunctionKey : NSUpArrowFunctionKey)!))
+    table.keyDown(with: key(c, code: down ? 125 : 126, flags: [.numericPad, .function]))
+}
+func select(_ title: String) {
+    table.selectRowIndexes(IndexSet(integer: themes.listTitles.firstIndex(of: title)!), byExtendingSelection: false)
+}
+func rowRect(_ title: String) -> NSRect {
+    let row = themes.listTitles.firstIndex(of: title)!
+    var inset: CGFloat = 0
+    if #available(macOS 11.0, *), table.effectiveStyle == .inset { inset = 10 }
+    return table.rect(ofRow: row).insetBy(dx: inset, dy: 0).intersection(table.visibleRect)
+}
+func checkShown(_ title: String, _ when: String, line: Int = #line) {
+    check(themes.preview.shownTitle == title && themes.preview.popover != nil && themes.preview.shownSample != nil, "\(when): the sample of \(title) is shown (\(String(describing: themes.preview.shownTitle)))", line: line)
+    check(presentedView === table && presentedEdge == NSRectEdge.maxX.rawValue && presentedRect == rowRect(title),
+          "\(when): beside the row of \(title) (\(presentedRect) / \(rowRect(title)))", line: line)
+    let shownText = themes.preview.shownSample?.backgroundColor
+    check(same(shownText, ThemePalette.drawnColor(.background, in: store.read(title: title), dark: ThemeSamplePreview.isDark(store.read(title: title) ?? [:]))),
+          "\(when): in the colors of \(title)", line: line)
+}
+func checkClosed(_ when: String, line: Int = #line) {
+    check(themes.preview.shownTitle == nil && themes.preview.popover == nil, "\(when): no sample", line: line)
+}
+
+// Each row has an eye at its end; without what Settings gives the sample, none.
+check(!themes.listTitles.isEmpty && themes.listTitles.allSatisfy { eye($0) != nil }, "every row has an eye")
+check(eye("SolarizedDark").map { $0.refusesFirstResponder && $0.toolTip == NSLocalizedString("Quick Look", comment: "") } == true,
+      "the eye leaves the keyboard to the table")
+do {
+    let without = ThemeSettingsController(library: library)
+    without.prepareForDisplay(dark: false)
+    let row = without.listTitles.firstIndex(of: "SolarizedDark")!
+    let cell = without.themeTable.view(atColumn: 0, row: row, makeIfNecessary: true)
+    check(cell?.subviews.contains { $0.identifier?.rawValue.hasPrefix("settings.theme-list.quicklook.") == true } == false, "no eye without a style")
+}
+
+// The eye of a row selects it and shows its sample beside it; a second click closes it.
+select("LiteTheme")
+var before = presented
+eye("SolarizedDark")!.performClick(nil)
+check(themes.editingTitle == "SolarizedDark" && themes.themeTable.selectedRow == themes.listTitles.firstIndex(of: "SolarizedDark"), "the eye selects its row")
+checkShown("SolarizedDark", "the eye")
+check(presented == before + 1, "one popover asked for")
+eye("SolarizedDark")!.performClick(nil)
+checkClosed("the eye again")
+// The eye of another row while a sample is shown shows that one instead.
+eye("SolarizedDark")!.performClick(nil)
+eye("DarkTheme")!.performClick(nil)
+checkShown("DarkTheme", "the eye of another row")
+check(themes.editingTitle == "DarkTheme", "the theme edited follows")
+
+// The Space bar shows the sample of the selected theme or closes it; held down it does so once. Escape closes it.
+escape()
+checkClosed("Escape")
+select("Manteuffel")
+space()
+checkShown("Manteuffel", "the Space bar")
+space(repeat: true)
+checkShown("Manteuffel", "the Space bar held down")
+space()
+checkClosed("the Space bar again")
+check(pane.keys.isEmpty, "the Space bar and Escape stay in the list: \(pane.keys)")
+// Escape with no sample shown goes on as before (to the window).
+escape()
+checkClosed("Escape with no sample")
+check(pane.keys == ["\u{1b}"], "Escape with no sample goes on: \(pane.keys)")
+pane.keys = []
+space()
+// The arrow keys move the selection, and the sample follows.
+arrow(down: true)
+let next = themes.listTitles[themes.listTitles.firstIndex(of: "Manteuffel")! + 1]
+checkShown(next, "the down arrow")
+check(themes.editingTitle == next, "the theme edited follows the arrow")
+arrow(down: false)
+checkShown("Manteuffel", "the up arrow")
+// A selection made otherwise is followed too.
+select("GLG-Lite")
+checkShown("GLG-Lite", "a selection")
+// Without a sample shown, the selection opens none.
+escape()
+select("Dracula")
+checkClosed("a selection without a sample")
+
+// A space typed in a name that selects its row is part of the name: the sample does not open.
+select("Dracula")
+for character in ["T", "e", "X", "2", "i", "m", "g", " "] {
+    table.keyDown(with: key(character, code: character == " " ? 49 : 0))
+}
+checkClosed("a space in a name typed")
+check(!pane.keys.contains(" "), "the keys of a name stay in the list: \(pane.keys)")
+check(themes.listTitles[table.selectedRow].hasPrefix("TeX2img"), "the name typed selected its row: \(themes.listTitles[table.selectedRow])")
+// AppKit ends a name typed 0.625 seconds after its last key (TeXShop waits 2.5 seconds too).
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 2.5))
+space()
+checkShown(themes.listTitles[table.selectedRow], "the Space bar after the name has ended")
+escape()
+
+// The sample closes when TeX2img is left, when its window closes or is minimized, when the list is read again, when
+// the colors of its theme change, and when a name is edited.
+func open(_ title: String) {
+    themes.preview.close()
+    select(title)
+    space()
+}
+open("SolarizedLite")
+NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+checkClosed("TeX2img left")
+open("SolarizedLite")
+let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true)
+NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: other)
+NotificationCenter.default.post(name: NSWindow.willMiniaturizeNotification, object: other)
+checkShown("SolarizedLite", "another window closed or minimized")
+NotificationCenter.default.post(name: NSWindow.willMiniaturizeNotification, object: window)
+checkClosed("the window minimized")
+open("SolarizedLite")
+NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+checkClosed("the window closed")
+open("SolarizedLite")
+themes.reloadThemeMenus()
+checkClosed("the list read again")
+open("Extra 1")
+themes.renameTheme(nil)
+check((window.firstResponder as? NSTextView)?.isFieldEditor == true, "the name of Extra 1 is edited")
+checkClosed("a name edited")
+window.makeFirstResponder(table)
+
+// The eye of a theme being renamed: the name is taken first, and the sample is that of the new name.
+select("Extra 2")
+themes.renameTheme(nil)
+if let editor = window.firstResponder as? NSTextView {
+    editor.string = "Extra Renamed"
+    eye("Extra 2")!.performClick(nil)
+    check(themes.listTitles.contains("Extra Renamed") && !themes.listTitles.contains("Extra 2"), "the name was taken")
+    checkShown("Extra Renamed", "the eye of the theme being renamed")
+} else {
+    check(false, "the name of Extra 2 is edited")
+}
+themes.preview.close()
+window.makeFirstResponder(table)
+
+// A theme whose file was renamed elsewhere (in case only too) or cannot be read shows none, and a click on its eye
+// changes nothing.
+select("Extra 3")
+try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
+try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 5.plist"), to: folder.appendingPathComponent("extra 5.plist"))
+try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.plist"))
+before = presented
+for title in ["Extra 4", "Extra 5", "Extra 6"] {
+    eye(title)!.performClick(nil)
+    check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
+}
+// A sample shown follows the arrow onto such a theme only by closing.
+select("Extra 6")
+select("Extra 3")
+space()
+checkShown("Extra 3", "Extra 3")
+arrow(down: true)
+check(themes.listTitles[table.selectedRow] == "Extra 4", "the arrow selects Extra 4")
+checkClosed("the arrow onto a theme renamed elsewhere in case only")
+themes.reloadThemeMenus()
+
+// A sample shows what the theme's file holds when it is opened.
+do {
+    var colors = store.read(title: "Extra 1")!
+    colors["EditorBackground"] = [0.5, 0.25, 0.75, 1]
+    try! store.write(colors, title: "Extra 1")
+    open("Extra 1")
+    check(same(themes.preview.shownSample?.backgroundColor, NSColor(srgbRed: 0.5, green: 0.25, blue: 0.75, alpha: 1)), "the colors the file has now")
+}
+
+// When the list scrolls, the sample moves with its row as it is, and closes when the row has left the view.
+themes.preview.close()
+clip.scroll(to: .zero)
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+let first = themes.listTitles[1]
+open(first)
+checkShown(first, "the second row")
+let sampleBefore = themes.preview.shownSample
+before = presented
+clip.scroll(to: NSPoint(x: 0, y: 10))
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+check(themes.preview.shownTitle == first && themes.preview.shownSample === sampleBefore && presented == before + 1
+      && presentedRect == rowRect(first), "the sample moves with its row as it is")
+clip.scroll(to: NSPoint(x: 0, y: 200))
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+checkClosed("the row left the view")
+// The pane around the list scrolls: the same.
+clip.scroll(to: .zero)
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+open(first)
+before = presented
+outer.contentView.scroll(to: NSPoint(x: 0, y: 40))
+outer.reflectScrolledClipView(outer.contentView)
+check(themes.preview.shownTitle == first && presented == before + 1 && presentedRect == rowRect(first), "the sample moves when the pane scrolls")
+outer.contentView.scroll(to: NSPoint(x: 0, y: 600))
+outer.reflectScrolledClipView(outer.contentView)
+check(rowRect(first).isEmpty, "the row is out of the pane")
+checkClosed("the pane scrolled the row away")
+outer.contentView.scroll(to: .zero)
+outer.reflectScrolledClipView(outer.contentView)
+// A key that selects a row out of view brings it into view for the sample.
+themes.preview.close()
+select(themes.listTitles[0])
+space()
+let last = themes.listTitles[themes.listTitles.count - 1]
+table.keyDown(with: key(String(Character(UnicodeScalar(NSEndFunctionKey)!)), code: 119, flags: [.function]))
+check(themes.preview.shownTitle == nil || !rowRect(themes.preview.shownTitle!).isEmpty, "End: a sample is beside a row in view")
+select(last)
+check(themes.preview.shownTitle == nil || themes.preview.shownTitle == last, "the selection of the last row")
+
+// The sample closes when the list leaves its window.
+open("SolarizedDark")
+listView.removeFromSuperview()
+checkClosed("the list left the window")
+
+print(failures == 0 ? "PASS: theme quick look" : "FAIL: \(failures) check(s)")
+exit(failures == 0 ? 0 : 1)

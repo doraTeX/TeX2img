@@ -230,10 +230,7 @@ class TeXTextView: NSTextView {
     }
 
     func isValidTeXCommandChar(_ c: unichar) -> Bool {
-        if c >= 65 && c <= 90 { return true }
-        if c >= 97 && c <= 122 { return true }
-        if c == 64, let controller, controller.makeatletterEnabledCheckBox.state == .on { return true }
-        return false
+        SourceSyntax.isCommandCharacter(c, atIsLetter: controller?.makeatletterEnabledCheckBox.state == .on)
     }
 
     /// Replaces the selection with the text on the clipboard and puts the replaced text on the clipboard,
