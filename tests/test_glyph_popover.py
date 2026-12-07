@@ -42,7 +42,43 @@ MUTATIONS = {
     "tone-after-anything": ("hasBinaryProperty(c, emojiModifierProperty) && hasBinaryProperty(base, emojiModifierBaseProperty)",
                             "hasBinaryProperty(c, emojiModifierProperty)"),
     # The box of a glyph follows the line height only: stacked marks are cut off.
-    "ink-ignored": ("    if ink.isNull || ink.isEmpty { return typographic }", "    return typographic"),
+    "ink-ignored": ("    return (inked ? typographic.union(ink) : typographic, inked)", "    return (typographic, inked)"),
+    # The box takes a size rounded up as it is, a point larger than the largest box at times.
+    "box-unbounded": ("boxSize = NSSize(width: min(maximum, max(minimum, ceil(covered.width) + 2 * Info.glyphPadding)),\n"
+                      "                         height: min(maximum, max(minimum, ceil(covered.height) + 2 * Info.glyphPadding)))",
+                      "boxSize = NSSize(width: max(minimum, ceil(covered.width) + 2 * Info.glyphPadding),\n"
+                      "                         height: max(minimum, ceil(covered.height) + 2 * Info.glyphPadding))"),
+    # A long sequence is drawn whole, cut off by its box, instead of how it begins.
+    "no-beginning": ("            for beginning in beginningTexts(character) {", "            for beginning in [NSString]() {"),
+    # Only what comes before the first joiner is tried: a thumb with 800 skin tones is drawn with all of them, cut off.
+    "longest-beginning-only": ("    for end in ends where end > 0", "    for end in ends.prefix(1) where end > 0"),
+    # A beginning is made smaller than the readable size: a thumb with 800 skin tones at a fraction of a point.
+    "tiny-beginning": ("pointSize: pointSize, beginning: true), room: room, smallest: smallest)",
+                       "pointSize: pointSize, beginning: true), room: room, smallest: 1)"),
+    # A glyph too large for its box draws beyond it.
+    "no-clip": ("        context.clip(to: bounds)\n", ""),
+    # The beginnings are cut from what is drawn, after the dotted circle before a mark: 40 vowel signs become "◌…".
+    "beginning-of-drawn": ("for beginning in beginningTexts(character) {", "for beginning in beginningTexts(drawnText(character).text as NSString) {"),
+    # A first code point is cut from what says how it is drawn: a keycap becomes "1…", a heart with emoji style "❤…".
+    "unstyled-beginning": ("NSMaxRange(text.rangeOfComposedCharacterSequence(at: 0)) : 0, styled, firstCodePoint]",
+                           "NSMaxRange(text.rangeOfComposedCharacterSequence(at: 0)) : 0, 0, firstCodePoint]"),
+    # A beginning with no ink of its own is not drawn as a dotted square: a joiner before vowel signs shows "…" alone.
+    "beginning-not-squared": ("    if text.isEmpty || drawsNothing(glyphString(text, pointSize: pointSize, color: color)) {",
+                              "    if !beginning && (text.isEmpty || drawsNothing(glyphString(text, pointSize: pointSize, color: color))) {"),
+    # A beginning is drawn in the color of text whatever it is: the symbol for SPACE as dark as a glyph.
+    "beginning-one-color": ("    var color: NSColor = drawn.pictured ? .secondaryLabelColor : .labelColor",
+                            "    var color: NSColor = drawn.pictured && !beginning ? .secondaryLabelColor : .labelColor"),
+    # The first joiner is searched for by characters, which finds none after an emoji with a skin tone: "👩…".
+    "joiner-by-characters": ('text.range(of: "\\u{200D}", options: .literal)', 'text.range(of: "\\u{200D}")'),
+    # Whether a sequence is shortened is told by the estimate on the way down, before the readable size itself is
+    # measured: copyright and 11 hearts, which fit at 9 points, become "©…".
+    "estimate-only": ("        pointSize = max(smallest, pointSize * room / largest * (round > 0 ? 0.95 : 1))\n",
+                      "        if pointSize * room / largest * (round > 0 ? 0.95 : 1) < smallest { break }\n"
+                      "        pointSize = pointSize * room / largest * (round > 0 ? 0.95 : 1)\n"),
+    # The glyph is not drawn at all.
+    "no-draw": ("        CTLineDraw(line, context)\n", ""),
+    # A character without ink of its own (a joiner, EM SPACE) leaves its box empty.
+    "empty-box": ("    if text.isEmpty || drawsNothing(glyphString(text, pointSize: pointSize, color: color)) {", "    if text.isEmpty {"),
     # The surrogates of a code point cannot be copied.
     "surrogates-not-copyable": ('line.append(infoCopyable(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates")))',
                                 'line.append(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates"))'),
@@ -52,8 +88,8 @@ MUTATIONS = {
     "tooltip-unchanged": ("        field.toolTip = unicode ? names.translation : names.unicode\n", ""),
     # Closing one code point closes them all.
     "close-all": ("            openCodePoints.remove(index)", "            openCodePoints.removeAll()"),
-    # A character of many code points lists them all.
-    "no-row-limit": ("let cut = total > Info.codePointsShown", "let cut = false"),
+    # A character of many code points lists more than the first 64 (one more: all of them would take minutes to build).
+    "no-row-limit": ("let cut = total > Info.codePointsShown\n", "let cut = total > Info.codePointsShown + 1\n"),
     # The last row of a long character does not count the code points left out.
     "more-uncounted": ("infoLabel(moreCodePointsText(total - Info.codePointsShown), font:", 'infoLabel("\\u{2026}", font:'),
     # The list of one character grows with its rows instead of scrolling.

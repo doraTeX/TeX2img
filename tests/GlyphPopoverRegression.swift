@@ -99,22 +99,35 @@ func checkLayout(_ controller: MyGlyphPopoverController, _ place: String) {
     }
 }
 
-/// Every glyph keeps a margin free of ink on all sides: nothing of it is cut off by its box.
+/// Every glyph keeps a margin free of ink on all sides: nothing of it is cut off by its box. Every glyph shows
+/// something: what has no ink of its own is drawn as a dotted square, and what would be too small to read is drawn
+/// shorter. Drawn at 1 and 2 pixels a point, as on a screen of each kind.
 func checkGlyphMargins(_ root: NSView, _ place: String) {
     for glyph in all(CharacterGlyphView.self, in: root) {
-        guard let rep = glyph.bitmapImageRepForCachingDisplay(in: glyph.bounds) else { continue }
-        glyph.cacheDisplay(in: glyph.bounds, to: rep)
-        let w = rep.pixelsWide, h = rep.pixelsHigh, ring = max(1, w / max(1, Int(glyph.bounds.width)))
-        var inked = 0, total = 0
-        for y in 0..<h {
-            for x in 0..<w {
-                guard let alpha = rep.colorAt(x: x, y: y)?.alphaComponent, alpha > 40.0 / 255 else { continue }
-                total += 1
-                if x < ring || y < ring || x >= w - ring || y >= h - ring { inked += 1 }
+        for scale in 1...2 {
+            let size = glyph.bounds.size
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width * CGFloat(scale))),
+                                             pixelsHigh: Int(ceil(size.height * CGFloat(scale))), bitsPerSample: 8, samplesPerPixel: 4,
+                                             hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            else { continue }
+            rep.size = size
+            glyph.cacheDisplay(in: glyph.bounds, to: rep)
+            let w = rep.pixelsWide, h = rep.pixelsHigh, ring = scale
+            var inked = 0, inside = 0, left = w, right = -1, top = h, bottom = -1
+            for y in 0..<h {
+                for x in 0..<w {
+                    var pixel = [Int](repeating: 0, count: 4)
+                    rep.getPixel(&pixel, atX: x, y: y)
+                    guard pixel[3] > 40 else { continue }
+                    if x < ring || y < ring || x >= w - ring || y >= h - ring { inked += 1 } else { inside += 1 }
+                    left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+                }
             }
+            let at = "\(place): \(glyph.identifier?.rawValue ?? "?") at \(scale)x"
+            check(inked == 0, "\(at) draws \(inked) pixels on the edge of its box \(size): it is cut off")
+            check(inside >= 20 * scale && right - left + 1 >= 3 * scale && bottom - top + 1 >= 3 * scale,
+                  "\(at) draws \(inside) pixels in \(max(0, right - left + 1)) x \(max(0, bottom - top + 1)): \"\(glyph.glyph.string)\" is not seen")
         }
-        check(inked == 0, "\(place): \(glyph.identifier?.rawValue ?? "?") draws \(inked) pixels on the edge of its box \(glyph.bounds.size)")
-        check(total > 0 || glyph.glyph.length > 0, "\(place): \(glyph.identifier?.rawValue ?? "?") has nothing to draw")
     }
 }
 
@@ -276,12 +289,14 @@ for single in singles {
     check((name?.textColor == .secondaryLabelColor) == (single.title == nil), "\(place): the color of the name")
     let weight = (name?.font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat ?? 0
     check((weight > NSFont.Weight.semibold.rawValue - 0.01) == (single.title != nil), "\(place): the weight of the name")
-    // Control characters and SPACE are drawn by their pictures, in the tertiary color.
+    // Control characters and SPACE are drawn by their pictures, code points no font draws (unassigned ones) as a dotted
+    // square, both in the secondary color.
     let glyph = view("glyph", in: root) as? CharacterGlyphView
     let pictured = single.name == "control" || single.name == "space"
-    let drawn = single.name == "control" ? "␉" : single.name == "space" ? "␠" : single.text
+    let undrawn = single.name == "unassigned" || single.name == "noblock"
+    let drawn = single.name == "control" ? "␉" : single.name == "space" ? "␠" : undrawn ? "\u{2B1A}" : single.text
     let color = glyph.flatMap { $0.glyph.length > 0 ? $0.glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil }
-    check(glyph?.glyph.string == drawn && (color == .tertiaryLabelColor) == pictured, "\(place): the glyph is \"\(glyph?.glyph.string ?? "-")\"")
+    check(glyph?.glyph.string == drawn && (color == .secondaryLabelColor) == (pictured || undrawn), "\(place): the glyph is \"\(glyph?.glyph.string ?? "-")\"")
     // A long name wraps instead of widening the popover: the largest glyph box, the gap, the column and the insets.
     let widest: CGFloat = 168 + 14 + 320 + 2 * 15 + 1
     check(root.frame.width <= widest, "\(place): the popover is \(root.frame.width) wide")
@@ -416,16 +431,118 @@ for multiple in multiples {
     check(abs(root.frame.height - closedHeight) <= 0.5, "\(place): the popover does not shrink when the code points are closed")
 }
 
-// Glyphs of every shape stay whole in their box: stacked marks, a Tibetan stack, a wide ligature, a tall sign, a space.
-for (name, shape) in [("stacked", "a\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u{308}\u{30A}\u{316}\u{317}\u{318}\u{319}\u{31C}\u{31D}"),
-                      ("tibetan", "\u{F67}\u{F90}\u{FB5}\u{FA8}\u{FB3}\u{FBA}\u{FBC}\u{FBB}\u{F82}"), ("wide", "\u{FDFD}"),
-                      ("cuneiform", "\u{12031}"), ("emspace", "\u{2003}"), ("mark", "\u{0301}")] {
-    let place = "\(language) shape \(name)"
-    let controller = info(shape)
-    guard let glyph = view("glyph", in: controller.view) else { check(false, "\(place): no glyph"); continue }
-    check(glyph.frame.width <= 168.5 && glyph.frame.height <= 168.5, "\(place): the glyph box is \(glyph.frame.size)")
-    if name == "mark" { check((glyph as? CharacterGlyphView)?.glyph.string == "◌\u{0301}", "\(place): a lone mark is drawn on a dotted circle") }
-    checkEverything(controller, place, image: name == "stacked" || name == "wide" ? "shape-\(name)" : nil)
+// Glyphs of every shape stay whole in their box (checkGlyphMargins), also opened: stacked combining marks above and
+// below, a Tibetan stack, a wide ligature, a sign whose ink goes past its advance, a tall cuneiform sign, spaces and a
+// joiner, and sequences too long to be drawn readably whole.
+func repeated(_ first: String, _ unit: String, _ count: Int) -> String { first + String(repeating: unit, count: count) }
+let signs = String(repeating: "\u{093E}", count: 40)
+let shapes: [(name: String, text: String)] = [
+    ("stacked", "a\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u{308}\u{30A}\u{316}\u{317}\u{318}\u{319}\u{31C}\u{31D}"),
+    ("tibetan", "\u{F67}\u{F90}\u{FB5}\u{FA8}\u{FB3}\u{FBA}\u{FBC}\u{FBB}\u{F82}"), ("wide", "\u{FDFA}"), ("overhang", "\u{A9C5}"),
+    ("cuneiform", "\u{12031}"), ("emspace", "\u{2003}"), ("zwj", "\u{200D}"), ("mark", "\u{0301}"),
+    ("cats", repeated("\u{1F431}", "\u{200D}\u{1F431}", 199)), ("cats400", repeated("\u{1F431}", "\u{200D}\u{1F431}", 399)),
+    ("cats800", repeated("\u{1F431}", "\u{200D}\u{1F431}", 799)),
+    // Copyright and 11 hearts fit the box at 9 points (151 points wide) and are drawn whole, 12 cats do not (156 points wide).
+    ("hearts", repeated("\u{00A9}", "\u{200D}\u{2764}", 11)), ("cats12", repeated("\u{1F431}", "\u{200D}\u{1F431}", 11)),
+    // A thumb with 800 or 100 skin tones before the first joiner: too long a beginning, a shorter one is shown.
+    ("tones800", repeated("\u{1F44D}", "\u{1F3FD}", 800) + "\u{200D}\u{1F431}"),
+    ("tones100", repeated("\u{1F44D}", "\u{1F3FD}", 100) + "\u{200D}\u{1F431}"),
+    // 40 vowel signs AA of Devanagari, which begin with a mark: the first of them stays, after a dotted circle.
+    ("signs", signs),
+    // A first code point with what says how it is drawn, before 40 vowel signs: it is kept whole.
+    ("keycap", "1\u{FE0F}\u{20E3}" + signs), ("emojiheart", "\u{2764}\u{FE0F}" + signs), ("kudzu", "\u{845B}\u{E0100}" + signs),
+    ("womantone", "\u{1F469}\u{1F3FD}" + signs),
+    ("england", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}" + signs),
+    // A joiner, SPACE and the symbol for space typed as such, before 40 vowel signs: drawn as each would be by itself, a
+    // dotted square and the symbol for space in the secondary color, the symbol typed in the color of text.
+    ("zwjsigns", "\u{200D}" + signs), ("spacesigns", " " + signs), ("symbolsigns", "\u{2420}" + signs),
+    // A woman with a skin tone before the first joiner: she keeps it.
+    ("toned", repeated("\u{1F469}\u{1F3FD}", "\u{200D}\u{1F431}", 16)),
+    // The same with a circle and slash over her: all that comes before the first joiner is kept, which only a literal
+    // search finds.
+    ("prohibited", repeated("\u{1F469}\u{1F3FD}\u{20E0}", "\u{200D}\u{1F431}", 16)),
+    ("marks", repeated("a", "\u{0301}", 59)),
+]
+let beginnings: [String: String] = [
+    "toned": "\u{1F469}\u{1F3FD}\u{2026}", "prohibited": "\u{1F469}\u{1F3FD}\u{20E0}\u{2026}", "signs": "\u{25CC}\u{093E}\u{2026}",
+    "keycap": "1\u{FE0F}\u{20E3}\u{2026}", "emojiheart": "\u{2764}\u{FE0F}\u{2026}", "kudzu": "\u{845B}\u{E0100}\u{2026}",
+    "womantone": "\u{1F469}\u{1F3FD}\u{2026}", "england": "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}\u{2026}",
+    "zwjsigns": "\u{2B1A}\u{2026}", "spacesigns": "\u{2420}\u{2026}", "symbolsigns": "\u{2420}\u{2026}",
+    "cats": "\u{1F431}\u{2026}", "cats400": "\u{1F431}\u{2026}", "cats800": "\u{1F431}\u{2026}",
+]
+let colors: [String: NSColor] = ["zwjsigns": .secondaryLabelColor, "spacesigns": .secondaryLabelColor, "symbolsigns": .labelColor]
+for shape in shapes {
+    let place = "\(language) shape \(shape.name)"
+    let controller = info(shape.text)
+    let root = controller.view
+    guard let glyph = view("glyph", in: root) as? CharacterGlyphView else { check(false, "\(place): no glyph"); continue }
+    let drawn = glyph.glyph.string
+    let shown = "\"\(drawn.prefix(8))\" (\(drawn.unicodeScalars.prefix(16).map { String(format: "U+%04X", $0.value) }.joined(separator: " ")))"
+    // What has no ink of its own (a joiner, a space other than SPACE) is drawn as a dotted square.
+    check(["emspace", "zwj"].contains(shape.name) == (drawn == "\u{2B1A}"), "\(place): the glyph is \(shown)")
+    if shape.name == "mark" { check(drawn == "◌\u{0301}", "\(place): a lone mark is drawn on a dotted circle") }
+    // A sequence too long to be drawn readably whole shows how it begins, with an ellipsis.
+    if shape.name.hasPrefix("tones") {
+        check(drawn.hasPrefix("\u{1F44D}") && drawn.hasSuffix("\u{2026}") && (drawn as NSString).length < 12, "\(place): the glyph is \(shown)")
+    } else if let beginning = beginnings[shape.name] {
+        check(drawn == beginning, "\(place): the glyph is \(shown)")
+    } else {
+        check(drawn.hasSuffix("\u{2026}") == (shape.name == "cats12"), "\(place): the glyph is \(shown)")
+    }
+    if let expected = colors[shape.name] {
+        let color = glyph.glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        check(color == expected, "\(place): the glyph is drawn in \(color.map { "\($0)" } ?? "-")")
+    }
+    // Nothing is drawn under the readable size (9 points), and a glyph larger than the largest box (168 points) is drawn
+    // smaller in it.
+    let pointSize = (glyph.glyph.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+    check(pointSize >= 9 - 0.001, "\(place): the glyph is drawn at \(pointSize) points")
+    check(glyph.frame.width <= 168 && glyph.frame.height <= 168, "\(place): the glyph box is \(glyph.frame.size)")
+    checkEverything(controller, place, image: ["stacked", "wide", "cats", "signs", "toned"].contains(shape.name) ? "shape-\(shape.name)" : nil)
+    // Opened, when the list is short enough to check one by one.
+    var r = 0
+    while r < 20, let disclosure = view("scalar.\(r).disclosure", in: root) as? NSButton {
+        disclosure.state = .on
+        controller.toggleCodePoint(disclosure)
+        r += 1
+    }
+    if r > 0 && view("scalar.20.disclosure", in: root) == nil { checkEverything(controller, place + " opened") }
+}
+
+// A glyph too large for the largest box even at the readable size (9 points) is drawn at that size, cut off by its box,
+// and the box keeps within the largest also where the size, rounded up, would come out larger: boxes from 15 to 18
+// points, by quarters, as small as that only to reach those glyphs. Nothing is drawn outside the box, which is checked
+// in a larger view around it.
+if language == "en" {
+    let tooLarge = ["W", "\u{1F431}", "\u{FDFA}", "\u{12031}", "\u{A9C5}", repeated("\u{1F431}", "\u{200D}\u{1F431}", 799)]
+    for maximum in stride(from: CGFloat(15), through: 18, by: 0.25) {
+        for text in tooLarge {
+            let box = CharacterGlyphView(character: text as NSString, pointSize: 54, minimumBox: 10, maximumBox: maximum)
+            let size = box.intrinsicContentSize
+            let pointSize = (box.glyph.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+            let what = "\(language): the box of \(String(format: "U+%04X", text.unicodeScalars.first!.value)) where at most \(maximum) points"
+            check(size.width <= maximum && size.height <= maximum, "\(what) is \(size)")
+            check(pointSize >= 9 - 0.001, "\(what) has its glyph at \(pointSize) points")
+            let around = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 80))
+            box.translatesAutoresizingMaskIntoConstraints = true
+            box.frame = NSRect(x: 20, y: 20, width: size.width, height: size.height)
+            around.addSubview(box)
+            guard let rep = around.bitmapImageRepForCachingDisplay(in: around.bounds) else { continue }
+            around.cacheDisplay(in: around.bounds, to: rep)
+            let ratio = CGFloat(rep.pixelsWide) / around.bounds.width
+            var outside = 0
+            for y in 0..<rep.pixelsHigh {
+                for x in 0..<rep.pixelsWide {
+                    var pixel = [Int](repeating: 0, count: 4)
+                    rep.getPixel(&pixel, atX: x, y: y)
+                    // The bitmap starts at the top; the frame at the bottom.
+                    let point = NSPoint(x: (CGFloat(x) + 0.5) / ratio, y: around.bounds.height - (CGFloat(y) + 0.5) / ratio)
+                    if pixel[3] > 40 && !box.frame.insetBy(dx: -1, dy: -1).contains(point) { outside += 1 }
+                }
+            }
+            check(outside == 0, "\(what) draws \(outside) pixels outside it")
+        }
+    }
 }
 
 // A long combining sequence is one character: its number of code points is written with the grouping of the locale.

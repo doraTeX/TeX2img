@@ -63,11 +63,13 @@ private enum Info {
     static let tableColumnGap: CGFloat = 7
     static let listGap: CGFloat = 5
     /// The glyph of the character: its point size, the smallest and largest box it is drawn in, the room kept
-    /// around its ink. A glyph too large for the largest box is drawn smaller.
+    /// around its ink. A glyph too large for the largest box is drawn smaller, down to the readable size.
     static let glyphPointSize: CGFloat = 54
     static let glyphBoxMinimum: CGFloat = 72
     static let glyphBoxMaximum: CGFloat = 168
     static let glyphPadding: CGFloat = 7
+    /// The smallest point size a glyph is drawn in; a longer sequence shows how it begins.
+    static let glyphReadableSize: CGFloat = 9
     /// The glyph of one code point in the list of a character made of several.
     static let smallGlyphPointSize: CGFloat = 22
     static let smallGlyphBoxMinimum: CGFloat = 40
@@ -216,8 +218,11 @@ private func hasBinaryProperty(_ c: UInt32, _ property: UProperty) -> Bool {
 }
 
 /// Emoji properties the ICU headers of TeX2img (ICU 55) do not name yet; the system's ICU knows them.
+private let emojiPresentationProperty = UProperty(rawValue: 58)
 private let emojiModifierProperty = UProperty(rawValue: 59)
 private let emojiModifierBaseProperty = UProperty(rawValue: 60)
+private let regionalIndicatorProperty = UProperty(rawValue: 62)
+private let extendedPictographicProperty = UProperty(rawValue: 64)
 
 /// What the second code point of a pair does to the first (`base`): the style a variation selector asks for, or the
 /// skin tone of an emoji modifier after an emoji that takes one; nil for anything else.
@@ -534,21 +539,104 @@ enum UnicodeBlocks {
 // MARK: - Views
 
 /// The rectangle a line covers from its origin on the baseline: its advance, ascent and descent, and the bounds of
-/// the paths of its glyphs, which reach beyond them for stacked marks.
-private func lineCoverage(_ string: NSAttributedString) -> CGRect {
+/// the paths of its glyphs, which reach beyond them for stacked marks; `inked` tells whether any glyph has a path.
+private func lineCoverage(_ string: NSAttributedString) -> (rect: CGRect, inked: Bool) {
     let line = CTLineCreateWithAttributedString(string)
     let typographic = CTLineGetBoundsWithOptions(line, [])
     let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-    if ink.isNull || ink.isEmpty { return typographic }
-    return typographic.union(ink)
+    let inked = !(ink.isNull || ink.isEmpty)
+    return (inked ? typographic.union(ink) : typographic, inked)
+}
+
+/// Whether a text draws nothing at all: a joiner, a selector or a space on its own, or a code point no font has a glyph
+/// for. Emoji are drawn from bitmaps, which have no paths: they count as drawn.
+private func drawsNothing(_ string: NSAttributedString) -> Bool {
+    if lineCoverage(string).inked { return false }
+    return !codePoints(string.string as NSString).contains {
+        hasBinaryProperty($0, extendedPictographicProperty) || hasBinaryProperty($0, emojiPresentationProperty)
+            || hasBinaryProperty($0, regionalIndicatorProperty) || hasBinaryProperty($0, emojiModifierProperty)
+    }
 }
 
 private func glyphString(_ text: String, pointSize: CGFloat, color: NSColor) -> NSAttributedString {
     NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: color])
 }
 
+/// The glyph made smaller until what it covers fits the room, down to the smallest point size. Fonts do not always
+/// scale in proportion (fallback fonts, hinting): the size is measured again at each step, and at the smallest itself
+/// before it is given up; `fits` tells whether it fits.
+private func fittedGlyph(_ glyph: NSAttributedString, room: CGFloat, smallest: CGFloat) -> (glyph: NSAttributedString, covered: CGRect, fits: Bool) {
+    var glyph = glyph
+    var pointSize = (glyph.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? smallest
+    let color = glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? .labelColor
+    var covered = lineCoverage(glyph).rect
+    var round = 0
+    while round < 8 && pointSize > smallest && max(covered.width, covered.height) > room {
+        let largest = max(covered.width, covered.height)
+        pointSize = max(smallest, pointSize * room / largest * (round > 0 ? 0.95 : 1))
+        glyph = glyphString(glyph.string, pointSize: pointSize, color: color)
+        covered = lineCoverage(glyph).rect
+        round += 1
+    }
+    return (glyph, covered, max(covered.width, covered.height) <= room)
+}
+
+/// Whether a code point after a base says how the base is drawn: a variation selector, the keycap, an emoji modifier,
+/// a tag.
+private func stylesBase(_ c: UInt32) -> Bool {
+    (0xFE00...0xFE0F).contains(c) || (0xE0100...0xE01EF).contains(c) || c == 0x20E3
+        || (0x1F3FB...0x1F3FF).contains(c) || (0xE0020...0xE007F).contains(c)
+}
+
+/// How a sequence too long to be drawn readably begins, from the longest to the shortest: what comes before its first
+/// joiner, its first grapheme, its first code point with those that say how it is drawn, its first code point. They
+/// are parts of the character as selected; each is made ready to be drawn (a dotted circle before a mark, pictures for
+/// controls) and given an ellipsis after.
+private func beginningTexts(_ text: NSString) -> [NSString] {
+    var beginnings: [NSString] = []
+    // Literally: a search by characters finds no joiner inside a sequence of emoji.
+    let joiner = text.range(of: "\u{200D}", options: .literal)
+    let firstCodePoint = text.length > 1 && UTF16.isLeadSurrogate(text.character(at: 0)) ? 2 : min(1, text.length)
+    // Foundation takes a base followed by many marks for one grapheme: the selectors, keycap, modifiers or tags after
+    // the first code point are kept with it by themselves.
+    var styled = firstCodePoint
+    while styled < text.length {
+        var c = UInt32(text.character(at: styled))
+        var length = 1
+        if UTF16.isLeadSurrogate(UInt16(c)), styled + 1 < text.length {
+            let low = text.character(at: styled + 1)
+            c = 0x10000 + ((c - 0xD800) << 10) + (UInt32(low) &- 0xDC00)
+            length = 2
+        }
+        if !stylesBase(c) { break }
+        styled += length
+    }
+    let ends = [joiner.location != NSNotFound ? joiner.location : 0,
+                text.length > 0 ? NSMaxRange(text.rangeOfComposedCharacterSequence(at: 0)) : 0, styled, firstCodePoint]
+    for end in ends where end > 0 && end < text.length {
+        let beginning = NSString(string: text.substring(to: end))
+        if !beginnings.contains(where: { $0.isEqual(to: beginning as String) }) { beginnings.append(beginning) }
+    }
+    return beginnings
+}
+
+/// What is drawn for a character or a part of it, and in which color, with an ellipsis after a part: the glyph, a dotted
+/// circle before a mark, pictures for controls and SPACE (lighter, as they stand for something invisible), a dotted
+/// square for what has no ink of its own.
+private func shownGlyph(_ part: NSString, pointSize: CGFloat, beginning: Bool) -> NSAttributedString {
+    let drawn = drawnText(part)
+    var text = drawn.text
+    var color: NSColor = drawn.pictured ? .secondaryLabelColor : .labelColor
+    if text.isEmpty || drawsNothing(glyphString(text, pointSize: pointSize, color: color)) {
+        text = "\u{2B1A}"
+        color = .secondaryLabelColor
+    }
+    return glyphString(beginning ? text + "\u{2026}" : text, pointSize: pointSize, color: color)
+}
+
 /// A glyph drawn in the middle of a box that holds all of its ink and its line height: spaces, stacked combining
-/// marks and tall glyphs keep a margin on every side. A glyph larger than the largest box is drawn smaller.
+/// marks and tall glyphs keep a margin on every side. A glyph larger than the largest box is drawn smaller, and a
+/// sequence still too large at 9 points shows how it begins.
 final class CharacterGlyphView: NSView {
     /// What is drawn, with its font and color.
     let glyph: NSAttributedString
@@ -556,25 +644,24 @@ final class CharacterGlyphView: NSView {
     private let boxSize: NSSize
 
     init(character: NSString, pointSize: CGFloat, minimumBox minimum: CGFloat, maximumBox maximum: CGFloat) {
-        let (text, pictured) = drawnText(character)
-        let color: NSColor = pictured ? .tertiaryLabelColor : .labelColor
-        var pointSize = pointSize
-        var glyph = glyphString(text, pointSize: pointSize, color: color)
-        var covered = lineCoverage(glyph)
         let room = maximum - 2 * Info.glyphPadding
-        // Fonts do not always scale in proportion (fallback fonts, hinting): shrink until it fits.
-        var round = 0
-        while round < 8 && max(covered.width, covered.height) > room {
-            let largest = max(covered.width, covered.height)
-            pointSize = max(1, pointSize * room / largest * (round > 0 ? 0.95 : 1))
-            glyph = glyphString(text, pointSize: pointSize, color: color)
-            covered = lineCoverage(glyph)
-            round += 1
+        let smallest = min(Info.glyphReadableSize, pointSize)
+        var fitted = fittedGlyph(shownGlyph(character, pointSize: pointSize, beginning: false), room: room, smallest: smallest)
+        // A sequence that does not fit even at the readable size (a long one of joined emoji) shows how it begins
+        // instead, as long a beginning as fits; the list beside it has its first code points. What does not fit at the
+        // readable size even so is drawn at that size, cut off by the box.
+        if !fitted.fits {
+            // Each beginning is drawn as it would be by itself, in its own color.
+            for beginning in beginningTexts(character) {
+                fitted = fittedGlyph(shownGlyph(beginning, pointSize: pointSize, beginning: true), room: room, smallest: smallest)
+                if fitted.fits { break }
+            }
         }
-        self.glyph = glyph
-        self.covered = covered
-        boxSize = NSSize(width: max(minimum, ceil(covered.width) + 2 * Info.glyphPadding),
-                         height: max(minimum, ceil(covered.height) + 2 * Info.glyphPadding))
+        glyph = fitted.glyph
+        covered = fitted.covered
+        // Rounded up, a size can come out a point larger than the room: the box stays within the largest.
+        boxSize = NSSize(width: min(maximum, max(minimum, ceil(covered.width) + 2 * Info.glyphPadding)),
+                         height: min(maximum, max(minimum, ceil(covered.height) + 2 * Info.glyphPadding)))
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
@@ -605,9 +692,10 @@ final class CharacterGlyphView: NSView {
         let color = glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? .labelColor
         color.setFill()
         context.textMatrix = .identity
-        let x = bounds.midX - covered.midX
-        let y = bounds.midY - covered.midY
-        context.textPosition = CGPoint(x: x.rounded(), y: y.rounded())
+        // The middle of what the line covers on the middle of the view; what is larger is cut off by the view.
+        context.clip(to: bounds)
+        context.translateBy(x: bounds.midX.rounded(), y: bounds.midY.rounded())
+        context.textPosition = CGPoint(x: -covered.midX, y: -covered.midY)
         CTLineDraw(line, context)
         context.restoreGState()
     }
