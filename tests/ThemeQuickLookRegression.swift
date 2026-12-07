@@ -39,6 +39,10 @@ let noteShow: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { _
     presentedEdge = edge
 }
 method_setImplementation(class_getInstanceMethod(NSPopover.self, showSelector)!, imp_implementationWithBlock(noteShow))
+// The scrollers the system prefers, as the test sets them (a mouse plugged in or not).
+var scrollerStyle = NSScroller.Style.overlay
+let preferredStyle: @convention(block) (AnyClass) -> Int = { _ in scrollerStyle.rawValue }
+method_setImplementation(class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle))!, imp_implementationWithBlock(preferredStyle))
 
 func same(_ a: NSColor?, _ b: NSColor?, _ tolerance: CGFloat = 0.002) -> Bool {
     guard let x = a?.usingColorSpace(.sRGB), let y = b?.usingColorSpace(.sRGB) else { return false }
@@ -426,6 +430,9 @@ writePlist(["Title": "Extra Unknown Only", "PrivateInk": [0, 0.5, 0, 1]], "Extra
 writePlist(["Title": "Extra Five Numbers", "EditorText": [0.1, 0.2, 0.3, 1, 9]], "Extra Five Numbers.plist")
 writePlist(["Title": "Extra Boolean", "EditorText": [true, 0, 0, 1]], "Extra Boolean.plist")
 writePlist(["Title": "Extra Unknown", "EditorText": [0.1, 0.1, 0.1, 1], "PrivateInk": [0, 0.5, 0, 1]], "Extra Unknown.plist")
+// A value past the four read may be any number; one of the four read must be finite.
+writePlist(["Title": "Extra Fifth NaN", "EditorText": [0.1, 0.2, 0.3, 1, Double.nan]], "Extra Fifth NaN.plist")
+writePlist(["Title": "Extra Alpha NaN", "EditorText": [0.1, 0.2, 0.3, Double.nan]], "Extra Alpha NaN.plist")
 themes.reloadThemeMenus()
 select("Extra 3")
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
@@ -434,13 +441,13 @@ try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.p
 setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
 for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five",
-              "Extra Number Title", "Extra Private", "Extra Unknown Only"] {
+              "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN"] {
     eye(title)!.performClick(nil)
     check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
 }
 setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown"] {
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN"] {
     eye(title)!.performClick(nil)
     checkShown(title, "a theme with some colors only, or none")
     themes.preview.close()
@@ -558,19 +565,48 @@ do {
         check(popover.map { abs($0.contentSize.width - room) < 0.5 && abs($0.contentSize.height - (800 - 32)) < 0.5 } == true,
               "the popover fills the room beside its row (window at \(x)): \(String(describing: popover?.contentSize)) in \(room)")
     }
-    // The scrollers change (a mouse is plugged in): the sample closes, and opens with the new ones.
+    window.setFrameOrigin(.zero)
+    // A sample that scrolls across only, with overlay scrollers: as high as the sample. The scrollers change (a mouse is
+    // plugged in): the sample closes, and opened again has legacy scrollers, which take room of their own.
+    settings.font = NSFont.userFixedPitchFont(ofSize: 36) ?? NSFont.monospacedSystemFont(ofSize: 36, weight: .regular)
+    func scrollView() -> NSScrollView? { themes.preview.popover?.contentViewController?.view.subviews.first as? NSScrollView }
+    scrollerStyle = .overlay
+    open("SolarizedDark")
+    let height36 = themes.preview.shownSample?.frame.height ?? 0
+    check(height36 > 0 && height36 < 800 - 32 && scrollView()?.scrollerStyle == .overlay && scrollView()?.hasHorizontalScroller == true
+          && scrollView()?.hasVerticalScroller == false && themes.preview.popover?.contentSize.height == height36,
+          "36 points with overlay scrollers: \(String(describing: themes.preview.popover?.contentSize)) for \(height36)")
+    scrollerStyle = .legacy
     NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     checkClosed("the scrollers changed")
-    window.setFrameOrigin(.zero)
-    settings.font = font17
     open("SolarizedDark")
-    check(themes.preview.popover?.contentViewController?.view.subviews.first === themes.preview.shownSample
-          && themes.preview.popover?.contentSize == themes.preview.shownSample?.frame.size, "a sample that fits does not scroll")
+    let legacy = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    check(scrollView()?.scrollerStyle == .legacy && scrollView()?.hasHorizontalScroller == true && scrollView()?.hasVerticalScroller == false
+          && themes.preview.popover?.contentSize.height == height36 + legacy,
+          "36 points with legacy scrollers: \(String(describing: themes.preview.popover?.contentSize))")
+    scrollerStyle = .overlay
+    themes.preview.close()
+    settings.font = font17
+    before = presented
+    open("SolarizedDark")
+    if let popover = themes.preview.popover, let sample = themes.preview.shownSample {
+        check(presented == before + 1 && themes.preview.shownTitle == "SolarizedDark" && sample.superview === popover.contentViewController?.view
+              && popover.contentSize == sample.frame.size, "a sample that fits does not scroll")
+    } else {
+        check(false, "a sample at 17 points is shown")
+    }
     // Without a screen, the sample is as large as it is.
     themes.preview.visibleScreenFrame = { _ in nil }
     settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
+    before = presented
     open("SolarizedDark")
-    check(themes.preview.popover?.contentSize == themes.preview.shownSample?.frame.size, "no screen: the sample as large as it is")
+    if let popover = themes.preview.popover, let sample = themes.preview.shownSample {
+        check(presented == before + 1 && themes.preview.shownTitle == "SolarizedDark" && sample.font?.pointSize == 96
+              && sample.superview === popover.contentViewController?.view && popover.contentSize == sample.frame.size,
+              "no screen: the sample as large as it is")
+    } else {
+        check(false, "no screen: a sample is shown")
+    }
     settings.font = font17
     themes.preview.close()
 }
