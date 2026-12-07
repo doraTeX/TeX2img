@@ -80,6 +80,8 @@ MUTATIONS = [
     ("Sources/Settings/ThemeStore.swift", "array.prefix(4).allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true })",
      "array.allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true })", "a number past the four read"),
     ("Sources/Settings/ThemeStore.swift", "!drawnKeys.contains(key) || array.prefix", "array.prefix", "a color TeX2img does not draw"),
+    ("Sources/Settings/ThemeStore.swift", "        let drawnKeys = Set(ThemeRole.allCases.map(\\.key) + [\"SyntaxMarker\"])",
+     "        let drawnKeys = Set(ThemeRole.allCases.map(\\.key))", "SyntaxMarker of earlier themes is drawn"),
     ("Sources/Settings/ThemeSamplePreview.swift", "            let scroll = NSScrollView(frame: content.bounds)",
      "            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: size.width, height: min(size.height, full.height)))",
      "the scroll view fills the popover"),

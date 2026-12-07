@@ -433,6 +433,10 @@ writePlist(["Title": "Extra Unknown", "EditorText": [0.1, 0.1, 0.1, 1], "Private
 // A value past the four read may be any number; one of the four read must be finite.
 writePlist(["Title": "Extra Fifth NaN", "EditorText": [0.1, 0.2, 0.3, 1, Double.nan]], "Extra Fifth NaN.plist")
 writePlist(["Title": "Extra Alpha NaN", "EditorText": [0.1, 0.2, 0.3, Double.nan]], "Extra Alpha NaN.plist")
+// SyntaxMarker of earlier themes colors the braces where SyntaxMarkerCurly is missing: a NaN in it shows none, and a
+// good one colors the braces of the sample.
+writePlist(["Title": "Extra Marker NaN", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMarker": [0, Double.nan, 0, 1]], "Extra Marker NaN.plist")
+writePlist(["Title": "Extra Marker", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMarker": [0, 0.5, 0, 1]], "Extra Marker.plist")
 // A color TeX2img does not draw is only numbers, as in TeXShop: a NaN there does no harm.
 writePlist(["Title": "Extra Private NaN", "EditorText": [0.1, 0.2, 0.3, 1], "PrivateInk": [0, Double.nan, 0, 1],
             "FootnoteColor": [0, Double.nan, 0, 1]], "Extra Private NaN.plist")
@@ -444,15 +448,18 @@ try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.p
 setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
 for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five",
-              "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN"] {
+              "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN", "Extra Marker NaN"] {
     eye(title)!.performClick(nil)
     check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
 }
 setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN", "Extra Private NaN"] {
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN", "Extra Private NaN", "Extra Marker"] {
     eye(title)!.performClick(nil)
     checkShown(title, "a theme with some colors only, or none")
+    if title == "Extra Marker", let shown = themes.preview.shownSample {
+        check(same(foreground(shown, at("{article}")), NSColor(srgbRed: 0, green: 0.5, blue: 0, alpha: 1)), "the braces in the color of SyntaxMarker")
+    }
     themes.preview.close()
 }
 // A sample shown follows the arrow onto such a theme only by closing.
