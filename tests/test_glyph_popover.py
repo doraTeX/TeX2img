@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Builds Character Info off screen in English and Japanese and checks what it shows (tests/GlyphPopoverRegression.swift):
 names from ICU (corrected names, control characters, private use and unassigned code points), variation sequences
-and emoji modifiers, the code points of a character made of several, glyphs whole in their box, the counts of
-several characters with their plural forms, and the layout in light and dark appearance.
+and emoji modifiers, the code points of a character made of several (scrolling, at most 64), what can be copied, glyphs
+whole in their box and long sequences by how they begin, the counts and first code points of several characters with
+their plural forms, and the layout in light and dark appearance.
 
 Usage: python3 tests/test_glyph_popover.py [--images DIR] [--mutation NAME | --all-mutations]
   --images DIR      also write the popovers, light and dark, as PNG files

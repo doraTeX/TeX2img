@@ -34,13 +34,13 @@
 // block and category. A base character with a variation selector or an emoji modifier is described as the base
 // character, its name followed by the style.
 //
-// Several characters show their numbers of characters, words and lines (SelectionCounting) and the list of their
-// code points, which scrolls when it is long.
+// Several characters show their numbers of characters, words and lines (SelectionCounting) and their first 64 code
+// points, followed by an ellipsis when there are more.
 //
 // The view is built in code with stack views and sizes itself to its contents; text is in the system label colors,
 // so it reads well in light and dark appearance.
 //
-// Port of TeXShop's Sources/Panels/TSGlyphPopoverController.m and TSUnicodeBlockNames.m (TeXShop commit adb40cd7e).
+// Port of TeXShop's Sources/Panels/TSGlyphPopoverController.m and TSUnicodeBlockNames.m (TeXShop commit 31b79244f).
 // Each function, constant and view keeps the name of its counterpart there without the "TS"/"TSInfo" prefix
 // (TSCharacterName → characterName, TSInfoColumnWidth → Info.columnWidth, -tableOfCodePoint:… → tableOfCodePoint).
 // TeX2img has no status bar: the counts come from SelectionCounting below instead of TSStatusBarCounting.

@@ -3,9 +3,10 @@ import AppKit
 // Builds Character Info (MyGlyphPopoverController) off screen and checks what it shows, as TeXShop 6.00's
 // Tests/GlyphPopover.m does: the name (corrected names, control characters, private use and unassigned code points)
 // and the table of one character from ICU; variation sequences and emoji modifiers; the code points of a character
-// made of several, which open and close one by one, and stop after 64; glyphs whole in their box; the numbers and
-// code points of several characters with the plural forms of the language; label colors, whole text and the size of
-// the popover. No window is shown. Run through tests/test_glyph_popover.py.
+// made of several, which open and close one by one, scroll, and stop after 64 with the number of the others; which
+// texts can be copied; glyphs whole in their box, at 9 points at least, long sequences by how they begin; the numbers
+// and first 64 code points of several characters with the plural forms of the language; label colors, whole text and
+// the size of the popover. No window is shown. Run through tests/test_glyph_popover.py.
 // Usage: glyph-popover OUTPUT-DIRECTORY LANGUAGE [--images]
 
 var failures = 0
@@ -231,12 +232,12 @@ func info(_ string: String) -> MyGlyphPopoverController {
 // Block names: English names of Blocks.txt from ICU, keys that spell out the Character Viewer's abbreviations, the
 // names of a table of the Character Viewer's format, and the English names without a table.
 check(UnicodeBlocks.name(of: 0x61) == "Basic Latin" && UnicodeBlocks.name(of: 0xE9) == "Latin-1 Supplement", "block names")
-check(UnicodeBlocks.name(of: 0x1F600) == "Emoticons" && UnicodeBlocks.name(of: 0x110000) == nil, "block of an emoji, none beyond Unicode")
+check(UnicodeBlocks.name(of: 0x1F427) == "Miscellaneous Symbols and Pictographs" && UnicodeBlocks.name(of: 0x110000) == nil, "block of an emoji, none beyond Unicode")
 check(UnicodeBlocks.key("CJK Unified Ideographs Ext. J") == UnicodeBlocks.key("CJK Unified Ideographs Extension J"), "Ext. is Extension")
 check(UnicodeBlocks.key("Arabic Math Alphabetic Symbols") == UnicodeBlocks.key("Arabic Mathematical Alphabetic Symbols"), "Math is Mathematical")
 check(UnicodeBlocks.key("N'Ko") == "nko", "letters and digits only")
 let table = output.appendingPathComponent("blocks-\(language).plist")
-try? PropertyListSerialization.data(fromPropertyList: ["ja": ["Basic Latin": "基本ラテン文字", "Emoticons": "顔文字", "Hiragana": "ひらがな",
+try? PropertyListSerialization.data(fromPropertyList: ["ja": ["Basic Latin": "基本ラテン文字", "Miscellaneous Symbols and Pictographs": "その他の記号と絵文字", "Hiragana": "ひらがな",
                                                               "CJK Unified Ideographs Ext. B": "CJK統合漢字拡張B"],
                                                        "en": [:] as [String: String]],
                                     format: .xml, options: 0).write(to: table)
@@ -249,16 +250,16 @@ UnicodeBlocks.tablePath = table.path
 let japanese = language == "ja"
 func block(_ english: String) -> String {
     guard japanese else { return english }
-    return ["Basic Latin": "基本ラテン文字", "Emoticons": "顔文字", "Hiragana": "ひらがな", "CJK Unified Ideographs Extension B": "CJK統合漢字拡張B"][english] ?? english
+    return ["Basic Latin": "基本ラテン文字", "Miscellaneous Symbols and Pictographs": "その他の記号と絵文字", "Hiragana": "ひらがな", "CJK Unified Ideographs Extension B": "CJK統合漢字拡張B"][english] ?? english
 }
 
 // One code point: the name and the whole table.
 let unknown = localized("Unknown"), noBlock = localized("No Block")
 let singles: [(name: String, text: String, title: String?, codePoint: String, block: String?, category: String, version: String?)] = [
     ("latin", "a", "LATIN SMALL LETTER A", "U+0061", "Basic Latin", "Lowercase Letter (Ll)", "Unicode 1.1"),
-    ("kana", "あ", "HIRAGANA LETTER A", "U+3042", "Hiragana", "Other Letter (Lo)", "Unicode 1.1"),
+    ("kana", "\u{3046}", "HIRAGANA LETTER U", "U+3046", "Hiragana", "Other Letter (Lo)", "Unicode 1.1"),
     ("kanji", "蛙", "CJK UNIFIED IDEOGRAPH-86D9", "U+86D9", "CJK Unified Ideographs", "Other Letter (Lo)", "Unicode 1.1"),
-    ("emoji", "\u{1F600}", "GRINNING FACE", "U+1F600 (U+D83D U+DE00)", "Emoticons", "Other Symbol (So)", "Unicode 6.1"),
+    ("emoji", "\u{1F427}", "PENGUIN", "U+1F427 (U+D83D U+DC27)", "Miscellaneous Symbols and Pictographs", "Other Symbol (So)", "Unicode 6.0"),
     ("surrogate", "\u{20BB7}", "CJK UNIFIED IDEOGRAPH-20BB7", "U+20BB7 (U+D842 U+DFB7)", "CJK Unified Ideographs Extension B", "Other Letter (Lo)", "Unicode 3.1"),
     ("control", "\t", "HORIZONTAL TABULATION", "U+0009", "Basic Latin", "Control (Cc)", "Unicode 1.1"),
     ("space", " ", "SPACE", "U+0020", "Basic Latin", "Space Separator (Zs)", "Unicode 1.1"),
@@ -267,7 +268,7 @@ let singles: [(name: String, text: String, title: String?, codePoint: String, bl
     ("noblock", "\u{2FE0}", nil, "U+2FE0", nil, "Unassigned (Cn)", nil),
     ("corrected", "\u{FE18}", "PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRACKET", "U+FE18", "Vertical Forms", "Close Punctuation (Pe)", "Unicode 4.1"),
     ("longname", "\u{FBF9}", "ARABIC LIGATURE UIGHUR KIRGHIZ YEH WITH HAMZA ABOVE WITH ALEF MAKSURA ISOLATED FORM", "U+FBF9", "Arabic Presentation Forms-A", "Other Letter (Lo)", "Unicode 1.1"),
-    ("deprecated", "\u{17A3}", "KHMER INDEPENDENT VOWEL QAQ", "U+17A3", "Khmer", "Other Letter (Lo)", "Unicode 3.0"),
+    ("deprecated", "\u{2329}", "LEFT-POINTING ANGLE BRACKET", "U+2329", "Miscellaneous Technical", "Open Punctuation (Ps)", "Unicode 1.1"),
 ]
 for single in singles {
     let place = "\(language) \(single.name)"
@@ -346,6 +347,9 @@ let multiples: [(name: String, text: String, title: String, codePoint: String?, 
     ("combining", "e\u{0301}", consisting(2), nil, ["U+0065|LATIN SMALL LETTER E", "U+0301|COMBINING ACUTE ACCENT"]),
     // The same skin tone after a letter, which takes none: a character of two code points, not a letter with a tone.
     ("toneafterletter", "A\u{1F3FD}", consisting(2), nil, ["U+0041|LATIN CAPITAL LETTER A", "U+1F3FD|(U+D83C U+DFFD)|EMOJI MODIFIER FITZPATRICK TYPE-4"]),
+    ("zwj", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", consisting(5), nil,
+     ["U+1F468|(U+D83D U+DC68)|MAN", "U+200D|ZERO WIDTH JOINER", "U+1F469|(U+D83D U+DC69)|WOMAN", "U+200D|ZERO WIDTH JOINER",
+      "U+1F467|(U+D83D U+DC67)|GIRL"]),
     ("family", "\u{1F9D1}\u{200D}\u{1F9D1}\u{200D}\u{1F9D2}\u{200D}\u{1F9D2}", consisting(7), nil,
      ["U+1F9D1|(U+D83E U+DDD1)|ADULT", "U+200D|ZERO WIDTH JOINER", "U+1F9D1|(U+D83E U+DDD1)|ADULT", "U+200D|ZERO WIDTH JOINER",
       "U+1F9D2|(U+D83E U+DDD2)|CHILD", "U+200D|ZERO WIDTH JOINER", "U+1F9D2|(U+D83E U+DDD2)|CHILD"]),
@@ -591,7 +595,7 @@ let plurals = japanese ? ["1文字，1単語，1行", "2文字，1単語，3行"
 check([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)] == plurals,
       "the plural forms: \([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)])")
 check(countsLine(1234, 0, 1).hasPrefix(SelectionCounting.formattedNumber(1234)), "the numbers are grouped: \(countsLine(1234, 0, 1))")
-let mixed = "Hi 😀 there\r\nsecond e\u{0301} line" as NSString
+let mixed = "Hi \u{1F427} there\r\nsecond e\u{0301} line" as NSString
 check(SelectionCounting.characters(mixed, NSRange(location: 0, length: mixed.length)) == 24, "characters: CR LF and e+accent count once")
 check(SelectionCounting.words(mixed, NSRange(location: 0, length: mixed.length)) == 6, "words: an emoji is a word")
 check(SelectionCounting.selectedLines(mixed, [NSRange(location: 0, length: mixed.length)]) == 2, "lines")
@@ -606,8 +610,8 @@ if let several = MyGlyphPopoverController(text: mixed as String, ranges: ranges)
     check(false, "no popover for several ranges")
 }
 let severalCases: [(name: String, text: String, counts: String, codePoints: String)] = [
-    ("kana", "あああ", countsLine(3, 1, 1), "U+3042  U+3042  U+3042"),
-    ("mixed", "TeX \u{1F600}\n葛\u{E0100}", countsLine(7, 3, 2), "U+0054  U+0065  U+0058  U+0020  U+1F600 (U+D83D U+DE00)  U+000A  U+845B  U+E0100 (U+DB40 U+DD00)"),
+    ("kana", "\u{3046}\u{3046}\u{3046}", countsLine(3, 1, 1), "U+3046  U+3046  U+3046"),
+    ("mixed", "TeX \u{1F427}\n葛\u{E0100}", countsLine(7, 3, 2), "U+0054  U+0065  U+0058  U+0020  U+1F427 (U+D83D U+DC27)  U+000A  U+845B  U+E0100 (U+DB40 U+DD00)"),
     ("crlf", "a\r\nb", countsLine(3, 2, 2), "U+0061  U+000D  U+000A  U+0062"),
 ]
 for item in severalCases {
@@ -648,7 +652,7 @@ for (count, more) in [(25, true), (24, false)] {
            listOf("U+0063", 40, false) + "  " + listOf(cuneiformItem, 24, more))
 }
 // A long list scrolls, and its lines break only before a code point.
-let long = info(String(repeating: "\u{1F600}\u{12345}", count: 32))
+let long = info(String(repeating: "\u{1F427}\u{12345}", count: 32))
 if let scroll = view("codePointsScroll", in: long.view) as? NSScrollView {
     check(scroll.hasVerticalScroller && scroll.frame.height <= 220.5, "a long list scrolls (\(scroll.frame.height))")
     checkLineBreaks(long.view, "\(language) long list")
