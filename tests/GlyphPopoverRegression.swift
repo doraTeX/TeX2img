@@ -37,6 +37,33 @@ func expect(_ root: NSView, _ place: String, _ identifier: String, _ expected: S
     check(shown == expected, "\(place): \(identifier) is \"\(shown ?? "(none)")\", not \"\(expected ?? "(none)")\"")
 }
 
+/// The fields whose text can be selected and copied, and those that cannot (headings; a block name that switches on a click).
+func expectSelectable(_ root: NSView, _ place: String, _ identifier: String, _ selectable: Bool) {
+    guard let found = view(identifier, in: root) else { return }
+    let field = found as? NSTextField
+    check(field?.isSelectable == selectable, "\(place): \(identifier) is \(field?.isSelectable == true ? "" : "not ")selectable")
+}
+
+/// A selectable field really gives its whole text to the field editor, as a click and Command-A would, in a window that
+/// is never shown.
+func expectCopies(_ root: NSView, _ place: String, _ identifier: String) {
+    guard let field = view(identifier, in: root) as? NSTextField else { return }
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: .borderless, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let superview = root.superview, frame = root.frame, autoresizing = root.autoresizingMask
+    window.contentView = root
+    field.selectText(nil)
+    let editor = window.fieldEditor(false, for: field)
+    let selected = editor.flatMap { window.firstResponder === $0 ? ($0.string as NSString).substring(with: $0.selectedRange) : nil }
+    check(selected == field.stringValue, "\(place): \(identifier) cannot be selected and copied (selected \"\(selected ?? "(nothing)")\")")
+    window.makeFirstResponder(nil)
+    window.contentView = nil
+    // The window gave the view its own size: the popover's comes back.
+    root.autoresizingMask = autoresizing
+    root.frame = frame
+    superview?.addSubview(root)
+}
+
 func localized(_ key: String) -> String { NSLocalizedString(key, comment: "") }
 
 /// Every label shows its whole text and stays inside the popover; the popover has the size of its contents, which
@@ -197,6 +224,10 @@ for single in singles {
     expect(root, place, "version", single.version)
     expect(root, place, "codePoint.label", localized("Code Point:"))
     check(view("scalars", in: root) == nil, "\(place): lists code points for a single one")
+    for key in ["name", "codePoint", "category", "version"] {
+        expectSelectable(root, place, key, true)
+        expectSelectable(root, place, key + ".label", false)
+    }
     check((view("deprecated", in: root) != nil) == (single.name == "deprecated"), "\(place): the deprecated badge")
     let name = view("name", in: root) as? NSTextField
     check((name?.textColor == .secondaryLabelColor) == (single.title == nil), "\(place): the color of the name")
@@ -216,6 +247,8 @@ for single in singles {
     checkEverything(controller, place, image: image)
     checkTableEdge(root, place)
     // A click on a translated block name shows the name of Unicode, and another the translation again.
+    let translated = single.block.map { block($0) != $0 } ?? false
+    expectSelectable(root, place, "block", !translated)
     if let field = view("block", in: root) as? NSTextField, let englishBlock = single.block, block(englishBlock) != englishBlock {
         check(field.toolTip == englishBlock, "\(place): the tool tip names the block as Unicode does")
         if let click = blockClick(field) {
@@ -274,6 +307,8 @@ for multiple in multiples {
         expect(root, place, "scalar.\(r).codePoint", parts[0])
         expect(root, place, "scalar.\(r).surrogates", parts.count == 3 ? parts[1] : nil)
         expect(root, place, "scalar.\(r).name", parts.last)
+        for key in ["name", "codePoint", "surrogates"] { expectSelectable(root, place, "scalar.\(r).\(key)", true) }
+        if r == 1 && parts.count == 3 { expectCopies(root, place, "scalar.\(r).surrogates") }
         check(view("scalar.\(r).detail", in: root) == nil, "\(place): code point \(r) is open before it is clicked")
     }
     check(view("scalar.\(multiple.rows.count).codePoint", in: root) == nil, "\(place): lists too many code points")
@@ -289,6 +324,33 @@ for multiple in multiples {
     check(root.frame.height >= closedHeight + 20 * CGFloat(multiple.rows.count), "\(place): the popover does not grow when the code points are opened")
     check(view("scalar.0.category", in: root) != nil && view("scalar.0.version", in: root) == nil, "\(place): an opened code point shows its category, not its version")
     checkEverything(controller, place + " opened")
+    // A block name switched to the name of Unicode stays switched when its code point is closed and opened again, and
+    // the tooltip always tells the other name.
+    func rowClick() -> (NSTextField, NSClickGestureRecognizer)? {
+        guard let field = view("scalar.0.block", in: root) as? NSTextField, let click = blockClick(field) else { return nil }
+        return (field, click)
+    }
+    if let (field, click) = rowClick() {
+        let translated = field.stringValue, unicode = field.toolTip ?? ""
+        check(!unicode.isEmpty && unicode != translated, "\(place): the tooltip of a translated block name is not the other name")
+        controller.toggleBlockName(click)
+        check(field.stringValue == unicode && field.toolTip == translated,
+              "\(place): a clicked block name is \"\(field.stringValue)\" with the tooltip \"\(field.toolTip ?? "")\"")
+        for state in [NSControl.StateValue.off, .on] {
+            disclosure(0)?.state = state
+            if let button = disclosure(0) { controller.toggleCodePoint(button) }
+        }
+        if let (field, click) = rowClick() {
+            check(field.stringValue == unicode && field.toolTip == translated,
+                  "\(place): after closing and opening the code point the block name is \"\(field.stringValue)\" with the tooltip \"\(field.toolTip ?? "")\"")
+            controller.toggleBlockName(click)
+            check(field.stringValue == translated && field.toolTip == unicode, "\(place): a block name clicked twice is not translated again")
+        } else {
+            check(false, "\(place): the reopened code point has no block name to click")
+        }
+    } else {
+        check(!(japanese && ["combining", "crlf", "toneafterletter"].contains(multiple.name)), "\(place): the block name of an opened code point does not switch")
+    }
     let openHeight = root.frame.height
     let closed = multiple.rows.count > 3 ? 3 : multiple.rows.count - 1
     disclosure(closed)?.state = .off

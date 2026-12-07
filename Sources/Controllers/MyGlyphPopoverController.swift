@@ -589,6 +589,13 @@ private final class InfoBadge: NSView {
     }
 }
 
+/// Lets the text of a label be selected and copied: names, code points and values, not headings.
+@discardableResult
+private func infoCopyable(_ field: NSTextField) -> NSTextField {
+    field.isSelectable = true
+    return field
+}
+
 private func infoLabel(_ text: String, font: NSFont, color: NSColor, identifier: String) -> NSTextField {
     let field = NSTextField(labelWithString: text)
     field.font = font
@@ -657,6 +664,9 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     /// and the width at which it wraps.
     private var blockNames: [String: (translation: String, unicode: String)] = [:]
     private var blockWidths: [String: CGFloat] = [:]
+    /// The block names switched to the name of Unicode; they stay so while the popover lasts, also when a code point
+    /// is closed and opened again.
+    private var unicodeBlockNames: Set<String> = []
     /// Where each code point starts in the list of several characters: lines break only there.
     private var codePointStarts = IndexSet()
     private weak var popover: NSPopover?
@@ -747,7 +757,7 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
         // One code point, or a base with a style: described by the table of the base.
         let described = codePoints.count == 1 || modifier != nil
 
-        let name = infoLabel("", font: .systemFont(ofSize: Info.nameSize), color: .labelColor, identifier: "name")
+        let name = infoCopyable(infoLabel("", font: .systemFont(ofSize: Info.nameSize), color: .labelColor, identifier: "name"))
         let nameText: String
         if described {
             if let unicodeName = characterName(base) {
@@ -824,8 +834,14 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
             if row.key == "block", let englishBlock, block != englishBlock {
                 blockNames[identifier] = (block, englishBlock)
                 blockWidths[identifier] = valueWidth
-                value.toolTip = englishBlock
+                let unicode = unicodeBlockNames.contains(identifier)
+                if unicode { setInfoText(value, englishBlock, width: valueWidth) }
+                // The tooltip tells the other name, the one a click shows.
+                value.toolTip = unicode ? block : englishBlock
                 value.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(toggleBlockName(_:))))
+            } else {
+                // A block name that switches on a click is not selected by it.
+                infoCopyable(value)
             }
             cells.append([headings[index], value])
         }
@@ -846,8 +862,14 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     @objc func toggleBlockName(_ sender: NSClickGestureRecognizer) {
         guard let field = sender.view as? NSTextField, let identifier = field.identifier?.rawValue,
               let names = blockNames[identifier], let width = blockWidths[identifier] else { return }
-        let next = field.stringValue == names.translation ? names.unicode : names.translation
-        setInfoText(field, next, width: width)
+        let unicode = !unicodeBlockNames.contains(identifier)
+        if unicode {
+            unicodeBlockNames.insert(identifier)
+        } else {
+            unicodeBlockNames.remove(identifier)
+        }
+        setInfoText(field, unicode ? names.unicode : names.translation, width: width)
+        field.toolTip = unicode ? names.translation : names.unicode
         fitToContents()
     }
 
@@ -869,14 +891,16 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
             disclosure.identifier = NSUserInterfaceItemIdentifier(prefix + "disclosure")
             disclosure.translatesAutoresizingMaskIntoConstraints = false
 
-            var line: [NSView] = [disclosure, infoLabel(codePointText(c), font: Info.codeFont, color: .labelColor, identifier: prefix + "codePoint")]
+            var line: [NSView] = [disclosure, infoCopyable(infoLabel(codePointText(c), font: Info.codeFont, color: .labelColor,
+                                                                     identifier: prefix + "codePoint"))]
             if let surrogates = surrogatesText(c) {
-                line.append(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates"))
+                line.append(infoCopyable(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates")))
             }
             var used: CGFloat = 0
             for view in line { used += ceil(view.fittingSize.width) + Info.listGap }
             let nameText = characterName(c)
-            let name = infoLabel("", font: Info.tableFont, color: nameText != nil ? .labelColor : .secondaryLabelColor, identifier: prefix + "name")
+            let name = infoCopyable(infoLabel("", font: Info.tableFont, color: nameText != nil ? .labelColor : .secondaryLabelColor,
+                                              identifier: prefix + "name"))
             setInfoText(name, nameText ?? NSLocalizedString("Unknown", comment: "Character Info: the name of a code point without one"),
                         width: max(120, Info.columnWidth - used))
             line.append(name)
@@ -943,7 +967,8 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     // MARK: Several characters
 
     private func severalContents() -> NSView {
-        let countsLabel = infoLabel("", font: .systemFont(ofSize: Info.countsSize, weight: .semibold), color: .labelColor, identifier: "counts")
+        let countsLabel = infoCopyable(infoLabel("", font: .systemFont(ofSize: Info.countsSize, weight: .semibold), color: .labelColor,
+                                                 identifier: "counts"))
         setInfoText(countsLabel, countsText(counts), width: Info.codePointsWidth)
 
         // The code points, two spaces apart; a line breaks only before a code point.

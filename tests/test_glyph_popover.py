@@ -43,6 +43,13 @@ MUTATIONS = {
                             "hasBinaryProperty(c, emojiModifierProperty)"),
     # The box of a glyph follows the line height only: stacked marks are cut off.
     "ink-ignored": ("    if ink.isNull || ink.isEmpty { return typographic }", "    return typographic"),
+    # The surrogates of a code point cannot be copied.
+    "surrogates-not-copyable": ('line.append(infoCopyable(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates")))',
+                                'line.append(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates"))'),
+    # A block name switched to the name of Unicode is translated again when its code point is closed and opened.
+    "forget-switched-block": ("                if unicode { setInfoText(value, englishBlock, width: valueWidth) }\n", ""),
+    # The tooltip of a block name stays the name of Unicode after a click.
+    "tooltip-unchanged": ("        field.toolTip = unicode ? names.translation : names.unicode\n", ""),
     # Closing one code point closes them all.
     "close-all": ("            openCodePoints.remove(index)", "            openCodePoints.removeAll()"),
     # A character of many code points lists them all.
