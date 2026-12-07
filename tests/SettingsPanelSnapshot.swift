@@ -999,6 +999,19 @@ check(pane.isRecording && paneWindow.firstResponder?.isKind(of: NSView.self) == 
       && (paneWindow.firstResponder as? NSView)?.identifier?.rawValue == "shortcut.recorder", "recording starts in the row")
 check(pane.tableView(keyTable, viewFor: keyTable.tableColumns[1], row: saveRow)?.identifier?.rawValue == "shortcut.recording",
       "the shortcut cell is the recording field")
+// A selected row of the list with the focus is drawn for a dark background, and AppKit has its controls drawn white. The
+// remove button stands on the white field: it keeps the normal background style, also when told it stands on a selected
+// row (TeXShop 6.00).
+if let recorder = all(NSView.self, in: pane.view).first(where: { $0.identifier?.rawValue == "shortcut.recorder" }),
+   let removeButton = all(NSButton.self, in: recorder).first(where: { $0.identifier?.rawValue == "shortcut.recorder-remove" }),
+   let removeCell = removeButton.cell {
+    removeCell.backgroundStyle = .emphasized
+    check(removeCell.backgroundStyle == .normal && removeCell.interiorBackgroundStyle == .normal,
+          "the remove button keeps its own colors in a selected row: \(removeCell.backgroundStyle.rawValue)")
+    check(!removeButton.isHidden && recorder.subviews.last === removeButton, "the remove button is in front of the field")
+} else {
+    check(false, "the recording field and its remove button")
+}
 // The keys AppKit shows change (another keyboard layout) while recording: recording goes on, and the line under the list
 // still shows the default (as the layout shows it).
 NotificationCenter.default.post(name: ShortcutStore.shownKeysChangedNotification, object: pane.store)
