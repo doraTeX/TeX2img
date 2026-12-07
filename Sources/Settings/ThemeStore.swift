@@ -100,11 +100,13 @@ struct ThemeStore {
     /// Whether Settings shows a sample of a theme, as TeXShop 6.00 does (its acceptsColors with TSLibraryThemeCheck),
     /// against `reference`, the colors of LiteTheme. A key that the reference has as a color, a color TeX2img draws, or
     /// any other array is a color: an array of three numbers or more (TeX2img reads three as an opaque color, and the
-    /// first four of more), the ones read finite. Another key the reference has must hold a value of its kind (the title a string). The
+    /// first four of more). A color TeX2img draws must be finite in the four it reads; others are only numbers, as in
+    /// TeXShop. Another key the reference has must hold a value of its kind (the title a string). The
     /// switches of the cursor and the selection may hold anything. The theme must have a color the reference has, or
     /// nothing but a title and the switches. A file of other settings put in a theme's place shows none.
     static func showsSample(_ colors: ThemeColors, reference: ThemeColors?) -> Bool {
-        var colorKeys = Set(ThemeRole.allCases.map(\.key) + ["SyntaxMarker"])
+        let drawnKeys = Set(ThemeRole.allCases.map(\.key) + ["SyntaxMarker"])
+        var colorKeys = drawnKeys
         for (key, value) in reference ?? [:] where value is [Any] { colorKeys.insert(key) }
         let switches = Set(ThemeSystemColor.roles.compactMap(ThemeSystemColor.key))
         func kind(_ value: Any) -> Int {
@@ -123,7 +125,8 @@ struct ThemeStore {
             let expected = reference?[key]
             if colorKeys.contains(key) || (expected == nil && value is [Any]) {
                 guard let array = value as? [Any], array.count >= 3, array.allSatisfy({ $0 is NSNumber }),
-                      array.prefix(4).allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true }) else { return false }
+                      !drawnKeys.contains(key) || array.prefix(4).allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true })
+                else { return false }
             } else if let expected, kind(value) != kind(expected) {
                 return false
             }

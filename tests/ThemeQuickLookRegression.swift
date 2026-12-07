@@ -433,6 +433,9 @@ writePlist(["Title": "Extra Unknown", "EditorText": [0.1, 0.1, 0.1, 1], "Private
 // A value past the four read may be any number; one of the four read must be finite.
 writePlist(["Title": "Extra Fifth NaN", "EditorText": [0.1, 0.2, 0.3, 1, Double.nan]], "Extra Fifth NaN.plist")
 writePlist(["Title": "Extra Alpha NaN", "EditorText": [0.1, 0.2, 0.3, Double.nan]], "Extra Alpha NaN.plist")
+// A color TeX2img does not draw is only numbers, as in TeXShop: a NaN there does no harm.
+writePlist(["Title": "Extra Private NaN", "EditorText": [0.1, 0.2, 0.3, 1], "PrivateInk": [0, Double.nan, 0, 1],
+            "FootnoteColor": [0, Double.nan, 0, 1]], "Extra Private NaN.plist")
 themes.reloadThemeMenus()
 select("Extra 3")
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
@@ -447,7 +450,7 @@ for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extr
 }
 setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN"] {
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown", "Extra Fifth NaN", "Extra Private NaN"] {
     eye(title)!.performClick(nil)
     checkShown(title, "a theme with some colors only, or none")
     themes.preview.close()
@@ -573,6 +576,8 @@ do {
     scrollerStyle = .overlay
     open("SolarizedDark")
     let height36 = themes.preview.shownSample?.frame.height ?? 0
+    scrollView()?.tile()
+    check(scrollView()?.contentSize.height == height36, "with overlay scrollers the sample is seen whole down: \(String(describing: scrollView()?.contentSize))")
     check(height36 > 0 && height36 < 800 - 32 && scrollView()?.scrollerStyle == .overlay && scrollView()?.hasHorizontalScroller == true
           && scrollView()?.hasVerticalScroller == false && themes.preview.popover?.contentSize.height == height36,
           "36 points with overlay scrollers: \(String(describing: themes.preview.popover?.contentSize)) for \(height36)")
@@ -581,6 +586,9 @@ do {
     checkClosed("the scrollers changed")
     open("SolarizedDark")
     let legacy = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    scrollView()?.tile()
+    check(scrollView()?.contentSize.height == themes.preview.shownSample?.frame.height,
+          "with legacy scrollers the sample is seen whole down: \(String(describing: scrollView()?.contentSize))")
     check(scrollView()?.scrollerStyle == .legacy && scrollView()?.hasHorizontalScroller == true && scrollView()?.hasVerticalScroller == false
           && themes.preview.popover?.contentSize.height == height36 + legacy,
           "36 points with legacy scrollers: \(String(describing: themes.preview.popover?.contentSize))")
