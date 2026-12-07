@@ -97,12 +97,35 @@ struct ThemeStore {
         colors.keys.contains { $0 != "Title" && ThemePalette.components(colors, key: $0) != nil }
     }
 
-    /// Whether every color of a theme that TeX2img draws reads as a color: a key with another value (a string, too few
-    /// numbers) makes the file no theme to show a sample of, as in TeXShop 6.00. A color the theme lacks is no fault.
-    static func hasReadableColors(_ colors: ThemeColors) -> Bool {
-        (ThemeRole.allCases.map(\.key) + ["SyntaxMarker"]).allSatisfy { key in
-            colors[key] == nil || ThemePalette.components([key: colors[key]!], key: key) != nil
+    /// Whether Settings shows a sample of a theme, as TeXShop 6.00 does (its acceptsColors): every color it has that
+    /// TeX2img draws or a bundled theme has (`reference`, the colors of LiteTheme) is three or four numbers, and it has
+    /// one of them, or nothing but a title and the switches of the cursor and the selection. A file of other settings
+    /// put in a theme's place, or a theme with a color that is not one, shows none.
+    static func showsSample(_ colors: ThemeColors, reference: ThemeColors?) -> Bool {
+        var colorKeys = Set(ThemeRole.allCases.map(\.key) + ["SyntaxMarker"])
+        for (key, value) in reference ?? [:] where value is [Any] { colorKeys.insert(key) }
+        let switches = Set(ThemeSystemColor.roles.compactMap(ThemeSystemColor.key))
+        var entries = false, hasColor = false
+        for (key, value) in colors where key != "Title" && !switches.contains(key) {
+            entries = true
+            guard colorKeys.contains(key) else { continue }
+            guard let array = value as? [Any], array.count == 3 || array.count == 4,
+                  array.allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true && CFGetTypeID($0 as CFTypeRef) != CFBooleanGetTypeID() })
+            else { return false }
+            hasColor = true
         }
+        return hasColor || !entries
+    }
+
+    /// Whether the folder has the file of a theme of that very name, as the list reads the folder (a name with
+    /// ".plist", composed), and it is a file of its own: a theme renamed elsewhere, in case only too, or given another
+    /// extension has not. Only that file is looked at.
+    func hasFile(exactlyNamed title: String) -> Bool {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        guard names.contains(where: { $0.hasSuffix(".plist") && !$0.hasPrefix(".")
+                  && ($0 as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping == title }),
+              let url = url(forTitle: title) else { return false }
+        return Self.isRegularFile(url)
     }
 
     /// An error about a theme, named by its title (the list tells the user which).
@@ -804,8 +827,8 @@ enum ThemePalette {
         return NSDictionary(dictionary: a).isEqual(to: b)
     }
 
-    /// Whether two themes agree in every color TeX2img draws (to half a step of 8 bits), and in the system color switches.
-    /// Keys that only TeXShop uses, such as the expl3 colors, are ignored.
+    /// Whether two themes agree in every color TeX2img draws, and in the system color switches. Keys that only TeXShop
+    /// uses, such as the expl3 colors, are ignored.
     /// A color whose system color switch is on in both comes back when the switch is turned off: the one stored, or, for a
     /// selection color that a theme does not store (an earlier copy), the color of the bundled theme of the same name
     /// (`bundled`), which turning the switch off gives it (the cursor gets no color then). An earlier copy and the new
@@ -818,15 +841,28 @@ enum ThemePalette {
                     x = x ?? components(bundled, key: role.key)
                     y = y ?? components(bundled, key: role.key)
                 }
-                return sameComponents(x, y)
+                return x == y
             }
     }
 
-    /// Two colors that differ by less than half a step of 8 bits are the same color (TeXShop 6.00 judges a changed bundled
-    /// theme so): TeXShop's update of its bundled colors writes some of them with fewer digits than its plists have.
-    static func sameComponents(_ a: [Double]?, _ b: [Double]?) -> Bool {
-        guard let a, let b else { return a == nil && b == nil }
-        return a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 0.5 / 255 }
+    /// A theme with the colors that an update of the bundled colors writes (ThemeStore.bundledColorChanges) in the
+    /// digits of TeX2img's plists: TeXShop's update writes some of them with fewer digits ([0.165, 0.63, 0.596] for the
+    /// brackets of SolarizedDark), and a copy TeXShop updated so is the same theme. Only the theme of the row and the
+    /// colors within its tolerance are changed; the alpha is kept.
+    static func withBundledUpdateDigits(_ colors: ThemeColors, theme: String) -> ThemeColors {
+        var colors = colors
+        for change in ThemeStore.bundledColorChanges where change.theme == theme {
+            guard let color = colors[change.key] as? [Any], color.count >= 3 else { continue }
+            let near = (0..<3).allSatisfy { c -> Bool in
+                guard let value = (color[c] as? NSNumber)?.doubleValue else { return false }
+                return abs(value - change.to[c]) < 0.0005
+            }
+            guard near else { continue }
+            var updated = color
+            for c in 0..<3 { updated[c] = NSNumber(value: change.to[c]) }
+            colors[change.key] = updated
+        }
+        return colors
     }
 
     /// The color drawn for a role: the system's while the theme's switch of the cursor or the selection is on, left

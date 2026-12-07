@@ -11,6 +11,14 @@ _ = NSApplication.shared
 NSApp.setActivationPolicy(.prohibited)
 
 var failures = 0
+/// What the test sets up itself: when it fails, the test stops with status 3, which tells a harness that cannot run from
+/// a product that fails its checks.
+func setup(_ condition: Bool, _ message: @autoclosure () -> String, line: Int = #line) {
+    if !condition {
+        print("SETUP FAILED line \(line): \(message())")
+        exit(3)
+    }
+}
 func check(_ condition: Bool, _ message: @autoclosure () -> String, line: Int = #line) {
     if !condition {
         failures += 1
@@ -124,6 +132,30 @@ do {
     check(!(0..<sample.length).contains { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) }, "the sample is in ASCII")
 }
 
+// MARK: The room on the screen
+
+// A sample larger than the room beside its row scrolls in the popover, across, down or both, with the scrollers it then
+// needs; one that fits is shown as it is.
+do {
+    let room = NSSize(width: 800, height: 600)
+    for style in [NSScroller.Style.legacy, .overlay] {
+        var fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 500, height: 300), room: room, scrollerStyle: style)
+        check(fit.size == NSSize(width: 500, height: 300) && !fit.across && !fit.down, "a sample that fits (\(style))")
+        fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 2000, height: 300), room: room, scrollerStyle: style)
+        let scroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: style)
+        check(fit.across && !fit.down && fit.size.width == 800 && fit.size.height == 300 + (style == .legacy ? scroller : 0),
+              "a wide sample scrolls across (\(style)): \(fit)")
+        fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 2000, height: 2000), room: room, scrollerStyle: style)
+        check(fit.across && fit.down && fit.size == room, "a large sample scrolls both ways (\(style)): \(fit)")
+        fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 795, height: 2000), room: room, scrollerStyle: style)
+        check(fit.down && fit.across == (style == .legacy) && fit.size.width <= 800, "a vertical scroller may need room across (\(style)): \(fit)")
+    }
+    let beside = ThemeSamplePreview.room(besideRect: NSRect(x: 400, y: 300, width: 300, height: 24), inScreenFrame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+    check(beside == NSSize(width: 1280 - 700 - 32, height: 800 - 32), "the room beside a row: \(beside)")
+    let left = ThemeSamplePreview.room(besideRect: NSRect(x: 1000, y: 300, width: 200, height: 24), inScreenFrame: NSRect(x: 0, y: 0, width: 1280, height: 800))
+    check(left.width == 1000 - 32, "the wider side: \(left)")
+}
+
 // MARK: The list
 
 /// A view that notes the keys left to it by the list.
@@ -139,7 +171,7 @@ try? FileManager.default.removeItem(at: folder)
 let store = ThemeStore(directory: folder)
 // A folder that does not exist yet is given the bundled themes.
 store.installBundledThemes(from: ThemeStore.bundledDirectory)
-check(store.titles().contains("SolarizedDark") && store.titles().count >= 8, "the bundled themes: \(store.titles())")
+setup(store.titles().contains("SolarizedDark") && store.titles().count >= 8, "the bundled themes: \(store.titles())")
 for index in 1...6 { try! store.write(bundled.read(title: "SolarizedLite")!, title: "Extra \(index)") }
 let library = ThemeLibrary(store: store)
 let themes = ThemeSettingsController(library: library)
@@ -186,7 +218,7 @@ func mouse(_ type: NSEvent.EventType, _ number: Int) {
                                    windowNumber: 0, context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
     NSApp.postEvent(event, atStart: true)
     let current = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date(timeIntervalSinceNow: 5), inMode: .default, dequeue: true)
-    check(current != nil && NSApp.currentEvent === current && current?.eventNumber == number, "the harness makes a mouse event current")
+    setup(current != nil && NSApp.currentEvent === current && current?.eventNumber == number, "the harness makes a mouse event current")
 }
 func popoverClosedItself() {
     themes.preview.popoverWillClose(Notification(name: NSPopover.willCloseNotification, object: themes.preview.popover))
@@ -379,22 +411,31 @@ func writePlist(_ colors: [String: Any], _ name: String) {
 }
 writePlist(["Title": "Extra Damaged", "EditorBackground": "damaged", "EditorText": [0.1, 0.1, 0.1]], "Extra Damaged.plist")
 writePlist(["Title": "Extra Partial", "EditorBackground": [0.9, 0.85, 0.7]], "Extra Partial.plist")
+// As TeXShop: a theme of a title only, or of a title and the switches, shows the built-in colors; a file of other
+// settings, a color of another kind among good ones, or a color of five values shows none.
+writePlist(["Title": "Extra Title Only"], "Extra Title Only.plist")
+writePlist(["Title": "Extra Switches", "EditorSelectionUsesSystemColor": true], "Extra Switches.plist")
+writePlist(["Title": "Extra Margins", "PageMargins": [10, 20, 30, 40]], "Extra Margins.plist")
+writePlist(["Title": "Extra Footnote", "EditorText": [0.1, 0.1, 0.1, 1], "FootnoteColor": "broken"], "Extra Footnote.plist")
+writePlist(["Title": "Extra Five", "EditorText": [0.2, 0.3, 0.4, 1, "bad"]], "Extra Five.plist")
 themes.reloadThemeMenus()
 select("Extra 3")
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 5.plist"), to: folder.appendingPathComponent("extra 5.plist"))
 try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.plist"))
-check(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
+setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
-for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1"] {
+for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five"] {
     eye(title)!.performClick(nil)
     check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
 }
-check(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
+setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-eye("Extra Partial")!.performClick(nil)
-checkShown("Extra Partial", "a theme with some colors only")
-themes.preview.close()
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches"] {
+    eye(title)!.performClick(nil)
+    checkShown(title, "a theme with some colors only, or none")
+    themes.preview.close()
+}
 // A sample shown follows the arrow onto such a theme only by closing.
 select("Extra 6")
 select("Extra 3")
@@ -466,7 +507,7 @@ func cutPane(_ row: Int, _ cut: CGFloat) {
     outer.reflectScrolledClipView(outer.contentView)
 }
 cutPane(3, 10)
-check(abs(rowRect(themes.listTitles[3]).height - (rowHeight - 10)) < 0.5 && rowRect(themes.listTitles[2]).isEmpty,
+setup(abs(rowRect(themes.listTitles[3]).height - (rowHeight - 10)) < 0.5 && rowRect(themes.listTitles[2]).isEmpty,
       "the pane hides rows 0 to 2 and part of row 3: \(rowRect(themes.listTitles[3]))")
 select(themes.listTitles[3])
 var paneBefore = outer.contentView.bounds.origin.y
@@ -485,6 +526,32 @@ for row in [2, 1, 0] {
 themes.preview.close()
 outer.contentView.scroll(to: .zero)
 outer.reflectScrolledClipView(outer.contentView)
+
+// A large source font: the sample scrolls in a popover that fits the screen beside its row (a screen of 1280 × 800
+// points, whatever the Mac running the test has).
+if NSScreen.main != nil {
+    let pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
+    let visibleFrame: @convention(block) (NSScreen) -> NSRect = { _ in pinned }
+    method_setImplementation(class_getInstanceMethod(NSScreen.self, #selector(getter: NSScreen.visibleFrame))!, imp_implementationWithBlock(visibleFrame))
+    settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
+    open("SolarizedDark")
+    let popover = themes.preview.popover
+    let scroll = popover?.contentViewController?.view.subviews.first as? NSScrollView
+    let sampleSize = themes.preview.shownSample?.frame.size ?? .zero
+    check(sampleSize.width > 1280 && sampleSize.height > 800 && themes.preview.shownSample?.font?.pointSize == 96,
+          "a sample at 96 points is larger than the screen: \(sampleSize)")
+    check(scroll != nil && scroll?.documentView === themes.preview.shownSample && scroll?.hasHorizontalScroller == true
+          && scroll?.hasVerticalScroller == true, "it scrolls both ways")
+    check(popover.map { $0.contentSize.width <= 1280 - 32 && $0.contentSize.height <= 800 - 32 && $0.contentSize.width >= 160 } == true,
+          "the popover fits the screen: \(String(describing: popover?.contentSize))")
+    settings.font = font17
+    open("SolarizedDark")
+    check(themes.preview.popover?.contentViewController?.view.subviews.first === themes.preview.shownSample
+          && themes.preview.popover?.contentSize == themes.preview.shownSample?.frame.size, "a sample that fits does not scroll")
+    themes.preview.close()
+} else {
+    print("SKIP: no screen to pin the room of the popover on")
+}
 
 // The sample closes when the list leaves its window.
 open("SolarizedDark")

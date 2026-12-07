@@ -124,9 +124,38 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
     private var pressClosedTitle: String?
     private var pressEventNumber = 0
 
+    /// The room the popover leaves around itself: its arrow and edges, and a little of the screen beyond them.
+    private static let screenMargin: CGFloat = 32
+
+    /// The room for the sample beside `anchor` (in screen coordinates) on a screen whose visible frame is `visible`: the
+    /// wider side of the anchor, and the height of the screen, less the margin of the popover. Never less than a little.
+    static func room(besideRect anchor: NSRect, inScreenFrame visible: NSRect) -> NSSize {
+        let width = max(visible.maxX - anchor.maxX, anchor.minX - visible.minX) - screenMargin
+        return NSSize(width: max(width, 160), height: max(visible.height - screenMargin, 120))
+    }
+
+    /// The size of the popover for a sample of `size` in `room`, and whether it scrolls across and down: as large as the
+    /// sample, or as the room where the sample is larger, with the scrollers it then needs.
+    static func popoverSize(forSample size: NSSize, room: NSSize, scrollerStyle: NSScroller.Style) -> (size: NSSize, across: Bool, down: Bool) {
+        var across = size.width > room.width, down = size.height > room.height
+        let shown = NSSize(width: min(size.width, room.width), height: min(size.height, room.height))
+        var popover = shown
+        // Twice: a scroller that makes the popover too large for its room makes the other direction scroll, which may
+        // need the room of its own scroller.
+        for _ in 0..<2 where across || down {
+            let frame = NSScrollView.frameSize(forContentSize: shown, horizontalScrollerClass: across ? NSScroller.self : nil,
+                                               verticalScrollerClass: down ? NSScroller.self : nil, borderType: .noBorder,
+                                               controlSize: .regular, scrollerStyle: scrollerStyle)
+            across = across || frame.width > room.width
+            down = down || frame.height > room.height
+            popover = NSSize(width: min(frame.width, room.width), height: min(frame.height, room.height))
+        }
+        return (popover, across, down)
+    }
+
     /// Shows the sample of the theme `title` at the trailing side of `rect` in `view`, in place of the sample shown, if
     /// any, in the same popover. The sample is made anew from `colors` each time it is asked for. A view that is in no
-    /// window shows nothing.
+    /// window shows nothing. A sample larger than the room on the screen (a large source font) scrolls in the popover.
     func show(title: String, colors: ThemeColors, settings: ThemeSampleSettings, relativeTo rect: NSRect, of view: NSView) {
         guard view.window != nil else {
             close()
@@ -135,15 +164,34 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         pressClosedTitle = nil
         let popover = self.popover ?? NSPopover()
         let sample = Self.sampleView(colors: colors, settings: settings)
-        let content = NSView(frame: sample.frame)
-        content.addSubview(sample)
+        let full = sample.frame.size
+        var room = full
+        if let window = view.window, let screen = window.screen ?? NSScreen.main {
+            let anchor = window.convertToScreen(view.convert(rect, to: nil))
+            room = Self.room(besideRect: anchor, inScreenFrame: screen.visibleFrame)
+        }
+        let scrollerStyle = NSScroller.preferredScrollerStyle
+        let (size, across, down) = Self.popoverSize(forSample: full, room: room, scrollerStyle: scrollerStyle)
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        if !across && !down {
+            content.addSubview(sample)
+        } else {
+            let scroll = NSScrollView(frame: content.bounds)
+            scroll.drawsBackground = false
+            scroll.scrollerStyle = scrollerStyle
+            scroll.hasHorizontalScroller = across
+            scroll.hasVerticalScroller = down
+            scroll.autohidesScrollers = false
+            scroll.documentView = sample
+            content.addSubview(scroll)
+        }
         let controller = NSViewController()
         controller.view = content
         popover.behavior = .transient
         popover.delegate = self
         popover.appearance = sample.appearance
         popover.contentViewController = controller
-        popover.contentSize = sample.frame.size
+        popover.contentSize = size
         shownSample = sample
         self.popover = popover
         shownTitle = title

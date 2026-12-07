@@ -861,13 +861,16 @@ final class ThemeSettingsController: NSObject {
 
     /// The colors to show the sample of a theme with: those its file has now, read when the sample is opened. Nil when the
     /// folder has no file of that very name now, as the list reads it (renamed elsewhere, in case only too, or with another
-    /// extension: the list shows the new name when it is read again), or when the file cannot be read as a theme or has a
-    /// color that is not one.
+    /// extension: the list shows the new name when it is read again), or when the file is not a theme Settings shows
+    /// (ThemeStore.showsSample).
     private func sampleColors(of title: String) -> ThemeColors? {
-        guard library.store.titles().contains(title), let colors = library.store.read(title: title),
-              ThemeStore.isTheme(colors), ThemeStore.hasReadableColors(colors) else { return nil }
+        guard library.store.hasFile(exactlyNamed: title), let colors = library.store.read(title: title),
+              ThemeStore.showsSample(colors, reference: sampleReference) else { return nil }
         return colors
     }
+
+    /// The colors of LiteTheme as TeX2img has it: the keys of colors a theme may have.
+    private lazy var sampleReference: ThemeColors? = ThemeStore.bundledDirectory.flatMap { ThemeStore(directory: $0).read(title: "LiteTheme") }
 
     /// Shows the sample of a theme beside the part of its row that is in view, in the colors its file has now. A theme
     /// that cannot be shown (see sampleColors(of:)), or a row out of view, shows none.
@@ -1082,7 +1085,8 @@ final class ThemeSettingsController: NSObject {
         return texShop.titles().filter { title in
             guard let colors = texShop.read(title: title) else { return false }
             guard let own = library.store.read(title: title) else { return true }
-            return !ThemePalette.sameUsedColors(colors, own, bundled: bundledColors(title: title))
+            return !ThemePalette.sameUsedColors(ThemePalette.withBundledUpdateDigits(colors, theme: title),
+                                                ThemePalette.withBundledUpdateDigits(own, theme: title), bundled: bundledColors(title: title))
         }
     }
 

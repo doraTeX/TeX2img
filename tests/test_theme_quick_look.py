@@ -49,8 +49,8 @@ MUTATIONS = [
     (LIST, "    private func reloadList() {\n        preview.close()\n", "    private func reloadList() {\n", "closes when the list is read again"),
     (LIST, "        // The sample is of a theme under its name: it does not stay while the name is typed.\n        preview.close()\n", "",
      "closes when a name is edited"),
-    (LIST, "guard library.store.titles().contains(title), let colors", "guard let colors",
-     "no sample of a theme renamed elsewhere"),
+    (LIST, "guard library.store.hasFile(exactlyNamed: title), let colors", "guard let colors",
+     "no sample of a theme renamed elsewhere", "case-insensitive"),
     (LIST, "if !handlingKey { previewFollowsSelection(bringingRowIntoView: false) }", "",
      "follows a selection"),
     (LIST, "if !event.isARepeat { toggleQuickLook(themeTable) }", "toggleQuickLook(themeTable)", "the Space bar held down"),
@@ -65,9 +65,14 @@ MUTATIONS = [
     (LIST, "if let new = renamedTo, renamedFrom == title { title = new }", "", "the eye of a theme being renamed"),
     (LIST, "guard themeTable.window?.makeFirstResponder(themeTable) == true, !renameFailed else", "guard themeTable.window?.makeFirstResponder(themeTable) == true else",
      "the eye of a theme whose new name is taken"),
-    (LIST, "ThemeStore.isTheme(colors), ThemeStore.hasReadableColors(colors) else", "ThemeStore.isTheme(colors) else", "a color that is not one"),
-    (LIST, "guard library.store.titles().contains(title), let colors", "guard library.store.existingTitle(for: title) == title, let colors",
-     "a file of another extension"),
+    (LIST, "ThemeStore.showsSample(colors, reference: sampleReference) else", "ThemeStore.isTheme(colors) else", "a color that is not one"),
+    (LIST, "guard library.store.hasFile(exactlyNamed: title), let colors", "guard library.store.existingTitle(for: title) == title, let colors",
+     "a file of another extension", "case-insensitive"),
+    ("Sources/Settings/ThemeStore.swift", "        return hasColor || !entries", "        return hasColor", "a theme of a title only"),
+    ("Sources/Settings/ThemeStore.swift", "            guard colorKeys.contains(key) else { continue }", "            guard colorKeys.contains(key) else { hasColor = true; continue }",
+     "a file of other settings"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "        if !across && !down {", "        if true {", "a large sample scrolls"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "        popover.contentSize = size", "        popover.contentSize = sample.frame.size", "the popover fits the screen"),
     (LIST, " || preview.closed(title: title, atPressOf: NSApp.currentEvent)", "", "the click whose press closed the sample"),
     (LIST, "            document.scrollToVisible(document.convert(rect, from: themeTable))\n", "",
      "the pane brings the row into view"),
@@ -75,7 +80,7 @@ MUTATIONS = [
 
 
 def mutate(work, index):
-    path, old, new, _ = MUTATIONS[index]
+    path, old, new = MUTATIONS[index][:3]
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         text = f.read()
     if text.count(old) != 1:
@@ -135,6 +140,8 @@ def run(work, replaced=None, quiet=False):
         return "pass"
     if result.returncode == 1 and re.search(r"^FAIL: \d+ check", result.stdout, re.M):
         return "fail"
+    if result.returncode == 3:
+        return "the test could not set up: " + " ".join(l for l in result.stdout.splitlines() if l.startswith("SETUP"))
     return f"ended with status {result.returncode}"
 
 
@@ -147,7 +154,17 @@ def main():
             return 1
         if "--mutations" in sys.argv:
             bad = 0
-            for index, (_, _, _, what) in enumerate(MUTATIONS):
+            # A file renamed in case only, or given ".PLIST", is still read under its old name only where names are
+            # not told apart by case: there the mutations that read it so must be caught; elsewhere they do no harm.
+            probe = os.path.join(work, "Case.probe")
+            open(probe, "w").close()
+            insensitive = os.path.exists(os.path.join(work, "case.PROBE"))
+            os.remove(probe)
+            for index, mutation in enumerate(MUTATIONS):
+                what = mutation[3]
+                if "case-insensitive" in mutation[4:] and not insensitive:
+                    print(f"skipped mutation {index}: {what} (the folder tells names apart by case)")
+                    continue
                 replaced = mutate(work, index)
                 status = run(work, replaced, quiet=True)
                 if status == "fail":

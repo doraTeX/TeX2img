@@ -338,15 +338,6 @@ check(ThemePalette.sameUsedColors(solarized, withExpl) && !ThemePalette.sameColo
 var otherComment = solarized
 otherComment["SyntaxComment"] = [0.9, 0.1, 0.1, 1]
 check(!ThemePalette.sameUsedColors(solarized, otherComment), "a different comment color counts")
-// TeXShop's update of its bundled colors writes the brackets of SolarizedDark with three digits ([0.165, 0.63, 0.596]):
-// a copy updated so is the bundled theme, and is not offered for import. Half a step of 8 bits apart is another color.
-var shortDigits = solarized
-for key in ["SyntaxMarkerParen", "SyntaxMarkerCurly", "SyntaxMarkerSquare"] { shortDigits[key] = [0.165, 0.63, 0.596, 1.0] }
-check(!ThemePalette.sameColors(solarized, shortDigits) && ThemePalette.sameUsedColors(solarized, shortDigits) && ThemePalette.sameUsedColors(shortDigits, solarized),
-      "TeXShop's updated SolarizedDark is TeX2img's")
-var nextStep = solarized
-nextStep["SyntaxMarkerCurly"] = [0.1650000065565109 + 0.6 / 255, 0.6299999952316284, 0.5960000157356262, 1.0]
-check(!ThemePalette.sameUsedColors(solarized, nextStep), "a color more than half a step of 8 bits apart counts")
 // TeXShop's themes with expl3 colors are not offered again when TeX2img draws them the same.
 let texShopThemes = ThemeStore(directory: ThemeStore.texShopDirectory)
 try? FileManager.default.createDirectory(at: ThemeStore.texShopDirectory, withIntermediateDirectories: true)
@@ -370,6 +361,31 @@ do {
     try! store.write(ownLite, title: "SolarizedLite")
     try? FileManager.default.removeItem(at: texShopThemes.url(forTitle: "SolarizedLite")!)
     check(themes.importableTeXShopThemes() == ["Solarized Comment"], "the TeXShop themes as before")
+    // TeXShop's update of its bundled colors writes the brackets of SolarizedDark in fewer digits ([0.165, 0.63, 0.596]):
+    // a copy TeXShop updated so is TeX2img's SolarizedDark and is not offered.
+    var updatedByTeXShop = withExpl
+    for key in ["SyntaxMarkerParen", "SyntaxMarkerCurly", "SyntaxMarkerSquare"] { updatedByTeXShop[key] = [0.165, 0.63, 0.596, 1.0] }
+    try! texShopThemes.write(updatedByTeXShop, title: "SolarizedDark")
+    check(!ThemePalette.sameUsedColors(updatedByTeXShop, solarized) && !themes.importableTeXShopThemes().contains("SolarizedDark"),
+          "TeXShop's updated SolarizedDark is not offered: \(themes.importableTeXShopThemes())")
+    // Other colors count however near: the brackets a little further off, and a theme of the user's own whose comment
+    // color is 0.4995 here and 0.5005 in TeXShop (127 and 128 in 8 bits), or apart by half a step of 8 bits.
+    updatedByTeXShop["SyntaxMarkerCurly"] = [0.166, 0.63, 0.596, 1.0]
+    try! texShopThemes.write(updatedByTeXShop, title: "SolarizedDark")
+    check(themes.importableTeXShopThemes().contains("SolarizedDark"), "brackets of another color are offered")
+    try! texShopThemes.write(withExpl, title: "SolarizedDark")
+    var near = otherComment
+    near["SyntaxComment"] = [0.4995, 0.1, 0.1, 1]
+    try! store.write(near, title: "Own Near")
+    near["SyntaxComment"] = [0.5005, 0.1, 0.1, 1]
+    try! texShopThemes.write(near, title: "Own Near")
+    check(themes.importableTeXShopThemes().contains("Own Near"), "a color of the user's own across 8 bits is offered")
+    near["SyntaxComment"] = [0.4995 + 0.5 / 255, 0.1, 0.1, 1]
+    try! texShopThemes.write(near, title: "Own Near")
+    check(themes.importableTeXShopThemes().contains("Own Near"), "a color of the user's own half a step of 8 bits apart is offered")
+    try? FileManager.default.removeItem(at: texShopThemes.url(forTitle: "Own Near")!)
+    try? FileManager.default.removeItem(at: store.url(forTitle: "Own Near")!)
+    check(themes.importableTeXShopThemes() == ["Solarized Comment"], "the TeXShop themes as before, again")
 }
 // A theme of the user's own with the name of one of TeX2img's (ThemeStore.deliverBundledThemes, recorded in the folder) is
 // listed as the user's: it can be renamed and moved to the Trash, and has nothing of TeX2img's to restore.
