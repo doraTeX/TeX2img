@@ -2,124 +2,12 @@ import CoreFoundation
 import Foundation
 
 // Runs outside Full_Composition_Exclusion. ICU supplies the property from the OS Unicode data,
-// so the set follows new Unicode versions (CotEditor uses the same property).
+// so the set follows new Unicode versions.
 private let composableRunRegex = try? NSRegularExpression(pattern: #"\P{Full_Composition_Exclusion}+"#, options: [])
 
-private let c0ControlCharNames = [
-    "NULL",
-    "START OF HEADING",
-    "START OF TEXT",
-    "END OF TEXT",
-    "END OF TRANSMISSION",
-    "ENQUIRY",
-    "ACKNOWLEDGE",
-    "BELL",
-    "BACKSPACE",
-    "HORIZONTAL TABULATION",
-    "LINE FEED",
-    "VERTICAL TABULATION",
-    "FORM FEED",
-    "CARRIAGE RETURN",
-    "SHIFT OUT",
-    "SHIFT IN",
-    "DATA LINK ESCAPE",
-    "DEVICE CONTROL ONE",
-    "DEVICE CONTROL TWO",
-    "DEVICE CONTROL THREE",
-    "DEVICE CONTROL FOUR",
-    "NEGATIVE ACKNOWLEDGE",
-    "SYNCHRONOUS IDLE",
-    "END OF TRANSMISSION BLOCK",
-    "CANCEL",
-    "END OF MEDIUM",
-    "SUBSTITUTE",
-    "ESCAPE",
-    "FILE SEPARATOR",
-    "GROUP SEPARATOR",
-    "RECORD SEPARATOR",
-    "UNIT SEPARATOR",
-    "SPACE",
-]
-
-private let c1ControlCharNames = [
-    "PADDING CHARACTER",
-    "HIGH OCTET PRESET",
-    "BREAK PERMITTED HERE",
-    "NO BREAK HERE",
-    "INDEX",
-    "NEXT LINE",
-    "START OF SELECTED AREA",
-    "END OF SELECTED AREA",
-    "CHARACTER TABULATION SET",
-    "CHARACTER TABULATION WITH JUSTIFICATION",
-    "LINE TABULATION SET",
-    "PARTIAL LINE FORWARD",
-    "PARTIAL LINE BACKWARD",
-    "REVERSE LINE FEED",
-    "SINGLE SHIFT TWO",
-    "SINGLE SHIFT THREE",
-    "DEVICE CONTROL STRING",
-    "PRIVATE USE ONE",
-    "PRIVATE USE TWO",
-    "SET TRANSMIT STATE",
-    "CANCEL CHARACTER",
-    "MESSAGE WAITING",
-    "START OF PROTECTED AREA",
-    "END OF PROTECTED AREA",
-    "START OF STRING",
-    "SINGLE GRAPHIC CHARACTER INTRODUCER",
-    "SINGLE CHARACTER INTRODUCER",
-    "CONTROL SEQUENCE INTRODUCER",
-    "STRING TERMINATOR",
-    "OPERATING SYSTEM COMMAND",
-    "PRIVACY MESSAGE",
-    "APPLICATION PROGRAM COMMAND",
-]
-
 extension NSString {
-    func unicodeName() -> String {
-        let mutableUnicodeName = NSMutableString(string: self)
-        CFStringTransform(mutableUnicodeName, nil, "Any-Name" as CFString, false)
-
-        let regex = try? NSRegularExpression(pattern: "\\{(.+?)\\}", options: [])
-        let range = NSRange(location: 0, length: mutableUnicodeName.length)
-        guard let firstMatch = regex?.firstMatch(in: mutableUnicodeName as String, options: [], range: range) else { return self as String }
-        return mutableUnicodeName.substring(with: firstMatch.range(at: 1))
-    }
-
-    func blockName() -> String {
-        let utf32char = utf32char()
-        let prop = u_getIntPropertyValue(Int32(utf32char), UCHAR_BLOCK)
-        guard let blockNameChars = u_getPropertyValueName(UCHAR_BLOCK, prop, U_LONG_PROPERTY_NAME) else { return "" }
-        return String(cString: blockNameChars).replacingOccurrences(of: "_", with: " ")
-    }
-
-    func localizedBlockName() -> String {
-        var blockName = blockName()
-        blockName = NSString.sanitizeBlockName(blockName)
-        return NSLocalizedString(blockName, tableName: "UnicodeBlocks", bundle: .main, value: "", comment: "")
-    }
-
-    private static func sanitizeBlockName(_ blockName: String) -> String {
-        var sanitized = blockName
-        let fullRange = NSRange(location: 0, length: sanitized.utf16.count)
-        sanitized = (sanitized as NSString).replacingOccurrences(
-            of: " ([A-Z])$",
-            with: "-$1",
-            options: .regularExpression,
-            range: fullRange
-        )
-        sanitized = sanitized.replacingOccurrences(of: "Extension-", with: "Ext. ")
-        sanitized = sanitized.replacingOccurrences(of: " And ", with: " and ")
-        sanitized = sanitized.replacingOccurrences(of: " For ", with: " for ")
-        sanitized = sanitized.replacingOccurrences(of: " Mathematical ", with: " Math ")
-        sanitized = sanitized.replacingOccurrences(of: "Latin 1", with: "Latin-1")
-        return sanitized
-    }
-
-    /// Apple modified NFC, as in CotEditor's `precomposedStringWithHFSPlusMapping`: only runs outside
-    /// Full_Composition_Exclusion are composed; excluded characters such as CJK compatibility
-    /// ideographs stay as they are. Text made only of excluded characters is returned unchanged.
+    /// Apple modified NFC: only runs outside Full_Composition_Exclusion are composed; excluded
+    /// characters such as CJK compatibility ideographs stay as they are. Text made only of excluded characters is returned unchanged.
     func normalizedStringWithModifiedNFC() -> String {
         guard let regex = composableRunRegex else { return self as String }
         let result = NSMutableString(string: self)
@@ -175,18 +63,5 @@ extension NSString {
             return self as String
         }
         return String(utf16CodeUnits: destination, count: Int(written))
-    }
-
-    static func controlCharacterName(withCharacter character: unichar) -> String? {
-        if character <= 0x0020 {
-            return c0ControlCharNames[Int(character)]
-        }
-        if character == 0x007F {
-            return "DELETE"
-        }
-        if character >= 0x0080 && character <= 0x009F {
-            return c1ControlCharNames[Int(character) - 0x0080]
-        }
-        return nil
     }
 }

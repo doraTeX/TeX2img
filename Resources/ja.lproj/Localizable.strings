@@ -58,8 +58,8 @@
 "Unknown" = "不明";
 "No Block" = "ブロックなし";
 "deprecated" = "非推奨";
-"<a letter consisting of %d characters>" = "<%d字からなる文字>";
-"%lu letters, %lu words, %lu lines" = "%lu文字，%lu単語，%lu行";
+"<a character consisting of %1$@ code points>" = "<%1$@個のコードポイントからなる文字>";
+"%1$@ characters, %2$@ words, %3$@ lines" = "%1$@文字，%2$@単語，%3$@行";
 "Emoji Style" = "絵文字スタイル";
 "Text Style" = "テキストスタイル";
 "Character Info" = "文字情報";

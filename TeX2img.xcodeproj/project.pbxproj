@@ -117,6 +117,7 @@
 		7087BD5E0F0E3CD600A06CF5 /* Quartz.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7087BD5D0F0E3CD600A06CF5 /* Quartz.framework */; };
 		8D11072B0486CEB800E47090 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C165CFE840E0CC02AAC07 /* InfoPlist.strings */; };
 		8D11072F0486CEB800E47090 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */; };
+		34C1A0012F60000100A1FA01 /* Localizable.stringsdict in Resources */ = {isa = PBXBuildFile; fileRef = 34C1A0022F60000200A1FA02 /* Localizable.stringsdict */; };
 		CE4A31F10E5036500095D4FC /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = CE4A31F00E5036500095D4FC /* Localizable.strings */; };
 		CEB04B28225226FB005EED2C /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEB04B27225226FB005EED2C /* AppDelegate.swift */; };
 /* End PBXBuildFile section */
@@ -192,6 +193,7 @@
 		343A66DA2249CAB50026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = ja; path = ja.lproj/MainMenu.xib; sourceTree = "<group>"; };
 		343A66DB2249CAB50026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/UnicodeBlocks.strings; sourceTree = "<group>"; };
 		343A66DC2249CABC0026CFA3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		34C1A0032F60000300A1FA03 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.stringsdict; name = en; path = en.lproj/Localizable.stringsdict; sourceTree = "<group>"; };
 		343A66DD2249CABC0026CFA3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		34522C111BAC550800DE1B86 /* libicucore.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libicucore.tbd; path = usr/lib/libicucore.tbd; sourceTree = SDKROOT; };
 		346225651AB558AB00F632AD /* mupdf */ = {isa = PBXFileReference; lastKnownFileType = folder; path = mupdf; sourceTree = "<group>"; };
@@ -346,6 +348,7 @@
 				089C165CFE840E0CC02AAC07 /* InfoPlist.strings */,
 				1DDD58140DA1D0A300B32029 /* MainMenu.xib */,
 				CE4A31F00E5036500095D4FC /* Localizable.strings */,
+				34C1A0022F60000200A1FA02 /* Localizable.stringsdict */,
 				348E08811C3DE76F004CFB4B /* UnicodeBlocks.strings */,
 				34CID0022F40000200A1FA02 /* cidToUnicode.json */,
 				3402125425341B29002D1545 /* Credits.rtf */,
@@ -664,6 +667,7 @@
 				8D11072B0486CEB800E47090 /* InfoPlist.strings in Resources */,
 				1DDD58160DA1D0A300B32029 /* MainMenu.xib in Resources */,
 				CE4A31F10E5036500095D4FC /* Localizable.strings in Resources */,
+				34C1A0012F60000100A1FA01 /* Localizable.stringsdict in Resources */,
 				342C6196101E637F00E29FEB /* epstopdf in Resources */,
 				34BF70FA1BD1C6FC00AB76A9 /* pdftops in Resources */,
 				3402125525341B29002D1545 /* Credits.rtf in Resources */,
@@ -862,6 +866,14 @@
 				343A66DD2249CABC0026CFA3 /* en */,
 			);
 			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		34C1A0022F60000200A1FA02 /* Localizable.stringsdict */ = {
+			isa = PBXVariantGroup;
+			children = (
+				34C1A0032F60000300A1FA03 /* en */,
+			);
+			name = Localizable.stringsdict;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

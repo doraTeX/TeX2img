@@ -2,18 +2,7 @@
  ==============================================================================
  MyGlyphPopoverController
  Created on 2015-08-10 by Yusuke Terada
-
- MyGlyphPopoverController is based on TSGlyphPopoverController.
- TSGlyphPopoverController is based on CEGlyphPopoverController.
-
- CotEditor
- http://coteditor.github.io
-
- Created on 2014-05-01 by 1024jp
- encoding="UTF-8"
  ------------------------------------------------------------------------------
-
- © 2014 CotEditor Project
 
  This program is free software; you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free Software
@@ -30,155 +19,241 @@
 
  ==============================================================================
  */
+// Character Info. The first version of this popover (2014) was based on CEGlyphPopoverController
+// by 1024jp (GPL-2.0-or-later). The file was written anew for TeXShop 6.00 in 2026 and ported to TeX2img.
 
-
-// As TeXShop 6.00 (after CotEditor's character inspector): one character shows the glyph, the name and a table
-// of the code point, block, general category and the Unicode version that added it. A character of several code
-// points lists them, each with its block and category under a disclosure triangle. A selection of several
-// characters shows their number, words and lines, and their code points. The properties come from ICU.
+// The popover of Character Info: what Unicode says about the selected character, or the numbers and code points
+// of a longer selection.
+//
+// One character (a grapheme cluster) is shown as a card: its glyph large on the left; on the right its Unicode name
+// and a table of its code point, block, general category and the Unicode version that added it. Everything comes
+// from ICU; block names come in the language of the interface from UnicodeBlocks, and a click on a translated
+// block name shows the name of Unicode and back.
+//
+// A character of several code points also lists them, each with a disclosure button that shows its own glyph,
+// block and category. A base character with a variation selector or an emoji modifier is described as the base
+// character, its name followed by the style.
+//
+// Several characters show their numbers of characters, words and lines (SelectionCounting) and the list of their
+// code points, which scrolls when it is long.
+//
+// The view is built in code with stack views and sizes itself to its contents; text is in the system label colors,
+// so it reads well in light and dark appearance.
+//
+// Port of TeXShop's Sources/Panels/TSGlyphPopoverController.m and TSUnicodeBlockNames.m (TeXShop commit adb40cd7e).
+// Each function, constant and view keeps the name of its counterpart there without the "TS"/"TSInfo" prefix
+// (TSCharacterName → characterName, TSInfoColumnWidth → Info.columnWidth, -tableOfCodePoint:… → tableOfCodePoint).
+// TeX2img has no status bar: the counts come from SelectionCounting below instead of TSStatusBarCounting.
 
 import AppKit
+import CoreText
 import Foundation
 
-// MARK: - Unicode blocks
+// MARK: - Layout
 
-/// The names of the Unicode blocks (TeXShop's TSUnicodeBlockNames).
-enum UnicodeBlocks {
-    /// The names of Blocks.txt of the Unicode Character Database (Unicode 17.0), as TeXShop 6.00 lists them.
-    /// ICU names a block by its property value alias ("Latin_1_Supplement"), which matches one of these when spaces,
-    /// hyphens, underscores and case are ignored.
-    static let names: [String] = [
-        "Adlam", "Aegean Numbers", "Ahom", "Alchemical Symbols", "Alphabetic Presentation Forms", "Anatolian Hieroglyphs",
-        "Ancient Greek Musical Notation", "Ancient Greek Numbers", "Ancient Symbols", "Arabic", "Arabic Extended-A",
-        "Arabic Extended-B", "Arabic Extended-C", "Arabic Mathematical Alphabetic Symbols", "Arabic Presentation Forms-A",
-        "Arabic Presentation Forms-B", "Arabic Supplement", "Armenian", "Arrows", "Avestan", "Balinese", "Bamum",
-        "Bamum Supplement", "Basic Latin", "Bassa Vah", "Batak", "Bengali", "Beria Erfe", "Bhaiksuki", "Block Elements",
-        "Bopomofo", "Bopomofo Extended", "Box Drawing", "Brahmi", "Braille Patterns", "Buginese", "Buhid",
-        "Byzantine Musical Symbols", "Carian", "Caucasian Albanian", "Chakma", "Cham", "Cherokee", "Cherokee Supplement",
-        "Chess Symbols", "Chorasmian", "CJK Compatibility", "CJK Compatibility Forms", "CJK Compatibility Ideographs",
-        "CJK Compatibility Ideographs Supplement", "CJK Radicals Supplement", "CJK Strokes", "CJK Symbols and Punctuation",
-        "CJK Unified Ideographs", "CJK Unified Ideographs Extension A", "CJK Unified Ideographs Extension B",
-        "CJK Unified Ideographs Extension C", "CJK Unified Ideographs Extension D", "CJK Unified Ideographs Extension E",
-        "CJK Unified Ideographs Extension F", "CJK Unified Ideographs Extension G", "CJK Unified Ideographs Extension H",
-        "CJK Unified Ideographs Extension I", "CJK Unified Ideographs Extension J", "Combining Diacritical Marks",
-        "Combining Diacritical Marks Extended", "Combining Diacritical Marks for Symbols",
-        "Combining Diacritical Marks Supplement", "Combining Half Marks", "Common Indic Number Forms", "Control Pictures",
-        "Coptic", "Coptic Epact Numbers", "Counting Rod Numerals", "Cuneiform", "Cuneiform Numbers and Punctuation",
-        "Currency Symbols", "Cypriot Syllabary", "Cypro-Minoan", "Cyrillic", "Cyrillic Extended-A", "Cyrillic Extended-B",
-        "Cyrillic Extended-C", "Cyrillic Extended-D", "Cyrillic Supplement", "Deseret", "Devanagari", "Devanagari Extended",
-        "Devanagari Extended-A", "Dingbats", "Dives Akuru", "Dogra", "Domino Tiles", "Duployan", "Early Dynastic Cuneiform",
-        "Egyptian Hieroglyph Format Controls", "Egyptian Hieroglyphs", "Egyptian Hieroglyphs Extended-A", "Elbasan", "Elymaic",
-        "Emoticons", "Enclosed Alphanumeric Supplement", "Enclosed Alphanumerics", "Enclosed CJK Letters and Months",
-        "Enclosed Ideographic Supplement", "Ethiopic", "Ethiopic Extended", "Ethiopic Extended-A", "Ethiopic Extended-B",
-        "Ethiopic Supplement", "Garay", "General Punctuation", "Geometric Shapes", "Geometric Shapes Extended", "Georgian",
-        "Georgian Extended", "Georgian Supplement", "Glagolitic", "Glagolitic Supplement", "Gothic", "Grantha",
-        "Greek and Coptic", "Greek Extended", "Gujarati", "Gunjala Gondi", "Gurmukhi", "Gurung Khema",
-        "Halfwidth and Fullwidth Forms", "Hangul Compatibility Jamo", "Hangul Jamo", "Hangul Jamo Extended-A",
-        "Hangul Jamo Extended-B", "Hangul Syllables", "Hanifi Rohingya", "Hanunoo", "Hatran", "Hebrew",
-        "High Private Use Surrogates", "High Surrogates", "Hiragana", "Ideographic Description Characters",
-        "Ideographic Symbols and Punctuation", "Imperial Aramaic", "Indic Siyaq Numbers", "Inscriptional Pahlavi",
-        "Inscriptional Parthian", "IPA Extensions", "Javanese", "Kaithi", "Kaktovik Numerals", "Kana Extended-A",
-        "Kana Extended-B", "Kana Supplement", "Kanbun", "Kangxi Radicals", "Kannada", "Katakana", "Katakana Phonetic Extensions",
-        "Kawi", "Kayah Li", "Kharoshthi", "Khitan Small Script", "Khmer", "Khmer Symbols", "Khojki", "Khudawadi", "Kirat Rai",
-        "Lao", "Latin Extended Additional", "Latin Extended-A", "Latin Extended-B", "Latin Extended-C", "Latin Extended-D",
-        "Latin Extended-E", "Latin Extended-F", "Latin Extended-G", "Latin-1 Supplement", "Lepcha", "Letterlike Symbols",
-        "Limbu", "Linear A", "Linear B Ideograms", "Linear B Syllabary", "Lisu", "Lisu Supplement", "Low Surrogates", "Lycian",
-        "Lydian", "Mahajani", "Mahjong Tiles", "Makasar", "Malayalam", "Mandaic", "Manichaean", "Marchen", "Masaram Gondi",
-        "Mathematical Alphanumeric Symbols", "Mathematical Operators", "Mayan Numerals", "Medefaidrin", "Meetei Mayek",
-        "Meetei Mayek Extensions", "Mende Kikakui", "Meroitic Cursive", "Meroitic Hieroglyphs", "Miao",
-        "Miscellaneous Mathematical Symbols-A", "Miscellaneous Mathematical Symbols-B", "Miscellaneous Symbols",
-        "Miscellaneous Symbols and Arrows", "Miscellaneous Symbols and Pictographs", "Miscellaneous Symbols Supplement",
-        "Miscellaneous Technical", "Modi", "Modifier Tone Letters", "Mongolian", "Mongolian Supplement", "Mro", "Multani",
-        "Musical Symbols", "Myanmar", "Myanmar Extended-A", "Myanmar Extended-B", "Myanmar Extended-C", "Nabataean",
-        "Nag Mundari", "Nandinagari", "New Tai Lue", "Newa", "NKo", "Number Forms", "Nushu", "Nyiakeng Puachue Hmong", "Ogham",
-        "Ol Chiki", "Ol Onal", "Old Hungarian", "Old Italic", "Old North Arabian", "Old Permic", "Old Persian", "Old Sogdian",
-        "Old South Arabian", "Old Turkic", "Old Uyghur", "Optical Character Recognition", "Oriya", "Ornamental Dingbats",
-        "Osage", "Osmanya", "Ottoman Siyaq Numbers", "Pahawh Hmong", "Palmyrene", "Pau Cin Hau", "Phags-pa", "Phaistos Disc",
-        "Phoenician", "Phonetic Extensions", "Phonetic Extensions Supplement", "Playing Cards", "Private Use Area",
-        "Psalter Pahlavi", "Rejang", "Rumi Numeral Symbols", "Runic", "Samaritan", "Saurashtra", "Sharada", "Sharada Supplement",
-        "Shavian", "Shorthand Format Controls", "Siddham", "Sidetic", "Sinhala", "Sinhala Archaic Numbers",
-        "Small Form Variants", "Small Kana Extension", "Sogdian", "Sora Sompeng", "Soyombo", "Spacing Modifier Letters",
-        "Specials", "Sundanese", "Sundanese Supplement", "Sunuwar", "Superscripts and Subscripts", "Supplemental Arrows-A",
-        "Supplemental Arrows-B", "Supplemental Arrows-C", "Supplemental Mathematical Operators", "Supplemental Punctuation",
-        "Supplemental Symbols and Pictographs", "Supplementary Private Use Area-A", "Supplementary Private Use Area-B",
-        "Sutton SignWriting", "Syloti Nagri", "Symbols and Pictographs Extended-A", "Symbols for Legacy Computing",
-        "Symbols for Legacy Computing Supplement", "Syriac", "Syriac Supplement", "Tagalog", "Tagbanwa", "Tags", "Tai Le",
-        "Tai Tham", "Tai Viet", "Tai Xuan Jing Symbols", "Tai Yo", "Takri", "Tamil", "Tamil Supplement", "Tangsa", "Tangut",
-        "Tangut Components", "Tangut Components Supplement", "Tangut Supplement", "Telugu", "Thaana", "Thai", "Tibetan",
-        "Tifinagh", "Tirhuta", "Todhri", "Tolong Siki", "Toto", "Transport and Map Symbols", "Tulu-Tigalari", "Ugaritic",
-        "Unified Canadian Aboriginal Syllabics", "Unified Canadian Aboriginal Syllabics Extended",
-        "Unified Canadian Aboriginal Syllabics Extended-A", "Vai", "Variation Selectors", "Variation Selectors Supplement",
-        "Vedic Extensions", "Vertical Forms", "Vithkuqi", "Wancho", "Warang Citi", "Yezidi", "Yi Radicals", "Yi Syllables",
-        "Yijing Hexagram Symbols", "Zanabazar Square", "Znamenny Musical Notation"
-    ]
+private enum Info {
+    /// The room between the edge of the popover and its contents.
+    static let inset: CGFloat = 15
+    /// The widest the column of text beside the glyph grows; longer names and block names wrap inside it.
+    static let columnWidth: CGFloat = 320
+    /// Between the glyph and the column, between the parts of the column, and inside a table.
+    static let glyphGap: CGFloat = 14
+    static let partGap: CGFloat = 8
+    static let tableRowGap: CGFloat = 3
+    static let tableColumnGap: CGFloat = 7
+    static let listGap: CGFloat = 5
+    /// The glyph of the character: its point size, the smallest and largest box it is drawn in, the room kept
+    /// around its ink. A glyph too large for the largest box is drawn smaller.
+    static let glyphPointSize: CGFloat = 54
+    static let glyphBoxMinimum: CGFloat = 72
+    static let glyphBoxMaximum: CGFloat = 168
+    static let glyphPadding: CGFloat = 7
+    /// The glyph of one code point in the list of a character made of several.
+    static let smallGlyphPointSize: CGFloat = 22
+    static let smallGlyphBoxMinimum: CGFloat = 40
+    static let smallGlyphBoxMaximum: CGFloat = 64
+    /// Text sizes.
+    static let nameSize: CGFloat = 14
+    static let countsSize: CGFloat = 13
+    /// The list of code points of several characters: its width, and the height from which it scrolls.
+    static let codePointsWidth: CGFloat = 340
+    static let codePointsMaximumHeight: CGFloat = 220
+    /// The list ends with an ellipsis after this many code points.
+    static let codePointsLimit = 50000
+    /// A character of more code points than this lists only the first ones, then an ellipsis.
+    static let codePointRowsLimit = 64
+    /// The frame of the "deprecated" badge.
+    static let badgeRadius: CGFloat = 4
+    static let badgeHorizontalPadding: CGFloat = 5
+    static let badgeVerticalPadding: CGFloat = 1
 
-    static let characterViewerTable = "/System/Library/Input Methods/CharacterPalette.app/Contents/Resources/UnicodeBlocks_Title.loctable"
+    static var tableFont: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
+    static var codeFont: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
+}
 
-    private static func looseName(_ name: String) -> String {
-        String(name.filter { $0 != " " && $0 != "_" && $0 != "-" }).lowercased()
-    }
+// MARK: - What Unicode says about a code point
 
-    private static let namesByLooseName: [String: String] = Dictionary(names.map { (looseName($0), $0) }, uniquingKeysWith: { a, _ in a })
-
-    /// The name in Blocks.txt of the block of a code point, such as "Latin-1 Supplement", or nil outside every block.
-    static func name(of codePoint: UInt32) -> String? {
-        guard codePoint <= 0x10FFFF else { return nil }
-        let block = u_getIntPropertyValue(Int32(codePoint), UCHAR_BLOCK)
-        // UBLOCK_NO_BLOCK is 0; -1 is an invalid code.
-        guard block > 0, let alias = u_getPropertyValueName(UCHAR_BLOCK, block, U_LONG_PROPERTY_NAME) else { return nil }
-        let icuName = String(cString: alias)
-        // A block newer than the list keeps ICU's name, with spaces.
-        return namesByLooseName[looseName(icuName)] ?? icuName.replacingOccurrences(of: "_", with: " ")
-    }
-
-    /// The key under which a table holds a block name: letters and digits in lower case, with the abbreviations
-    /// spelled out ("CJK Unified Ideographs Ext. J" and "CJK Unified Ideographs Extension J" have one key).
-    static func key(_ name: String) -> String {
-        var spelled = name.lowercased()
-        for (pattern, replacement) in [("\\bext\\.", "extension"), ("\\bsupp\\.", "supplement"), ("\\bdesc\\.", "description"), ("\\bmath\\b", "mathematical")] {
-            spelled = spelled.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
-        }
-        return String(spelled.unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) }.map(Character.init))
-    }
-
-    /// The names of a language in a table of the Character Viewer's format ({language: {block name: name}}), by key;
-    /// empty for a missing or unreadable file or language.
-    static func translations(path: String, language: String) -> [String: String] {
-        let languages = ["Base": "en", "en": "en", "pt": "pt_BR", "pt-BR": "pt_BR", "pt-PT": "pt_PT", "zh-Hans": "zh_CN", "zh-CN": "zh_CN"]
-        guard let data = FileManager.default.contents(atPath: path),
-              let table = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-              let names = table[languages[language] ?? language.replacingOccurrences(of: "-", with: "_")] as? [String: Any] else { return [:] }
-        return keyed(names)
-    }
-
-    private static func keyed(_ table: [String: Any]) -> [String: String] {
-        var translations: [String: String] = [:]
-        for (name, value) in table {
-            if let value = value as? String, !value.isEmpty { translations[key(name)] = value }
-        }
-        return translations
-    }
-
-    /// For tests: the table and the language to read instead of the Character Viewer's and the interface's.
-    static var tablePath: String? { didSet { cachedTranslations = nil } }
-    static var tableLanguage: String? { didSet { cachedTranslations = nil } }
-    private static var cachedTranslations: [String: String]?
-
-    /// The name of a block in the language of the interface, as the Character Viewer of macOS names it, read once.
-    /// Where the Character Viewer has no table (earlier macOS), TeX2img's own Japanese names (UnicodeBlocks.strings)
-    /// are used; the name itself where neither has the block.
-    static func localizedName(_ block: String) -> String {
-        if cachedTranslations == nil {
-            let language = tableLanguage ?? Bundle.main.preferredLocalizations.first ?? "en"
-            var table = translations(path: tablePath ?? characterViewerTable, language: language)
-            if table.isEmpty, tablePath == nil, let path = Bundle.main.path(forResource: "UnicodeBlocks", ofType: "strings"),
-               let own = NSDictionary(contentsOfFile: path) as? [String: Any] {
-                table = keyed(own)
+/// The code points of a string; an unpaired surrogate stands for itself.
+private func codePoints(_ string: NSString) -> [UInt32] {
+    var codePoints: [UInt32] = []
+    let length = string.length
+    var i = 0
+    while i < length {
+        let unit = string.character(at: i)
+        var c = UInt32(unit)
+        var units = 1
+        if UTF16.isLeadSurrogate(unit), i + 1 < length {
+            let low = string.character(at: i + 1)
+            if UTF16.isTrailSurrogate(low) {
+                c = 0x10000 + ((UInt32(unit) - 0xD800) << 10) + (UInt32(low) - 0xDC00)
+                units = 2
             }
-            cachedTranslations = table
         }
-        return cachedTranslations?[key(block)] ?? block
+        codePoints.append(c)
+        i += units
     }
+    return codePoints
+}
+
+/// The string of one code point; empty for a surrogate on its own.
+private func string(ofCodePoint c: UInt32) -> String {
+    Unicode.Scalar(c).map { String(Character($0)) } ?? ""
+}
+
+private func codePointText(_ c: UInt32) -> String {
+    String(format: "U+%04X", c)
+}
+
+/// "(U+D83D U+DE00)" for a code point outside the Basic Multilingual Plane, nil inside it.
+private func surrogatesText(_ c: UInt32) -> String? {
+    guard c > 0xFFFF else { return nil }
+    let offset = c - 0x10000
+    return String(format: "(U+%04X U+%04X)", 0xD800 + (offset >> 10), 0xDC00 + (offset & 0x3FF))
+}
+
+/// The symbol of the Control Pictures block that stands for a C0 control character or DELETE, or 0.
+private func controlPicture(_ c: UInt32) -> UInt32 {
+    if c < 0x20 { return 0x2400 + c }
+    if c == 0x7F { return 0x2421 }
+    return 0
+}
+
+/// The general category of a code point (a UCharCategory value).
+private func generalCategory(_ c: UInt32) -> Int32 {
+    Int32(u_charType(UChar32(bitPattern: c)))
+}
+
+private func icuName(_ c: UInt32, _ choice: UCharNameChoice) -> String? {
+    var buffer = [CChar](repeating: 0, count: 256)
+    var error = U_ZERO_ERROR
+    let length = u_charName(UChar32(bitPattern: c), choice, &buffer, Int32(buffer.count), &error)
+    guard error.rawValue <= U_ZERO_ERROR.rawValue, length > 0 else { return nil }
+    return String(decoding: buffer[0..<Int(length)].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+}
+
+/// The name of a code point. A corrected name (NameAliases.txt) wins over the original one. Control characters have
+/// no name in Unicode: a C0 control or DELETE is named after its symbol in the Control Pictures block ("SYMBOL FOR
+/// LINE FEED" gives "LINE FEED"), any other control by the label ICU gives it ("<control-0085>"). Nil for code points
+/// that have no name at all (private use, unassigned).
+private func characterName(_ c: UInt32) -> String? {
+    if let name = icuName(c, U_CHAR_NAME_ALIAS) ?? icuName(c, U_UNICODE_CHAR_NAME) { return name }
+    let picture = controlPicture(c)
+    let pictureName = picture != 0 ? icuName(picture, U_UNICODE_CHAR_NAME) : nil
+    if let pictureName, pictureName.hasPrefix("SYMBOL FOR ") { return String(pictureName.dropFirst("SYMBOL FOR ".count)) }
+    if generalCategory(c) == Int32(U_CONTROL_CHAR.rawValue) { return icuName(c, U_EXTENDED_CHAR_NAME) }
+    return nil
+}
+
+/// "Lowercase Letter (Ll)": the long and short names of the general category, as ICU spells them.
+private func categoryText(_ c: UInt32) -> String {
+    let category = generalCategory(c)
+    let longName = u_getPropertyValueName(UCHAR_GENERAL_CATEGORY, category, U_LONG_PROPERTY_NAME).map { String(cString: $0) } ?? ""
+    let shortName = u_getPropertyValueName(UCHAR_GENERAL_CATEGORY, category, U_SHORT_PROPERTY_NAME).map { String(cString: $0) } ?? "?"
+    return "\(longName.replacingOccurrences(of: "_", with: " ")) (\(shortName))"
+}
+
+/// "Unicode 6.1": the version that added the code point; nil for an unassigned one.
+private func versionText(_ c: UInt32) -> String? {
+    var age: UVersionInfo = (0, 0, 0, 0)
+    u_charAge(UChar32(bitPattern: c), &age)
+    guard age.0 != 0 || age.1 != 0 else { return nil }
+    var version = [CChar](repeating: 0, count: Int(U_MAX_VERSION_STRING_LENGTH))
+    withUnsafePointer(to: &age) { pointer in
+        pointer.withMemoryRebound(to: UInt8.self, capacity: 4) { u_versionToString($0, &version) }
+    }
+    return "Unicode \(String(cString: version))"
+}
+
+private func hasBinaryProperty(_ c: UInt32, _ property: UProperty) -> Bool {
+    u_hasBinaryProperty(UChar32(bitPattern: c), property) != 0
+}
+
+/// Emoji_Modifier, which the ICU headers of TeX2img (ICU 55) do not name yet; the system's ICU knows it.
+private let emojiModifierProperty = UProperty(rawValue: 59)
+
+/// What the second code point of a pair does to the first: the style a variation selector asks for, or the skin
+/// tone of an emoji modifier; nil for any other code point.
+private func modifierDescription(_ c: UInt32) -> String? {
+    if hasBinaryProperty(c, UCHAR_VARIATION_SELECTOR) {
+        if c == 0xFE0E { return NSLocalizedString("Text Style", comment: "Character Info: what the variation selector U+FE0E asks for") }
+        if c == 0xFE0F { return NSLocalizedString("Emoji Style", comment: "Character Info: what the variation selector U+FE0F asks for") }
+        return NSLocalizedString("Variant", comment: "Character Info: what any other variation selector asks for")
+    }
+    if hasBinaryProperty(c, emojiModifierProperty) {
+        switch c {
+        case 0x1F3FB: return NSLocalizedString("Skin Tone I-II", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-1-2")
+        case 0x1F3FC: return NSLocalizedString("Skin Tone III", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-3")
+        case 0x1F3FD: return NSLocalizedString("Skin Tone IV", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-4")
+        case 0x1F3FE: return NSLocalizedString("Skin Tone V", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-5")
+        case 0x1F3FF: return NSLocalizedString("Skin Tone VI", comment: "Character Info: EMOJI MODIFIER FITZPATRICK TYPE-6")
+        default: break
+        }
+    }
+    return nil
+}
+
+/// The text drawn for a character: control characters and SPACE by their symbols in Control Pictures (`pictured` is
+/// then true), a combining mark on its own on a dotted circle, anything else as it is.
+private func drawnText(_ character: NSString) -> (text: String, pictured: Bool) {
+    let codePoints = codePoints(character)
+    var drawn = ""
+    var every = true
+    for c in codePoints {
+        let picture = c == 0x20 ? 0x2420 : controlPicture(c)
+        drawn += string(ofCodePoint: picture != 0 ? picture : c)
+        if picture == 0 { every = false }
+    }
+    if !every, let first = codePoints.first {
+        let category = generalCategory(first)
+        if [U_NON_SPACING_MARK, U_ENCLOSING_MARK, U_COMBINING_SPACING_MARK].contains(where: { Int32($0.rawValue) == category }) {
+            drawn = "◌" + drawn
+        }
+    }
+    return (drawn, !codePoints.isEmpty && every)
+}
+
+// MARK: - Plural forms
+
+/// The locale whose plural rules the counts follow: the language of the interface. The numbers themselves are
+/// written as SelectionCounting.formattedNumber writes them.
+private func countsLocale() -> Locale {
+    var language = Bundle.main.preferredLocalizations.first ?? ""
+    if language.isEmpty || language == "Base" { language = "en" }
+    return Locale(identifier: language)
+}
+
+func countsText(_ counts: MyGlyphPopoverController.Counts) -> String {
+    let countsFormat = NSLocalizedString("%1$@ characters, %2$@ words, %3$@ lines", comment: "Character Info: the numbers of several characters")
+    return String(format: countsFormat, locale: countsLocale(),
+                  SelectionCounting.formattedNumber(counts.characters), SelectionCounting.formattedNumber(counts.words),
+                  SelectionCounting.formattedNumber(counts.lines),
+                  Int32(clamping: counts.characters), Int32(clamping: counts.words), Int32(clamping: counts.lines))
+}
+
+func consistingText(_ count: Int) -> String {
+    let consistingFormat = NSLocalizedString("<a character consisting of %1$@ code points>",
+                                             comment: "Character Info: the name line of a character made of several code points")
+    return String(format: consistingFormat, locale: countsLocale(), SelectionCounting.formattedNumber(count), Int32(clamping: count))
 }
 
 // MARK: - Counting
@@ -260,252 +335,365 @@ enum SelectionCounting {
         }
         return lines.count
     }
-}
 
-// MARK: - Unicode properties
+    private static let numberFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = .autoupdatingCurrent
+        return formatter
+    }()
 
-private func codePointString(_ c: UInt32) -> String { String(format: "U+%04X", c) }
-
-/// "(U+D83D U+DE00)" for a code point that UTF-16 writes as a surrogate pair.
-private func surrogatesString(_ c: UInt32) -> String? {
-    guard (0x10000...0x10FFFF).contains(c) else { return nil }
-    let value = c - 0x10000
-    return String(format: "(U+%04X U+%04X)", 0xD800 + (value >> 10), 0xDC00 + (value & 0x3FF))
-}
-
-/// The names of the control characters (NameAliases.txt), which have no Unicode name.
-private func controlCharacterName(_ c: UInt32) -> String? {
-    guard c < 0x20 || c == 0x7F || (0x80...0x9F).contains(c) else { return nil }
-    return NSString.controlCharacterName(withCharacter: unichar(c))
-}
-
-private func icuName(_ c: UInt32, _ choice: UCharNameChoice) -> String? {
-    var buffer = [CChar](repeating: 0, count: 256)
-    var error = U_ZERO_ERROR
-    let length = u_charName(Int32(c), choice, &buffer, Int32(buffer.count), &error)
-    guard error.rawValue <= U_ZERO_ERROR.rawValue, length > 0 else { return nil }
-    return String(cString: buffer)
-}
-
-/// The Unicode name (its correction, where Unicode corrected it), the name of a control character, or nil,
-/// as for a private-use or unassigned code point.
-private func scalarName(_ c: UInt32) -> String? {
-    guard c <= 0x10FFFF else { return nil }
-    return icuName(c, U_CHAR_NAME_ALIAS) ?? icuName(c, U_UNICODE_CHAR_NAME) ?? controlCharacterName(c)
-}
-
-/// What a variation selector or an emoji skin tone modifier does to the code point before it.
-private func variantDescription(_ c: UInt32) -> String? {
-    switch c {
-    case 0xFE0E: return NSLocalizedString("Text Style", comment: "")
-    case 0xFE0F: return NSLocalizedString("Emoji Style", comment: "")
-    case 0x1F3FB: return NSLocalizedString("Skin Tone I-II", comment: "")
-    case 0x1F3FC: return NSLocalizedString("Skin Tone III", comment: "")
-    case 0x1F3FD: return NSLocalizedString("Skin Tone IV", comment: "")
-    case 0x1F3FE: return NSLocalizedString("Skin Tone V", comment: "")
-    case 0x1F3FF: return NSLocalizedString("Skin Tone VI", comment: "")
-    default:
-        guard c <= 0x10FFFF, u_hasBinaryProperty(Int32(c), UCHAR_VARIATION_SELECTOR) != 0 else { return nil }
-        return NSLocalizedString("Variant", comment: "")
+    /// A count with the grouping of the current locale ("1,234"), as TeXShop's status bar writes it.
+    static func formattedNumber(_ value: Int) -> String {
+        numberFormatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 }
 
-/// The control picture (U+2400...) that stands for an invisible control character or the space.
-private func pictureCharacter(_ c: UInt32) -> String? {
-    if c <= 0x20 { return String(UnicodeScalar(0x2400 + c)!) }
-    if c == 0x7F { return "␡" }
-    return nil
-}
+// MARK: - Unicode blocks
 
-/// "Lowercase Letter (Ll)": the general category, by its long and short names.
-private func categoryString(_ c: UInt32) -> String? {
-    let category = Int32(u_charType(Int32(c)))
-    guard let long = u_getPropertyValueName(UCHAR_GENERAL_CATEGORY, category, U_LONG_PROPERTY_NAME),
-          let short = u_getPropertyValueName(UCHAR_GENERAL_CATEGORY, category, U_SHORT_PROPERTY_NAME) else { return nil }
-    return "\(String(cString: long).replacingOccurrences(of: "_", with: " ")) (\(String(cString: short)))"
-}
+/// The names of the Unicode blocks: the English name of Blocks.txt from ICU, and the name the Character Viewer of
+/// macOS gives it in the language of the interface.
+enum UnicodeBlocks {
+    /// The names of Blocks.txt of the Unicode Character Database (Unicode 17.0), the English names of the blocks.
+    /// ICU names a block by its property value alias ("Latin_1_Supplement"), which matches one of these when
+    /// spaces, hyphens, underscores and case are ignored.
+    static let names: [String] = [
+        "Adlam", "Aegean Numbers", "Ahom", "Alchemical Symbols", "Alphabetic Presentation Forms",
+        "Anatolian Hieroglyphs", "Ancient Greek Musical Notation", "Ancient Greek Numbers", "Ancient Symbols",
+        "Arabic", "Arabic Extended-A", "Arabic Extended-B", "Arabic Extended-C",
+        "Arabic Mathematical Alphabetic Symbols", "Arabic Presentation Forms-A", "Arabic Presentation Forms-B",
+        "Arabic Supplement", "Armenian", "Arrows", "Avestan", "Balinese", "Bamum", "Bamum Supplement", "Basic Latin",
+        "Bassa Vah", "Batak", "Bengali", "Beria Erfe", "Bhaiksuki", "Block Elements", "Bopomofo", "Bopomofo Extended",
+        "Box Drawing", "Brahmi", "Braille Patterns", "Buginese", "Buhid", "Byzantine Musical Symbols", "Carian",
+        "Caucasian Albanian", "Chakma", "Cham", "Cherokee", "Cherokee Supplement", "Chess Symbols", "Chorasmian",
+        "CJK Compatibility", "CJK Compatibility Forms", "CJK Compatibility Ideographs",
+        "CJK Compatibility Ideographs Supplement", "CJK Radicals Supplement", "CJK Strokes",
+        "CJK Symbols and Punctuation", "CJK Unified Ideographs", "CJK Unified Ideographs Extension A",
+        "CJK Unified Ideographs Extension B", "CJK Unified Ideographs Extension C",
+        "CJK Unified Ideographs Extension D", "CJK Unified Ideographs Extension E",
+        "CJK Unified Ideographs Extension F", "CJK Unified Ideographs Extension G",
+        "CJK Unified Ideographs Extension H", "CJK Unified Ideographs Extension I",
+        "CJK Unified Ideographs Extension J", "Combining Diacritical Marks", "Combining Diacritical Marks Extended",
+        "Combining Diacritical Marks for Symbols", "Combining Diacritical Marks Supplement", "Combining Half Marks",
+        "Common Indic Number Forms", "Control Pictures", "Coptic", "Coptic Epact Numbers", "Counting Rod Numerals",
+        "Cuneiform", "Cuneiform Numbers and Punctuation", "Currency Symbols", "Cypriot Syllabary", "Cypro-Minoan",
+        "Cyrillic", "Cyrillic Extended-A", "Cyrillic Extended-B", "Cyrillic Extended-C", "Cyrillic Extended-D",
+        "Cyrillic Supplement", "Deseret", "Devanagari", "Devanagari Extended", "Devanagari Extended-A", "Dingbats",
+        "Dives Akuru", "Dogra", "Domino Tiles", "Duployan", "Early Dynastic Cuneiform",
+        "Egyptian Hieroglyph Format Controls", "Egyptian Hieroglyphs", "Egyptian Hieroglyphs Extended-A", "Elbasan",
+        "Elymaic", "Emoticons", "Enclosed Alphanumeric Supplement", "Enclosed Alphanumerics",
+        "Enclosed CJK Letters and Months", "Enclosed Ideographic Supplement", "Ethiopic", "Ethiopic Extended",
+        "Ethiopic Extended-A", "Ethiopic Extended-B", "Ethiopic Supplement", "Garay", "General Punctuation",
+        "Geometric Shapes", "Geometric Shapes Extended", "Georgian", "Georgian Extended", "Georgian Supplement",
+        "Glagolitic", "Glagolitic Supplement", "Gothic", "Grantha", "Greek and Coptic", "Greek Extended", "Gujarati",
+        "Gunjala Gondi", "Gurmukhi", "Gurung Khema", "Halfwidth and Fullwidth Forms", "Hangul Compatibility Jamo",
+        "Hangul Jamo", "Hangul Jamo Extended-A", "Hangul Jamo Extended-B", "Hangul Syllables", "Hanifi Rohingya",
+        "Hanunoo", "Hatran", "Hebrew", "High Private Use Surrogates", "High Surrogates", "Hiragana",
+        "Ideographic Description Characters", "Ideographic Symbols and Punctuation", "Imperial Aramaic",
+        "Indic Siyaq Numbers", "Inscriptional Pahlavi", "Inscriptional Parthian", "IPA Extensions", "Javanese",
+        "Kaithi", "Kaktovik Numerals", "Kana Extended-A", "Kana Extended-B", "Kana Supplement", "Kanbun",
+        "Kangxi Radicals", "Kannada", "Katakana", "Katakana Phonetic Extensions", "Kawi", "Kayah Li", "Kharoshthi",
+        "Khitan Small Script", "Khmer", "Khmer Symbols", "Khojki", "Khudawadi", "Kirat Rai", "Lao",
+        "Latin Extended Additional", "Latin Extended-A", "Latin Extended-B", "Latin Extended-C", "Latin Extended-D",
+        "Latin Extended-E", "Latin Extended-F", "Latin Extended-G", "Latin-1 Supplement", "Lepcha",
+        "Letterlike Symbols", "Limbu", "Linear A", "Linear B Ideograms", "Linear B Syllabary", "Lisu",
+        "Lisu Supplement", "Low Surrogates", "Lycian", "Lydian", "Mahajani", "Mahjong Tiles", "Makasar", "Malayalam",
+        "Mandaic", "Manichaean", "Marchen", "Masaram Gondi", "Mathematical Alphanumeric Symbols",
+        "Mathematical Operators", "Mayan Numerals", "Medefaidrin", "Meetei Mayek", "Meetei Mayek Extensions",
+        "Mende Kikakui", "Meroitic Cursive", "Meroitic Hieroglyphs", "Miao", "Miscellaneous Mathematical Symbols-A",
+        "Miscellaneous Mathematical Symbols-B", "Miscellaneous Symbols", "Miscellaneous Symbols and Arrows",
+        "Miscellaneous Symbols and Pictographs", "Miscellaneous Symbols Supplement", "Miscellaneous Technical",
+        "Modi", "Modifier Tone Letters", "Mongolian", "Mongolian Supplement", "Mro", "Multani", "Musical Symbols",
+        "Myanmar", "Myanmar Extended-A", "Myanmar Extended-B", "Myanmar Extended-C", "Nabataean", "Nag Mundari",
+        "Nandinagari", "New Tai Lue", "Newa", "NKo", "Number Forms", "Nushu", "Nyiakeng Puachue Hmong", "Ogham",
+        "Ol Chiki", "Ol Onal", "Old Hungarian", "Old Italic", "Old North Arabian", "Old Permic", "Old Persian",
+        "Old Sogdian", "Old South Arabian", "Old Turkic", "Old Uyghur", "Optical Character Recognition", "Oriya",
+        "Ornamental Dingbats", "Osage", "Osmanya", "Ottoman Siyaq Numbers", "Pahawh Hmong", "Palmyrene",
+        "Pau Cin Hau", "Phags-pa", "Phaistos Disc", "Phoenician", "Phonetic Extensions",
+        "Phonetic Extensions Supplement", "Playing Cards", "Private Use Area", "Psalter Pahlavi", "Rejang",
+        "Rumi Numeral Symbols", "Runic", "Samaritan", "Saurashtra", "Sharada", "Sharada Supplement", "Shavian",
+        "Shorthand Format Controls", "Siddham", "Sidetic", "Sinhala", "Sinhala Archaic Numbers",
+        "Small Form Variants", "Small Kana Extension", "Sogdian", "Sora Sompeng", "Soyombo",
+        "Spacing Modifier Letters", "Specials", "Sundanese", "Sundanese Supplement", "Sunuwar",
+        "Superscripts and Subscripts", "Supplemental Arrows-A", "Supplemental Arrows-B", "Supplemental Arrows-C",
+        "Supplemental Mathematical Operators", "Supplemental Punctuation", "Supplemental Symbols and Pictographs",
+        "Supplementary Private Use Area-A", "Supplementary Private Use Area-B", "Sutton SignWriting", "Syloti Nagri",
+        "Symbols and Pictographs Extended-A", "Symbols for Legacy Computing",
+        "Symbols for Legacy Computing Supplement", "Syriac", "Syriac Supplement", "Tagalog", "Tagbanwa", "Tags",
+        "Tai Le", "Tai Tham", "Tai Viet", "Tai Xuan Jing Symbols", "Tai Yo", "Takri", "Tamil", "Tamil Supplement",
+        "Tangsa", "Tangut", "Tangut Components", "Tangut Components Supplement", "Tangut Supplement", "Telugu",
+        "Thaana", "Thai", "Tibetan", "Tifinagh", "Tirhuta", "Todhri", "Tolong Siki", "Toto",
+        "Transport and Map Symbols", "Tulu-Tigalari", "Ugaritic", "Unified Canadian Aboriginal Syllabics",
+        "Unified Canadian Aboriginal Syllabics Extended", "Unified Canadian Aboriginal Syllabics Extended-A", "Vai",
+        "Variation Selectors", "Variation Selectors Supplement", "Vedic Extensions", "Vertical Forms", "Vithkuqi",
+        "Wancho", "Warang Citi", "Yezidi", "Yi Radicals", "Yi Syllables", "Yijing Hexagram Symbols",
+        "Zanabazar Square", "Znamenny Musical Notation",
+    ]
 
-/// "Unicode 1.1": the version of Unicode that added the code point, or nil if none did.
-private func versionString(_ c: UInt32) -> String? {
-    var age = [UInt8](repeating: 0, count: 4)
-    u_charAge(Int32(c), &age)
-    guard age[0] != 0 || age[1] != 0 else { return nil }
-    return "Unicode \(age[0]).\(age[1])"
-}
+    private static let characterViewerTable = "/System/Library/Input Methods/CharacterPalette.app/Contents/Resources/UnicodeBlocks_Title.loctable"
 
-/// The code points of a string; a lone surrogate is a code point of its own.
-private func codePoints(_ string: String) -> [UInt32] {
-    let text = string as NSString
-    var points: [UInt32] = []
-    var index = 0
-    while index < text.length {
-        let c = text.character(at: index)
-        if CFStringIsSurrogateHighCharacter(c), index + 1 < text.length, CFStringIsSurrogateLowCharacter(text.character(at: index + 1)) {
-            points.append(CFStringGetLongCharacterForSurrogatePair(c, text.character(at: index + 1)))
-            index += 2
-        } else {
-            points.append(UInt32(c))
-            index += 1
+    private static func looseName(_ name: String) -> String {
+        String(name.filter { $0 != " " && $0 != "_" && $0 != "-" }).lowercased()
+    }
+
+    private static let namesByLooseName: [String: String] = {
+        var byLooseName: [String: String] = [:]
+        for name in names { byLooseName[looseName(name)] = name }
+        return byLooseName
+    }()
+
+    /// The name in Blocks.txt of the Unicode block of a code point, such as "Latin-1 Supplement", or nil outside
+    /// every block. The block comes from ICU.
+    static func name(of codePoint: UInt32) -> String? {
+        guard codePoint <= 0x10FFFF else { return nil }
+        let block = ublock_getCode(UChar32(bitPattern: codePoint))
+        guard block != UBLOCK_NO_BLOCK, block != UBLOCK_INVALID_CODE,
+              let alias = u_getPropertyValueName(UCHAR_BLOCK, Int32(block.rawValue), U_LONG_PROPERTY_NAME) else { return nil }
+        let icuName = String(cString: alias)
+        // A block newer than the list keeps ICU's name, with spaces.
+        return namesByLooseName[looseName(icuName)] ?? icuName.replacingOccurrences(of: "_", with: " ")
+    }
+
+    /// The key under which the Character Viewer's table holds a block name: letters and digits in lower case, with its
+    /// abbreviations spelled out ("CJK Unified Ideographs Ext. J", "Arabic Math Alphabetic Symbols",
+    /// "CJK Compatibility Ideographs Supp.", "Ideographic Desc. Characters"); "N'Ko" is "nko".
+    static func key(_ name: String) -> String {
+        var spelled = name.lowercased()
+        for (short, full) in [(#"\bext\."#, "extension"), (#"\bsupp\."#, "supplement"), (#"\bdesc\."#, "description"), (#"\bmath\b"#, "mathematical")] {
+            spelled = spelled.replacingOccurrences(of: short, with: full, options: .regularExpression)
         }
+        return String(String.UnicodeScalarView(spelled.unicodeScalars.filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) }))
     }
-    return points
-}
 
-private func string(ofCodePoint c: UInt32) -> String {
-    if let scalar = UnicodeScalar(c) { return String(scalar) }
-    return NSString(characters: [unichar(truncatingIfNeeded: c)], length: 1) as String
+    /// The language of the Character Viewer's table for a language of the interface: pt is Brazilian Portuguese.
+    private static func tableLanguage(for language: String) -> String {
+        let languages = ["Base": "en", "en": "en", "pt": "pt_BR", "pt-BR": "pt_BR", "pt_BR": "pt_BR", "pt-PT": "pt_PT", "pt_PT": "pt_PT",
+                         "zh_CN": "zh_CN", "zh-Hans": "zh_CN", "zh-CN": "zh_CN"]
+        return languages[language] ?? language.replacingOccurrences(of: "-", with: "_")
+    }
+
+    /// The names of a language in a table of the Character Viewer's format ({language: {block name: name}}), by key;
+    /// empty for a missing or unreadable file or language.
+    static func translations(path: String, language: String) -> [String: String] {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+              let table = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let names = table[tableLanguage(for: language)] as? [String: Any] else { return [:] }
+        var translations: [String: String] = [:]
+        for (name, value) in names {
+            if let value = value as? String, !value.isEmpty { translations[key(name)] = value }
+        }
+        return translations
+    }
+
+    /// For tests: the table and the language to read instead of the Character Viewer's and the interface's (nil for those).
+    static var tablePath: String? { didSet { cachedTranslations = nil } }
+    static var tableLanguage: String? { didSet { cachedTranslations = nil } }
+    private static var cachedTranslations: [String: String]?
+
+    /// The name of a block (as `name(of:)` gives it) in the language of the interface, as the Character Viewer of
+    /// macOS names it (its table, read once), or the name itself where the table, the language or the block is missing.
+    static func localizedName(_ block: String) -> String {
+        if cachedTranslations == nil {
+            cachedTranslations = translations(path: tablePath ?? characterViewerTable,
+                                              language: tableLanguage ?? Bundle.main.preferredLocalizations.first ?? "en")
+        }
+        return cachedTranslations?[key(block)] ?? block
+    }
 }
 
 // MARK: - Views
 
-/// The large glyph, centered on what it draws, as CotEditor's CharacterField does: a tall stack of marks is not
-/// cut off by the line height.
-private final class GlyphView: NSView {
-    var glyph = NSAttributedString()
-    var bordered = false
+/// The rectangle a line covers from its origin on the baseline: its advance, ascent and descent, and the bounds of
+/// the paths of its glyphs, which reach beyond them for stacked marks.
+private func lineCoverage(_ string: NSAttributedString) -> CGRect {
+    let line = CTLineCreateWithAttributedString(string)
+    let typographic = CTLineGetBoundsWithOptions(line, [])
+    let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+    if ink.isNull || ink.isEmpty { return typographic }
+    return typographic.union(ink)
+}
 
-    override var isFlipped: Bool { true }
-    private var typographicBounds: NSRect { glyph.boundingRect(with: .zero, options: []) }
-    private var inkBounds: NSRect { glyph.boundingRect(with: .zero, options: .usesDeviceMetrics) }
+private func glyphString(_ text: String, pointSize: CGFloat, color: NSColor) -> NSAttributedString {
+    NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: color])
+}
+
+/// A glyph drawn in the middle of a box that holds all of its ink and its line height: spaces, stacked combining
+/// marks and tall glyphs keep a margin on every side. A glyph larger than the largest box is drawn smaller.
+final class CharacterGlyphView: NSView {
+    /// What is drawn, with its font and color.
+    let glyph: NSAttributedString
+    private let covered: CGRect
+    private let boxSize: NSSize
+
+    init(character: NSString, pointSize: CGFloat, minimumBox minimum: CGFloat, maximumBox maximum: CGFloat) {
+        let (text, pictured) = drawnText(character)
+        let color: NSColor = pictured ? .tertiaryLabelColor : .labelColor
+        var pointSize = pointSize
+        var glyph = glyphString(text, pointSize: pointSize, color: color)
+        var covered = lineCoverage(glyph)
+        let room = maximum - 2 * Info.glyphPadding
+        // Fonts do not always scale in proportion (fallback fonts, hinting): shrink until it fits.
+        var round = 0
+        while round < 8 && max(covered.width, covered.height) > room {
+            let largest = max(covered.width, covered.height)
+            pointSize = max(1, pointSize * room / largest * (round > 0 ? 0.95 : 1))
+            glyph = glyphString(text, pointSize: pointSize, color: color)
+            covered = lineCoverage(glyph)
+            round += 1
+        }
+        self.glyph = glyph
+        self.covered = covered
+        boxSize = NSSize(width: max(minimum, ceil(covered.width) + 2 * Info.glyphPadding),
+                         height: max(minimum, ceil(covered.height) + 2 * Info.glyphPadding))
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+            setContentHuggingPriority(.required, for: orientation)
+            setContentCompressionResistancePriority(.required, for: orientation)
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(character as String)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
 
     override var intrinsicContentSize: NSSize {
-        let ink = inkBounds
-        return NSSize(width: ceil(ink.width), height: ceil(max(ink.height, typographicBounds.height)))
+        boxSize
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if bordered {
-            NSColor.separatorColor.setStroke()
-            NSBezierPath.stroke(bounds.insetBy(dx: 0.5, dy: 0.5))
-        }
-        let ink = inkBounds, typographic = typographicBounds
-        let point: NSPoint
-        if ink.isEmpty {
-            // Nothing to center on, such as a space: center the line.
-            point = NSPoint(x: bounds.midX - typographic.width / 2, y: bounds.midY - typographic.height / 2)
-        } else {
-            // The top left of the line, from the top left of the ink centered in the view.
-            point = NSPoint(x: bounds.midX - ink.width / 2 - ink.minX, y: bounds.midY - ink.height / 2 + ink.maxY - typographic.maxY)
-        }
-        glyph.draw(at: point)
+        guard glyph.length > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let drawn = NSMutableAttributedString(attributedString: glyph)
+        // The color is set on the context below, resolved in the appearance of the view.
+        drawn.addAttribute(NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String), value: true,
+                           range: NSRange(location: 0, length: drawn.length))
+        let line = CTLineCreateWithAttributedString(drawn)
+        context.saveGState()
+        let color = glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? .labelColor
+        color.setFill()
+        context.textMatrix = .identity
+        let x = bounds.midX - covered.midX
+        let y = bounds.midY - covered.midY
+        context.textPosition = CGPoint(x: x.rounded(), y: y.rounded())
+        CTLineDraw(line, context)
+        context.restoreGState()
     }
-
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
-    override func accessibilityValue() -> Any? { glyph.string }
 }
 
-/// "deprecated", outlined, after the code point of a character that Unicode deprecates.
-private final class Badge: NSView {
-    let label: NSTextField
-
-    init(title: String, font: NSFont) {
-        label = NSTextField(labelWithString: title)
-        super.init(frame: .zero)
-        label.font = font
-        label.textColor = .secondaryLabelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
-            label.topAnchor.constraint(equalTo: topAnchor),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override var firstBaselineOffsetFromTop: CGFloat { label.firstBaselineOffsetFromTop }
-    override var lastBaselineOffsetFromBottom: CGFloat { label.lastBaselineOffsetFromBottom }
-
+/// A rounded frame around a short word.
+private final class InfoBadge: NSView {
     override func draw(_ dirtyRect: NSRect) {
+        let frame = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Info.badgeRadius, yRadius: Info.badgeRadius)
+        frame.lineWidth = 1
         NSColor.secondaryLabelColor.setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3).stroke()
+        frame.stroke()
     }
 }
 
-/// The code points of several characters, broken into lines between them, not inside "U+...".
-private final class CodePointsTextStorage: NSTextStorage {
-    private let contents: NSMutableAttributedString
-
-    init(codePoints attributedString: NSAttributedString) {
-        contents = NSMutableAttributedString(attributedString: attributedString)
-        super.init()
+private func infoLabel(_ text: String, font: NSFont, color: NSColor, identifier: String) -> NSTextField {
+    let field = NSTextField(labelWithString: text)
+    field.font = font
+    field.textColor = color
+    field.identifier = NSUserInterfaceItemIdentifier(identifier)
+    field.translatesAutoresizingMaskIntoConstraints = false
+    // Never squeezed: the popover grows to show the whole text.
+    for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+        field.setContentCompressionResistancePriority(.required, for: orientation)
     }
+    return field
+}
 
-    override init() {
-        contents = NSMutableAttributedString()
-        super.init()
+/// Sets the text of a label; when it is wider than `width`, the label wraps at that width instead.
+private func setInfoText(_ field: NSTextField, _ text: String, width: CGFloat) {
+    field.stringValue = text
+    field.usesSingleLineMode = true
+    field.cell?.wraps = false
+    field.lineBreakMode = .byClipping
+    field.preferredMaxLayoutWidth = 0
+    let natural = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude,
+                                                               height: CGFloat.greatestFiniteMagnitude)).width ?? 0)
+    let wraps = natural > width
+    field.maximumNumberOfLines = 1
+    if wraps {
+        field.maximumNumberOfLines = 0
+        field.usesSingleLineMode = false
+        field.cell?.wraps = true
+        field.lineBreakMode = .byWordWrapping
+        field.preferredMaxLayoutWidth = width
     }
+    field.invalidateIntrinsicContentSize()
+}
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-    required init?(pasteboardPropertyList propertyList: Any, ofType type: NSPasteboard.PasteboardType) { fatalError("not supported") }
-
-    override var string: String { contents.string }
-
-    override func attributes(at location: Int, effectiveRange range: NSRangePointer?) -> [NSAttributedString.Key: Any] {
-        contents.attributes(at: location, effectiveRange: range)
-    }
-
-    override func replaceCharacters(in range: NSRange, with str: String) {
-        contents.replaceCharacters(in: range, with: str)
-        edited(.editedCharacters, range: range, changeInLength: (str as NSString).length - range.length)
-    }
-
-    override func setAttributes(_ attrs: [NSAttributedString.Key: Any]?, range: NSRange) {
-        contents.setAttributes(attrs, range: range)
-        edited(.editedAttributes, range: range, changeInLength: 0)
-    }
-
-    // Lines break only after the two spaces between code points, so that "U+1F600 (U+D83D U+DE00)" stays on one line.
-    override func lineBreak(before index: Int, within aRange: NSRange) -> Int {
-        let separator = (string as NSString).range(of: "  ", options: .backwards, range: NSRange(location: aRange.location, length: index - aRange.location))
-        if separator.location != NSNotFound, NSMaxRange(separator) > aRange.location { return NSMaxRange(separator) }
-        return super.lineBreak(before: index, within: aRange)
-    }
+private func infoStack(_ orientation: NSUserInterfaceLayoutOrientation, _ alignment: NSLayoutConstraint.Attribute,
+                       _ spacing: CGFloat, _ views: [NSView]) -> NSStackView {
+    let stack = NSStackView(views: views)
+    stack.orientation = orientation
+    stack.alignment = alignment
+    stack.spacing = spacing
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    return stack
 }
 
 // MARK: - Controller
 
-final class MyGlyphPopoverController: NSViewController {
-    private static let inset: CGFloat = 14
-    private static let glyphFontSize: CGFloat = 64, glyphMinWidth: CGFloat = 64
-    private static let scalarGlyphFontSize: CGFloat = 28, scalarGlyphMinWidth: CGFloat = 30
-    // Longer names and values wrap at these widths, so that the popover stays narrow.
-    private static let nameMaxWidth: CGFloat = 360, scalarNameMaxWidth: CGFloat = 260, valueMaxWidth: CGFloat = 300
-    private static let tableColumnSpacing: CGFloat = 6
-    // The selection of several characters.
-    private static let multiWidth: CGFloat = 320, multiMaxCodePointsHeight: CGFloat = 300
+final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate {
+    /// The numbers of characters, words and lines of the selection.
+    struct Counts: Equatable {
+        var characters: Int
+        var words: Int
+        var lines: Int
+    }
 
-    /// The characters shown: those of every selected range, in order.
-    let character: String
-    let isSingleLetter: Bool
-    let counts: (characters: Int, words: Int, lines: Int)
+    /// The numbers of the selection (SelectionCounting).
+    let counts: Counts
+    /// The character shown on its own, or nil for several characters.
+    private let character: NSString?
+    /// The selected text of several characters.
+    private let selection: NSString
+    /// The code points of a character made of several, the open ones, and the view of each in the list.
+    private var listedCodePoints: [UInt32] = []
+    private var openCodePoints = IndexSet()
+    private var codePointRows: [NSStackView] = []
+    /// For every translated block name shown, by identifier: the names it switches between (translation, Unicode),
+    /// and the width at which it wraps.
+    private var blockNames: [String: (translation: String, unicode: String)] = [:]
+    private var blockWidths: [String: CGFloat] = [:]
+    /// Where each code point starts in the list of several characters: lines break only there.
+    private var codePointStarts = IndexSet()
     private weak var popover: NSPopover?
-    // What a click changed, kept while the views are built again: the code points opened ("scalar.N.") and the
-    // block names shown as Unicode names them (the identifiers of their fields).
-    private var openCodePoints = Set<String>()
-    private var unicodeBlockNames = Set<String>()
 
-    /// Character Info for the characters of the ranges of a text (the selected ranges of a text view); nil when
-    /// the ranges hold no character.
+    /// Character Info for the characters of `ranges` in `text` (the selected ranges of a text view), with the code
+    /// points of every range; nil when the ranges hold no character.
     init?(text: String, ranges: [NSRange]) {
         let text = text as NSString
-        var characters = 0, words = 0
-        var selected = ""
-        for range in ranges {
-            guard range.location <= text.length, range.length <= text.length - range.location else { return nil }
-            guard range.length > 0 else { continue }
-            characters += SelectionCounting.characters(text, range)
-            words += SelectionCounting.words(text, range)
-            selected += text.substring(with: range)
+        var selected: [NSRange] = []
+        let selection = NSMutableString()
+        for var range in ranges {
+            if range.location >= text.length || range.length == 0 { continue }
+            range.length = min(range.length, text.length - range.location)
+            selected.append(range)
+            // UTF-16 as it is: a surrogate on its own stays one.
+            var units = [unichar](repeating: 0, count: range.length)
+            text.getCharacters(&units, range: range)
+            CFStringAppendCharacters(selection as CFMutableString, units, range.length)
         }
-        guard characters > 0 else { return nil }
-        character = selected
-        isSingleLetter = characters == 1
-        counts = (characters, words, SelectionCounting.selectedLines(text, ranges))
+        guard !selected.isEmpty else { return nil }
+        let counts = Counts(characters: selected.reduce(0) { $0 + SelectionCounting.characters(text, $1) },
+                            words: selected.reduce(0) { $0 + SelectionCounting.words(text, $1) },
+                            lines: SelectionCounting.selectedLines(text, selected))
+        guard counts.characters > 0 else { return nil }
+        self.counts = counts
+        self.selection = NSString(string: selection)
+        character = counts.characters == 1 ? NSString(string: selection) : nil
         super.init(nibName: nil, bundle: nil)
+    }
+
+    /// Character Info for the characters of `range` in `text`.
+    convenience init?(text: String, range: NSRange) {
+        self.init(text: text, ranges: [range])
     }
 
     /// Character Info for the whole string.
@@ -513,309 +701,326 @@ final class MyGlyphPopoverController: NSViewController {
         self.init(text: character, ranges: [NSRange(location: 0, length: (character as NSString).length)])
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    // MARK: Building
-
-    private static var smallFont: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
-    private static var codePointFont: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
-
-    /// A label that shows its whole text: on one line, or wrapped at maxWidth when longer.
-    private static func label(_ text: String, font: NSFont, color: NSColor, maxWidth: CGFloat, selectable: Bool, identifier: String) -> NSTextField {
-        let field = NSTextField(labelWithString: text)
-        field.font = font
-        field.textColor = color
-        field.isSelectable = selectable
-        field.identifier = NSUserInterfaceItemIdentifier(identifier)
-        field.translatesAutoresizingMaskIntoConstraints = false
-        let wraps = (text as NSString).size(withAttributes: [.font: font]).width > maxWidth
-        field.lineBreakMode = wraps ? .byWordWrapping : .byClipping
-        field.usesSingleLineMode = !wraps
-        field.cell?.isScrollable = !wraps
-        field.cell?.wraps = wraps
-        field.maximumNumberOfLines = wraps ? 0 : 1
-        field.preferredMaxLayoutWidth = wraps ? maxWidth : 0
-        field.setContentCompressionResistancePriority(.required, for: .horizontal)
-        field.setContentCompressionResistancePriority(.required, for: .vertical)
-        return field
-    }
-
-    private static func glyphString(_ text: String, size: CGFloat, color: NSColor) -> NSAttributedString {
-        let system = NSFont.systemFont(ofSize: size)
-        let font = system.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? system
-        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
-    }
-
-    private static func stack(_ orientation: NSUserInterfaceLayoutOrientation, _ views: [NSView], spacing: CGFloat,
-                              alignment: NSLayoutConstraint.Attribute) -> NSStackView {
-        let stack = NSStackView(views: views)
-        stack.orientation = orientation
-        stack.spacing = spacing
-        stack.alignment = alignment
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        return stack
-    }
-
-    private static func glyphView(_ text: String, size: CGFloat, color: NSColor, minWidth: CGFloat, identifier: String) -> GlyphView {
-        let glyph = GlyphView()
-        glyph.glyph = glyphString(text, size: size, color: color)
-        glyph.identifier = NSUserInterfaceItemIdentifier(identifier)
-        glyph.translatesAutoresizingMaskIntoConstraints = false
-        glyph.widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth).isActive = true
-        for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
-            glyph.setContentHuggingPriority(.required, for: orientation)
-            glyph.setContentCompressionResistancePriority(.required, for: orientation)
-        }
-        return glyph
-    }
-
-    /// The table of a code point: the headings right-aligned in the secondary color, the values in the label color.
-    private func table(for c: UInt32, prefix: String, codePoint withCodePoint: Bool, version withVersion: Bool) -> NSGridView {
-        let font = Self.smallFont
-        // The values wrap where the table would be wider than the name may be.
-        let headings = ["Code Point:", "Block:", "Category:", "Version:"].map { NSLocalizedString($0, comment: "") }
-        let headingWidth = headings.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
-        let valueMaxWidth = min(Self.valueMaxWidth, Self.nameMaxWidth - headingWidth - Self.tableColumnSpacing)
-        var rows: [[NSView]] = []
-        func addRow(_ key: String, _ heading: String, _ value: NSView) {
-            let label = Self.label(NSLocalizedString(heading, comment: ""), font: font, color: .secondaryLabelColor, maxWidth: .greatestFiniteMagnitude,
-                                   selectable: false, identifier: prefix + key + ".label")
-            label.alignment = .right
-            rows.append([label, value])
-        }
-
-        if withCodePoint {
-            let text = [codePointString(c), surrogatesString(c)].compactMap { $0 }.joined(separator: " ")
-            var value: NSView = Self.label(text, font: Self.codePointFont, color: .labelColor, maxWidth: .greatestFiniteMagnitude,
-                                           selectable: true, identifier: prefix + "codePoint")
-            if c <= 0x10FFFF, u_hasBinaryProperty(Int32(c), UCHAR_DEPRECATED) != 0 {
-                let badge = Badge(title: NSLocalizedString("deprecated", comment: ""), font: font)
-                badge.identifier = NSUserInterfaceItemIdentifier(prefix + "deprecated")
-                badge.translatesAutoresizingMaskIntoConstraints = false
-                value = Self.stack(.horizontal, [value, badge], spacing: 6, alignment: .lastBaseline)
-            }
-            addRow("codePoint", "Code Point:", value)
-        }
-
-        let blockField: NSTextField
-        if let block = UnicodeBlocks.name(of: c) {
-            let localized = UnicodeBlocks.localizedName(block), identifier = prefix + "block"
-            // As in CotEditor, a click shows the name of Unicode, and another the translation again.
-            let showsUnicodeName = unicodeBlockNames.contains(identifier)
-            blockField = Self.label(showsUnicodeName ? block : localized, font: font, color: .labelColor, maxWidth: valueMaxWidth,
-                                    selectable: false, identifier: identifier)
-            if localized != block {
-                blockField.toolTip = showsUnicodeName ? localized : block
-                blockField.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(toggleBlockName(_:))))
-            }
-        } else {
-            blockField = Self.label(NSLocalizedString("No Block", comment: ""), font: font, color: .secondaryLabelColor, maxWidth: valueMaxWidth,
-                                    selectable: false, identifier: prefix + "block")
-        }
-        addRow("block", "Block:", blockField)
-
-        if let category = categoryString(c) {
-            addRow("category", "Category:", Self.label(category, font: font, color: .labelColor, maxWidth: valueMaxWidth,
-                                                        selectable: true, identifier: prefix + "category"))
-        }
-        if withVersion, let version = versionString(c) {
-            addRow("version", "Version:", Self.label(version, font: font, color: .labelColor, maxWidth: valueMaxWidth,
-                                                      selectable: true, identifier: prefix + "version"))
-        }
-
-        let grid = NSGridView(views: rows)
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        grid.rowSpacing = 3
-        grid.columnSpacing = Self.tableColumnSpacing
-        grid.rowAlignment = .lastBaseline
-        grid.column(at: 0).xPlacement = .trailing
-        grid.column(at: 1).xPlacement = .leading
-        // As wide as its columns, at the leading edge below the name.
-        grid.setContentHuggingPriority(NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultHigh.rawValue + 1), for: .horizontal)
-        return grid
-    }
-
-    @objc private func toggleBlockName(_ click: NSClickGestureRecognizer) {
-        guard let identifier = click.view?.identifier?.rawValue else { return }
-        if unicodeBlockNames.remove(identifier) == nil { unicodeBlockNames.insert(identifier) }
-        rebuild()
-    }
-
-    /// A row of the code points of a character: the disclosure triangle, the code point and its name; opened,
-    /// the glyph of the code point with its block and category.
-    private func row(for c: UInt32, index: Int) -> NSView {
-        let prefix = "scalar.\(index)."
-        let open = openCodePoints.contains(prefix)
-        let disclosure = NSButton(title: "", target: self, action: #selector(toggleCodePoint(_:)))
-        disclosure.bezelStyle = .disclosure
-        disclosure.setButtonType(.pushOnPushOff)
-        disclosure.state = open ? .on : .off
-        disclosure.controlSize = .small
-        disclosure.identifier = NSUserInterfaceItemIdentifier(prefix + "disclosure")
-        disclosure.translatesAutoresizingMaskIntoConstraints = false
-
-        let codePointField = Self.label(codePointString(c), font: Self.codePointFont, color: .labelColor, maxWidth: .greatestFiniteMagnitude,
-                                        selectable: true, identifier: prefix + "codePoint")
-        codePointField.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        var header: [NSView] = [disclosure, codePointField]
-        if let surrogates = surrogatesString(c) {
-            header.append(Self.label(surrogates, font: Self.codePointFont, color: .secondaryLabelColor, maxWidth: .greatestFiniteMagnitude,
-                                     selectable: true, identifier: prefix + "surrogates"))
-        }
-        if let name = scalarName(c) {
-            header.append(Self.label(name, font: .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium), color: .labelColor,
-                                     maxWidth: Self.scalarNameMaxWidth, selectable: true, identifier: prefix + "name"))
-        } else {
-            header.append(Self.label(NSLocalizedString("Unknown", comment: ""), font: Self.smallFont, color: .secondaryLabelColor,
-                                     maxWidth: .greatestFiniteMagnitude, selectable: false, identifier: prefix + "name"))
-        }
-        let headerStack = Self.stack(.horizontal, header, spacing: 4, alignment: .firstBaseline)
-        guard open else { return headerStack }
-
-        let picture = pictureCharacter(c)
-        let glyph = Self.glyphView(picture ?? string(ofCodePoint: c), size: Self.scalarGlyphFontSize,
-                                   color: picture != nil ? .tertiaryLabelColor : .labelColor, minWidth: Self.scalarGlyphMinWidth, identifier: prefix + "glyph")
-        glyph.bordered = true
-        let detail = Self.stack(.horizontal, [glyph, table(for: c, prefix: prefix, codePoint: false, version: false)], spacing: 8, alignment: .top)
-        detail.identifier = NSUserInterfaceItemIdentifier(prefix + "detail")
-        detail.edgeInsets = NSEdgeInsets(top: 2, left: 20, bottom: 6, right: 0)
-        return Self.stack(.vertical, [headerStack, detail], spacing: 0, alignment: .leading)
-    }
-
-    @objc private func toggleCodePoint(_ disclosure: NSButton) {
-        guard let identifier = disclosure.identifier?.rawValue else { return }
-        let prefix = String(identifier.dropLast("disclosure".count))
-        if disclosure.state == .on { openCodePoints.insert(prefix) } else { openCodePoints.remove(prefix) }
-        rebuild()
-    }
-
-    private func singleCharacterView() -> NSView {
-        let points = codePoints(character)
-        let first = points.first ?? 0
-        let variant = points.count == 2 ? variantDescription(points[1]) : nil
-        let complex = points.count > 1 && variant == nil
-
-        // The glyph, or the picture of an invisible control character or space.
-        let picture = points.count == 1 ? pictureCharacter(first) : nil
-        let glyph = Self.glyphView(picture ?? character, size: Self.glyphFontSize, color: picture != nil ? .tertiaryLabelColor : .labelColor,
-                                   minWidth: Self.glyphMinWidth, identifier: "glyph")
-
-        // The name of the code point, with what a variation selector or skin tone adds,
-        // or the number of code points of a character made of several.
-        let nameField: NSTextField
-        if complex {
-            let name = String(format: NSLocalizedString("<a letter consisting of %d characters>", comment: ""), Int32(points.count))
-            nameField = Self.label(name, font: .systemFont(ofSize: NSFont.systemFontSize), color: .labelColor, maxWidth: Self.nameMaxWidth,
-                                   selectable: true, identifier: "name")
-        } else if var name = scalarName(first) {
-            if let variant { name = "\(name) (\(variant))" }
-            nameField = Self.label(name, font: .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold), color: .labelColor,
-                                   maxWidth: Self.nameMaxWidth, selectable: true, identifier: "name")
-        } else {
-            nameField = Self.label(NSLocalizedString("Unknown", comment: ""), font: .systemFont(ofSize: NSFont.systemFontSize),
-                                   color: .secondaryLabelColor, maxWidth: Self.nameMaxWidth, selectable: false, identifier: "name")
-        }
-
-        let details = Self.stack(.vertical, [nameField], spacing: 0, alignment: .leading)
-        if !complex {
-            details.addArrangedSubview(table(for: first, prefix: "", codePoint: true, version: true))
-            details.setCustomSpacing(4, after: nameField)
-        }
-        if points.count > 1 {
-            // A little room between the rows, so that their lines of text do not touch.
-            let list = Self.stack(.vertical, points.enumerated().map { row(for: $1, index: $0) }, spacing: 1, alignment: .leading)
-            list.identifier = NSUserInterfaceItemIdentifier("scalars")
-            if let last = details.arrangedSubviews.last { details.setCustomSpacing(6, after: last) }
-            details.addArrangedSubview(list)
-        }
-        return Self.stack(.horizontal, [glyph, details], spacing: 8, alignment: .top)
-    }
-
-    private func multipleCharactersView() -> NSView {
-        let text = String(format: NSLocalizedString("%lu letters, %lu words, %lu lines", comment: ""), counts.characters, counts.words, counts.lines)
-        let countsField = Self.label(text, font: .systemFont(ofSize: NSFont.systemFontSize), color: .labelColor, maxWidth: Self.multiWidth,
-                                     selectable: true, identifier: "counts")
-        let list = codePoints(character).map { c in [codePointString(c), surrogatesString(c)].compactMap { $0 }.joined(separator: " ") }
-        let codes = NSAttributedString(string: list.joined(separator: "  "), attributes: [.font: Self.codePointFont, .foregroundColor: NSColor.labelColor])
-
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Self.multiWidth, height: 30))
-        scroll.identifier = NSUserInterfaceItemIdentifier("codePointsScroll")
-        scroll.drawsBackground = false
-        scroll.borderType = .noBorder
-        scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: Self.multiWidth, height: 30))
-        textView.identifier = NSUserInterfaceItemIdentifier("codePoints")
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.drawsBackground = false
-        textView.isRichText = false
-        textView.textContainerInset = .zero
-        textView.textContainer?.lineFragmentPadding = 0
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = .width
-        textView.textContainer?.widthTracksTextView = true
-        textView.layoutManager?.replaceTextStorage(CodePointsTextStorage(codePoints: codes))
-        scroll.documentView = textView
-        var used: CGFloat = 0
-        if let layoutManager = textView.layoutManager, let container = textView.textContainer {
-            layoutManager.ensureLayout(for: container)
-            used = ceil(layoutManager.usedRect(for: container).height)
-        }
-        let height = min(used, Self.multiMaxCodePointsHeight)
-        scroll.hasVerticalScroller = used > Self.multiMaxCodePointsHeight
-        NSLayoutConstraint.activate([
-            scroll.widthAnchor.constraint(equalToConstant: Self.multiWidth),
-            scroll.heightAnchor.constraint(equalToConstant: height),
-        ])
-        textView.setFrameSize(NSSize(width: Self.multiWidth, height: max(used, height)))
-
-        let content = Self.stack(.vertical, [countsField, scroll], spacing: 6, alignment: .leading)
-        content.widthAnchor.constraint(equalToConstant: Self.multiWidth).isActive = true
-        return content
+    required init?(coder: NSCoder) {
+        return nil
     }
 
     override func loadView() {
-        view = NSView(frame: .zero)
-        rebuild()
-    }
-
-    /// Builds the views for the character, with the code points opened and the block names chosen so far.
-    private func rebuild() {
-        let root = view
-        root.subviews.forEach { $0.removeFromSuperview() }
-        let content = isSingleLetter ? singleCharacterView() : multipleCharactersView()
-        root.addSubview(content)
+        let root = NSView(frame: .zero)
+        let contents = character.map { characterContents($0) } ?? severalContents()
+        root.addSubview(contents)
         NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.inset),
-            content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Self.inset),
-            content.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.inset),
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Self.inset),
+            contents.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Info.inset),
+            contents.topAnchor.constraint(equalTo: root.topAnchor, constant: Info.inset),
+            root.trailingAnchor.constraint(greaterThanOrEqualTo: contents.trailingAnchor, constant: Info.inset),
+            root.bottomAnchor.constraint(greaterThanOrEqualTo: contents.bottomAnchor, constant: Info.inset),
         ])
+        view = root
         fitToContents()
     }
 
-    /// The popover takes the size of what it shows, also after a disclosure triangle or a block name is clicked.
+    /// Gives the view, and the popover, the size of what it shows.
     private func fitToContents() {
-        // The size the contents need, measured on them: the view itself is held at the preferred content size it had.
-        let root = view
-        let inner = root.subviews.first?.fittingSize ?? .zero
-        let size = NSSize(width: ceil(inner.width + 2 * Self.inset), height: ceil(inner.height + 2 * Self.inset))
+        // Measured on the contents: the view itself holds the preferred content size given before (as constraints
+        // of NSViewController), which would keep it from shrinking.
+        guard let contents = view.subviews.first else { return }
+        let fitting = contents.fittingSize
+        let size = NSSize(width: ceil(fitting.width + 2 * Info.inset), height: ceil(fitting.height + 2 * Info.inset))
+        view.setFrameSize(size)
+        view.layoutSubtreeIfNeeded()
         preferredContentSize = size
-        root.setFrameSize(size)
-        root.layoutSubtreeIfNeeded()
         popover?.contentSize = size
     }
 
     func showPopover(relativeTo positioningRect: NSRect, of parentView: NSView) {
         let popover = NSPopover()
+        popover.behavior = .transient
         popover.contentViewController = self
-        popover.behavior = .semitransient
+        popover.contentSize = view.frame.size
         self.popover = popover
+        // Below the selection, whichever way the view counts its coordinates.
+        popover.show(relativeTo: positioningRect, of: parentView, preferredEdge: parentView.isFlipped ? .maxY : .minY)
+    }
+
+    // MARK: One character
+
+    private func characterContents(_ character: NSString) -> NSView {
+        let codePoints = codePoints(character)
+        let base = codePoints.first ?? 0
+        let modifier = codePoints.count == 2 ? modifierDescription(codePoints[1]) : nil
+        // One code point, or a base with a style: described by the table of the base.
+        let described = codePoints.count == 1 || modifier != nil
+
+        let name = infoLabel("", font: .systemFont(ofSize: Info.nameSize), color: .labelColor, identifier: "name")
+        let nameText: String
+        if described {
+            if let unicodeName = characterName(base) {
+                nameText = modifier.map { "\(unicodeName) (\($0))" } ?? unicodeName
+                name.font = .systemFont(ofSize: Info.nameSize, weight: .bold)
+            } else {
+                nameText = NSLocalizedString("Unknown", comment: "Character Info: the name of a code point without one")
+                name.textColor = .secondaryLabelColor
+            }
+        } else {
+            nameText = consistingText(codePoints.count)
+        }
+        setInfoText(name, nameText, width: Info.columnWidth)
+
+        var parts: [NSView] = [name]
+        if described && hasBinaryProperty(base, UCHAR_DEPRECATED) { parts.append(deprecatedBadge()) }
+        if described { parts.append(tableOfCodePoint(base, prefix: "", width: Info.columnWidth, includingVersion: true)) }
+        if codePoints.count > 1 { parts.append(listOfCodePoints(codePoints)) }
+        let column = infoStack(.vertical, .leading, Info.partGap, parts)
+
+        let glyph = CharacterGlyphView(character: character, pointSize: Info.glyphPointSize,
+                                       minimumBox: Info.glyphBoxMinimum, maximumBox: Info.glyphBoxMaximum)
+        glyph.identifier = NSUserInterfaceItemIdentifier("glyph")
+        return infoStack(.horizontal, .top, Info.glyphGap, [glyph, column])
+    }
+
+    private func deprecatedBadge() -> NSView {
+        let word = infoLabel(NSLocalizedString("deprecated", comment: "Character Info: the mark of a deprecated code point"),
+                             font: .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium), color: .secondaryLabelColor,
+                             identifier: "deprecated.text")
+        let badge = InfoBadge(frame: .zero)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.identifier = NSUserInterfaceItemIdentifier("deprecated")
+        badge.addSubview(word)
+        NSLayoutConstraint.activate([
+            word.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: Info.badgeHorizontalPadding),
+            badge.trailingAnchor.constraint(equalTo: word.trailingAnchor, constant: Info.badgeHorizontalPadding),
+            word.topAnchor.constraint(equalTo: badge.topAnchor, constant: Info.badgeVerticalPadding),
+            badge.bottomAnchor.constraint(equalTo: word.bottomAnchor, constant: Info.badgeVerticalPadding),
+        ])
+        return badge
+    }
+
+    /// The table of a code point: code point (with its surrogates), block, category and, if asked, version. The views
+    /// are named by `prefix` and the key ("block", "block.label" for its heading).
+    private func tableOfCodePoint(_ c: UInt32, prefix: String, width: CGFloat, includingVersion: Bool) -> NSGridView {
+        var codePoint = codePointText(c)
+        if let surrogates = surrogatesText(c) { codePoint = "\(codePoint) \(surrogates)" }
+        let englishBlock = UnicodeBlocks.name(of: c)
+        let block = englishBlock.map { UnicodeBlocks.localizedName($0) }
+            ?? NSLocalizedString("No Block", comment: "Character Info: the block of a code point outside every block")
+        let version = includingVersion ? versionText(c) : nil
+
+        var rows: [(key: String, heading: String, value: String)] = []
+        if includingVersion { rows.append(("codePoint", NSLocalizedString("Code Point:", comment: "Character Info: heading"), codePoint)) }
+        rows.append(("block", NSLocalizedString("Block:", comment: "Character Info: heading"), block))
+        rows.append(("category", NSLocalizedString("Category:", comment: "Character Info: heading"), categoryText(c)))
+        if let version { rows.append(("version", NSLocalizedString("Version:", comment: "Character Info: heading"), version)) }
+
+        var headings: [NSTextField] = []
+        var headingWidth: CGFloat = 0
+        for row in rows {
+            let heading = infoLabel(row.heading, font: Info.tableFont, color: .secondaryLabelColor, identifier: "\(prefix)\(row.key).label")
+            headingWidth = max(headingWidth, ceil(heading.intrinsicContentSize.width))
+            headings.append(heading)
+        }
+        let valueWidth = max(80, width - headingWidth - Info.tableColumnGap)
+        var cells: [[NSView]] = []
+        for (index, row) in rows.enumerated() {
+            let font = row.key == "codePoint" ? Info.codeFont : Info.tableFont
+            let identifier = prefix + row.key
+            let value = infoLabel("", font: font, color: .labelColor, identifier: identifier)
+            setInfoText(value, row.value, width: valueWidth)
+            if row.key == "block", let englishBlock, block != englishBlock {
+                blockNames[identifier] = (block, englishBlock)
+                blockWidths[identifier] = valueWidth
+                value.toolTip = englishBlock
+                value.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(toggleBlockName(_:))))
+            }
+            cells.append([headings[index], value])
+        }
+        let table = NSGridView(views: cells)
+        table.translatesAutoresizingMaskIntoConstraints = false
+        table.rowSpacing = Info.tableRowGap
+        table.columnSpacing = Info.tableColumnGap
+        table.rowAlignment = .firstBaseline
+        table.column(at: 0).xPlacement = .trailing
+        table.column(at: 1).xPlacement = .leading
+        for orientation in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+            table.setContentHuggingPriority(.defaultHigh, for: orientation)
+        }
+        return table
+    }
+
+    /// A click on a translated block name shows the name of Unicode, and the next one the translation again.
+    @objc func toggleBlockName(_ sender: NSClickGestureRecognizer) {
+        guard let field = sender.view as? NSTextField, let identifier = field.identifier?.rawValue,
+              let names = blockNames[identifier], let width = blockWidths[identifier] else { return }
+        let next = field.stringValue == names.translation ? names.unicode : names.translation
+        setInfoText(field, next, width: width)
         fitToContents()
-        popover.show(relativeTo: positioningRect, of: parentView, preferredEdge: .minY)
-        parentView.window?.makeFirstResponder(parentView)
+    }
+
+    // MARK: Code points of one character
+
+    private func listOfCodePoints(_ allCodePoints: [UInt32]) -> NSView {
+        let cut = allCodePoints.count > Info.codePointRowsLimit
+        let codePoints = cut ? Array(allCodePoints.prefix(Info.codePointRowsLimit)) : allCodePoints
+        listedCodePoints = codePoints
+        codePointRows.removeAll()
+        for (index, c) in codePoints.enumerated() {
+            let prefix = "scalar.\(index)."
+            let disclosure = NSButton(title: "", target: self, action: #selector(toggleCodePoint(_:)))
+            disclosure.bezelStyle = .disclosure
+            disclosure.setButtonType(.pushOnPushOff)
+            disclosure.title = ""
+            disclosure.tag = index
+            disclosure.state = .off
+            disclosure.identifier = NSUserInterfaceItemIdentifier(prefix + "disclosure")
+            disclosure.translatesAutoresizingMaskIntoConstraints = false
+
+            var line: [NSView] = [disclosure, infoLabel(codePointText(c), font: Info.codeFont, color: .labelColor, identifier: prefix + "codePoint")]
+            if let surrogates = surrogatesText(c) {
+                line.append(infoLabel(surrogates, font: Info.codeFont, color: .secondaryLabelColor, identifier: prefix + "surrogates"))
+            }
+            var used: CGFloat = 0
+            for view in line { used += ceil(view.fittingSize.width) + Info.listGap }
+            let nameText = characterName(c)
+            let name = infoLabel("", font: Info.tableFont, color: nameText != nil ? .labelColor : .secondaryLabelColor, identifier: prefix + "name")
+            setInfoText(name, nameText ?? NSLocalizedString("Unknown", comment: "Character Info: the name of a code point without one"),
+                        width: max(120, Info.columnWidth - used))
+            line.append(name)
+
+            let lineStack = infoStack(.horizontal, .firstBaseline, Info.listGap, line)
+            let row = infoStack(.vertical, .leading, Info.listGap, [lineStack])
+            row.identifier = NSUserInterfaceItemIdentifier(prefix + "row")
+            codePointRows.append(row)
+        }
+        var rows: [NSView] = codePointRows
+        if cut { rows.append(infoLabel("\u{2026}", font: Info.tableFont, color: .secondaryLabelColor, identifier: "scalars.more")) }
+        let list = infoStack(.vertical, .leading, Info.listGap, rows)
+        list.identifier = NSUserInterfaceItemIdentifier("scalars")
+        return list
+    }
+
+    /// A disclosure button opens or closes the details of its code point; the others stay as they are.
+    @objc func toggleCodePoint(_ sender: NSButton) {
+        let index = sender.tag
+        guard index >= 0, index < codePointRows.count else { return }
+        if sender.state == .on {
+            openCodePoints.insert(index)
+        } else {
+            openCodePoints.remove(index)
+        }
+        showOpenCodePoints()
+        fitToContents()
+    }
+
+    /// Shows the details of the open code points, and only of them.
+    private func showOpenCodePoints() {
+        for (index, row) in codePointRows.enumerated() {
+            let prefix = "scalar.\(index)."
+            let open = openCodePoints.contains(index)
+            guard let line = row.arrangedSubviews.first as? NSStackView else { continue }
+            for case let button as NSButton in line.arrangedSubviews {
+                button.state = open ? .on : .off
+            }
+            let detail = row.arrangedSubviews.count > 1 ? row.arrangedSubviews[1] : nil
+            if open, detail == nil {
+                // Under the code point: indented by the disclosure button and the gap after it.
+                let indent = ceil(line.arrangedSubviews.first?.fittingSize.width ?? 0) + Info.listGap
+                row.addArrangedSubview(detailOfCodePoint(listedCodePoints[index], prefix: prefix, indent: indent))
+            } else if !open, let detail {
+                row.removeArrangedSubview(detail)
+                detail.removeFromSuperview()
+            }
+        }
+    }
+
+    /// The glyph, block and category of one code point, under its code point.
+    private func detailOfCodePoint(_ c: UInt32, prefix: String, indent: CGFloat) -> NSView {
+        let glyph = CharacterGlyphView(character: string(ofCodePoint: c) as NSString, pointSize: Info.smallGlyphPointSize,
+                                       minimumBox: Info.smallGlyphBoxMinimum, maximumBox: Info.smallGlyphBoxMaximum)
+        glyph.identifier = NSUserInterfaceItemIdentifier(prefix + "glyph")
+        let tableWidth = Info.columnWidth - indent - glyph.intrinsicContentSize.width - Info.partGap
+        let table = tableOfCodePoint(c, prefix: prefix, width: max(160, tableWidth), includingVersion: false)
+        let detail = infoStack(.horizontal, .centerY, Info.partGap, [glyph, table])
+        detail.edgeInsets = NSEdgeInsets(top: 0, left: indent, bottom: 0, right: 0)
+        detail.identifier = NSUserInterfaceItemIdentifier(prefix + "detail")
+        return detail
+    }
+
+    // MARK: Several characters
+
+    private func severalContents() -> NSView {
+        let countsLabel = infoLabel("", font: .systemFont(ofSize: Info.countsSize, weight: .semibold), color: .labelColor, identifier: "counts")
+        setInfoText(countsLabel, countsText(counts), width: Info.codePointsWidth)
+
+        // The code points, two spaces apart; a line breaks only before a code point.
+        let list = NSMutableString()
+        codePointStarts.removeAll()
+        var listed = 0
+        for c in codePoints(selection) {
+            if list.length > 0 { list.append("  ") }
+            if listed == Info.codePointsLimit {
+                list.append("…")
+                break
+            }
+            listed += 1
+            codePointStarts.insert(list.length)
+            list.append(codePointText(c))
+            if let surrogates = surrogatesText(c) { list.append(" \(surrogates)") }
+        }
+
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Info.codePointsWidth, height: Info.codePointsMaximumHeight))
+        scroll.identifier = NSUserInterfaceItemIdentifier("codePointsScroll")
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasHorizontalScroller = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+
+        // TextKit 1, for the layout manager's say in where lines break.
+        let storage = NSTextStorage(string: list as String, attributes: [.font: Info.codeFont, .foregroundColor: NSColor.labelColor])
+        let layoutManager = NSLayoutManager()
+        layoutManager.delegate = self
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: Info.codePointsWidth, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: Info.codePointsWidth, height: 10), textContainer: container)
+        textView.identifier = NSUserInterfaceItemIdentifier("codePoints")
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.textContainerInset = .zero
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = .width
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+
+        // Laid out at the width it gets: the whole width, or what a scroller leaves when the list has to scroll.
+        var height = heightOfTextView(textView, container: container, width: Info.codePointsWidth)
+        if height > Info.codePointsMaximumHeight {
+            scroll.hasVerticalScroller = true
+            let content = NSScrollView.contentSize(forFrameSize: NSSize(width: Info.codePointsWidth, height: Info.codePointsMaximumHeight),
+                                                   horizontalScrollerClass: nil, verticalScrollerClass: NSScroller.self,
+                                                   borderType: .noBorder, controlSize: .regular, scrollerStyle: NSScroller.preferredScrollerStyle)
+            height = heightOfTextView(textView, container: container, width: content.width)
+        }
+        scroll.documentView = textView
+        NSLayoutConstraint.activate([
+            scroll.widthAnchor.constraint(equalToConstant: Info.codePointsWidth),
+            scroll.heightAnchor.constraint(equalToConstant: min(height, Info.codePointsMaximumHeight)),
+        ])
+        return infoStack(.vertical, .leading, Info.partGap, [countsLabel, scroll])
+    }
+
+    private func heightOfTextView(_ textView: NSTextView, container: NSTextContainer, width: CGFloat) -> CGFloat {
+        textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
+        container.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        guard let layoutManager = container.layoutManager else { return 0 }
+        layoutManager.ensureLayout(for: container)
+        let height = ceil(layoutManager.usedRect(for: container).height)
+        textView.setFrameSize(NSSize(width: width, height: height))
+        return height
+    }
+
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
+        codePointStarts.contains(charIndex)
     }
 }

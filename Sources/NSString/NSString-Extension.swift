@@ -56,36 +56,6 @@ extension NSString {
         return (self as String).data(using: .utf8) ?? Data()
     }
 
-    func numberOfComposedCharacters() -> UInt {
-        let normalized = (self as String).precomposedStringWithCanonicalMapping
-        var count: UInt = 0
-        normalized.enumerateSubstrings(in: normalized.startIndex..<normalized.endIndex, options: [.byComposedCharacterSequences, .substringNotRequired]) { _, _, _, _ in
-            count += 1
-        }
-        return count
-    }
-
-    func utf32char() -> UTF32Char {
-        var outputChar: UTF32Char = 0
-        var usedLength = 0
-        let success = getBytes(&outputChar,
-                               maxLength: MemoryLayout<UTF32Char>.size,
-                               usedLength: &usedLength,
-                               encoding: String.Encoding.utf32LittleEndian.rawValue,
-                               options: [],
-                               range: NSRange(location: 0, length: length),
-                               remaining: nil)
-        if success {
-            outputChar = CFSwapInt32LittleToHost(outputChar)
-        }
-        return outputChar
-    }
-
-    static func stringWithUTF32Char(_ character: UTF32Char) -> String {
-        var littleEndianCharacter = CFSwapInt32HostToLittle(character)
-        return String(data: Data(bytes: &littleEndianCharacter, count: MemoryLayout<UTF32Char>.size), encoding: .utf32LittleEndian) ?? ""
-    }
-
     static func stringWithAutoEncodingDetectionOfData(_ data: Data, detectedEncoding encoding: UnsafeMutablePointer<UInt>) -> String? {
         let stringEncodingList: [CFStringEncoding] = [
             0x0800_0100, // UTF-8

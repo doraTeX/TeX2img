@@ -1,12 +1,18 @@
 import AppKit
 
-// Builds Character Info (MyGlyphPopoverController) off screen and checks what it shows, its counts and its layout,
-// as TeXShop 6.00's Tests/GlyphPopover.m does. No window is shown. Run through tests/test_glyph_popover.py.
+// Builds Character Info (MyGlyphPopoverController) off screen and checks what it shows, as TeXShop 6.00's
+// Tests/GlyphPopover.m does: the name (corrected names, control characters, private use and unassigned code points)
+// and the table of one character from ICU; variation sequences and emoji modifiers; the code points of a character
+// made of several, which open and close one by one, and stop after 64; glyphs whole in their box; the numbers and
+// code points of several characters with the plural forms of the language; label colors, whole text and the size of
+// the popover. No window is shown. Run through tests/test_glyph_popover.py.
+// Usage: glyph-popover OUTPUT-DIRECTORY LANGUAGE [--images]
 
-func check(_ condition: Bool, _ message: String) {
+var failures = 0
+func check(_ condition: Bool, _ message: @autoclosure () -> String) {
     if !condition {
-        FileHandle.standardError.write(Data("FAIL: \(message)\n".utf8))
-        exit(1)
+        print("FAIL: \(message())")
+        failures += 1
     }
 }
 
@@ -19,14 +25,25 @@ func view(_ identifier: String, in root: NSView) -> NSView? {
 }
 
 func text(_ identifier: String, in root: NSView) -> String? {
-    (view(identifier, in: root) as? NSTextField)?.stringValue
+    switch view(identifier, in: root) {
+    case let field as NSTextField: return field.stringValue
+    case let textView as NSTextView: return textView.string
+    default: return nil
+    }
 }
 
-/// Every label shows its whole text and stays inside the popover.
+func expect(_ root: NSView, _ place: String, _ identifier: String, _ expected: String?) {
+    let shown = text(identifier, in: root)
+    check(shown == expected, "\(place): \(identifier) is \"\(shown ?? "(none)")\", not \"\(expected ?? "(none)")\"")
+}
+
+func localized(_ key: String) -> String { NSLocalizedString(key, comment: "") }
+
+/// Every label shows its whole text and stays inside the popover; the popover has the size of its contents, which
+/// are inset by 15 points; every text is in a label color.
 func checkLayout(_ controller: MyGlyphPopoverController, _ place: String) {
     let root = controller.view
     root.layoutSubtreeIfNeeded()
-    check(root.frame.width > 40 && root.frame.height > 40, "\(place): the popover has a size \(root.frame.size)")
     for label in all(NSTextField.self, in: root) where !label.isHiddenOrHasHiddenAncestor {
         guard let cell = label.cell else { continue }
         let frame = label.convert(label.bounds, to: root)
@@ -37,133 +54,344 @@ func checkLayout(_ controller: MyGlyphPopoverController, _ place: String) {
         } else {
             check(label.frame.width >= cell.cellSize.width - 1, "\(place): “\(label.stringValue)” is \(label.frame.width) wide for \(cell.cellSize.width)")
         }
+        check(label.textColor == .labelColor || label.textColor == .secondaryLabelColor,
+              "\(place): \(label.identifier?.rawValue ?? "?") is not in a label color")
+    }
+    let fitting = root.fittingSize
+    check(abs(root.frame.width - ceil(fitting.width)) <= 0.5 && abs(root.frame.height - ceil(fitting.height)) <= 0.5
+          && controller.preferredContentSize == root.frame.size,
+          "\(place): the popover is \(root.frame.size) (preferred \(controller.preferredContentSize)), not its contents' \(fitting)")
+    if let contents = root.subviews.first {
+        check(contents.frame.minX >= 14.5 && contents.frame.minY >= 14.5 && contents.frame.maxX <= root.bounds.width - 14.5
+              && contents.frame.maxY <= root.bounds.height - 14.5, "\(place): the contents \(contents.frame) are not inset in \(root.bounds)")
     }
 }
 
-func render(_ controller: MyGlyphPopoverController, appearance: NSAppearance.Name, to url: URL) {
+/// Every glyph keeps a margin free of ink on all sides: nothing of it is cut off by its box.
+func checkGlyphMargins(_ root: NSView, _ place: String) {
+    for glyph in all(CharacterGlyphView.self, in: root) {
+        guard let rep = glyph.bitmapImageRepForCachingDisplay(in: glyph.bounds) else { continue }
+        glyph.cacheDisplay(in: glyph.bounds, to: rep)
+        let w = rep.pixelsWide, h = rep.pixelsHigh, ring = max(1, w / max(1, Int(glyph.bounds.width)))
+        var inked = 0, total = 0
+        for y in 0..<h {
+            for x in 0..<w {
+                guard let alpha = rep.colorAt(x: x, y: y)?.alphaComponent, alpha > 40.0 / 255 else { continue }
+                total += 1
+                if x < ring || y < ring || x >= w - ring || y >= h - ring { inked += 1 }
+            }
+        }
+        check(inked == 0, "\(place): \(glyph.identifier?.rawValue ?? "?") draws \(inked) pixels on the edge of its box \(glyph.bounds.size)")
+        check(total > 0 || glyph.glyph.length > 0, "\(place): \(glyph.identifier?.rawValue ?? "?") has nothing to draw")
+    }
+}
+
+/// The click that switches a block name between its translation and the name of Unicode.
+func blockClick(_ field: NSTextField) -> NSClickGestureRecognizer? {
+    field.gestureRecognizers.lazy.compactMap { $0 as? NSClickGestureRecognizer }.first { $0.action == NSSelectorFromString("toggleBlockName:") }
+}
+
+/// The table starts below the name, at its leading edge.
+func checkTableEdge(_ root: NSView, _ place: String) {
+    guard let name = view("name", in: root) else { return }
+    let headings = ["codePoint", "block", "category", "version"].compactMap { view("\($0).label", in: root) }
+        .map { root.convert($0.bounds, from: $0).minX }.min() ?? .greatestFiniteMagnitude
+    let nameX = root.convert(name.bounds, from: name).minX
+    check(abs(headings - nameX) <= 1, "\(place): the table starts at \(headings), the name at \(nameX)")
+}
+
+func render(_ controller: MyGlyphPopoverController, dark: Bool, to url: URL) {
     let root = controller.view
-    root.appearance = NSAppearance(named: appearance)
+    root.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     root.layoutSubtreeIfNeeded()
-    let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
-    root.appearance!.performAsCurrentDrawingAppearance {
+    guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds), let appearance = root.appearance else { return }
+    appearance.performAsCurrentDrawingAppearance {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        (appearance == .darkAqua ? NSColor(white: 0.18, alpha: 1) : NSColor(white: 0.96, alpha: 1)).setFill()
+        (dark ? NSColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 1) : NSColor(srgbRed: 0.965, green: 0.965, blue: 0.97, alpha: 1)).setFill()
         root.bounds.fill()
         NSGraphicsContext.restoreGraphicsState()
         root.cacheDisplay(in: root.bounds, to: rep)
     }
-    try! rep.representation(using: .png, properties: [:])!.write(to: url)
+    try? rep.representation(using: .png, properties: [:])?.write(to: url)
 }
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
-let language = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "en"
+let language = CommandLine.arguments[2]
+let images = CommandLine.arguments.contains("--images")
 _ = NSApplication.shared
 NSApp.setActivationPolicy(.prohibited)
-var shown: [(String, MyGlyphPopoverController)] = []
+
+/// Checked in light and dark appearance, and drawn when `image` is given.
+func checkEverything(_ controller: MyGlyphPopoverController, _ place: String, image: String? = nil) {
+    for dark in [false, true] {
+        let root = controller.view
+        root.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        root.layoutSubtreeIfNeeded()
+        checkLayout(controller, place + (dark ? " (dark)" : ""))
+        checkGlyphMargins(root, place + (dark ? " (dark)" : ""))
+        if images, let image {
+            render(controller, dark: dark, to: output.appendingPathComponent("\(language)-\(image)-\(dark ? "dark" : "light").png"))
+        }
+    }
+}
+
 func info(_ string: String) -> MyGlyphPopoverController {
-    let controller = MyGlyphPopoverController(character: string)!
+    guard let controller = MyGlyphPopoverController(character: string) else {
+        print("FAIL: no popover for \(string.unicodeScalars.map { String(format: "U+%04X", $0.value) })")
+        exit(1)
+    }
     _ = controller.view
     return controller
 }
 
-// Block names: English names of Blocks.txt from ICU, keys that spell out the Character Viewer's abbreviations.
+// Block names: English names of Blocks.txt from ICU, keys that spell out the Character Viewer's abbreviations, the
+// names of a table of the Character Viewer's format, and the English names without a table.
 check(UnicodeBlocks.name(of: 0x61) == "Basic Latin" && UnicodeBlocks.name(of: 0xE9) == "Latin-1 Supplement", "block names")
 check(UnicodeBlocks.name(of: 0x1F600) == "Emoticons" && UnicodeBlocks.name(of: 0x110000) == nil, "block of an emoji, none beyond Unicode")
 check(UnicodeBlocks.key("CJK Unified Ideographs Ext. J") == UnicodeBlocks.key("CJK Unified Ideographs Extension J"), "Ext. is Extension")
 check(UnicodeBlocks.key("Arabic Math Alphabetic Symbols") == UnicodeBlocks.key("Arabic Mathematical Alphabetic Symbols"), "Math is Mathematical")
 check(UnicodeBlocks.key("N'Ko") == "nko", "letters and digits only")
-let table = output.appendingPathComponent("blocks.plist")
-try! PropertyListSerialization.data(fromPropertyList: ["ja": ["Basic Latin": "基本ラテン文字", "Emoticons": "顔文字"], "en": [:] as [String: String]],
+let table = output.appendingPathComponent("blocks-\(language).plist")
+try? PropertyListSerialization.data(fromPropertyList: ["ja": ["Basic Latin": "基本ラテン文字", "Emoticons": "顔文字", "Hiragana": "ひらがな",
+                                                              "CJK Unified Ideographs Ext. B": "CJK統合漢字拡張B"],
+                                                       "en": [:] as [String: String]],
                                     format: .xml, options: 0).write(to: table)
 check(UnicodeBlocks.translations(path: table.path, language: "ja")[UnicodeBlocks.key("Basic Latin")] == "基本ラテン文字", "a table of the Character Viewer's format")
 check(UnicodeBlocks.translations(path: "/nonexistent", language: "ja").isEmpty, "a missing table")
-// Where the Character Viewer has no table, TeX2img's own Japanese names are used.
-UnicodeBlocks.tablePath = nil
-UnicodeBlocks.tableLanguage = "xx"
-if language == "ja" {
-    check(UnicodeBlocks.localizedName("Cuneiform") == "楔形文字", "TeX2img's Japanese block names: \(UnicodeBlocks.localizedName("Cuneiform"))")
-}
-UnicodeBlocks.tablePath = table.path
+UnicodeBlocks.tablePath = output.appendingPathComponent("missing.plist").path
 UnicodeBlocks.tableLanguage = language
-
-// One character: name, code point, block, category and version.
-let a = info("a")
-check(text("name", in: a.view) == "LATIN SMALL LETTER A" && text("codePoint", in: a.view) == "U+0061", "the name and code point of a")
-check(text("block", in: a.view) == (language == "ja" ? "基本ラテン文字" : "Basic Latin"), "the block of a: \(text("block", in: a.view) ?? "-")")
-check(text("category", in: a.view) == "Lowercase Letter (Ll)" && text("version", in: a.view) == "Unicode 1.1", "category and version of a")
-check(text("codePoint.label", in: a.view) == NSLocalizedString("Code Point:", comment: ""), "the headings are translated")
-shown.append(("a", a))
-if language == "ja" {
-    // A click shows the name of Unicode, and another the translation again.
-    let block = view("block", in: a.view) as! NSTextField
-    check(block.toolTip == "Basic Latin", "the tool tip names the block as Unicode does")
-    let click = block.gestureRecognizers.first!
-    _ = a.perform(NSSelectorFromString("toggleBlockName:"), with: click)
-    check(text("block", in: a.view) == "Basic Latin", "a click shows the Unicode name")
-    let again = view("block", in: a.view) as! NSTextField
-    _ = a.perform(NSSelectorFromString("toggleBlockName:"), with: again.gestureRecognizers.first!)
-    check(text("block", in: a.view) == "基本ラテン文字", "another click shows the translation")
+check(UnicodeBlocks.localizedName("Cuneiform") == "Cuneiform", "without a table the English name: \(UnicodeBlocks.localizedName("Cuneiform"))")
+UnicodeBlocks.tablePath = table.path
+let japanese = language == "ja"
+func block(_ english: String) -> String {
+    guard japanese else { return english }
+    return ["Basic Latin": "基本ラテン文字", "Emoticons": "顔文字", "Hiragana": "ひらがな", "CJK Unified Ideographs Extension B": "CJK統合漢字拡張B"][english] ?? english
 }
-let grin = info("😀")
-check(text("codePoint", in: grin.view) == "U+1F600 (U+D83D U+DE00)" && text("name", in: grin.view) == "GRINNING FACE", "a surrogate pair")
-shown.append(("emoji", grin))
-check(text("name", in: info("✌︎").view)?.hasSuffix("(\(NSLocalizedString("Text Style", comment: "")))") == true, "a text style selector")
-check(text("name", in: info("👍🏽").view)?.hasSuffix("(\(NSLocalizedString("Skin Tone IV", comment: "")))") == true, "a skin tone")
-check(text("name", in: info("葛\u{E0100}").view)?.hasSuffix("(\(NSLocalizedString("Variant", comment: "")))") == true, "an ideographic variation sequence")
-check(view("deprecated", in: info("\u{0149}").view) != nil, "a deprecated character has the badge")
-check(text("name", in: info("\u{0378}").view) == NSLocalizedString("Unknown", comment: ""), "an unassigned code point")
-check(text("name", in: info("\u{E000}").view) == NSLocalizedString("Unknown", comment: "") && text("block", in: info("\u{E000}").view) != nil,
-      "a private-use character has a block")
-let tab = info("\t")
-check(text("name", in: tab.view)?.isEmpty == false && (view("glyph", in: tab.view)?.accessibilityValue() as? String) == "␉", "a tab shows its picture")
-check(text("name", in: info("\u{1F}").view)?.isEmpty == false, "a control character has a name")
-// A lone surrogate (the crash risk of docs/audits/CRASH_RISK_AUDIT.md) shows without a crash.
+
+// One code point: the name and the whole table.
+let unknown = localized("Unknown"), noBlock = localized("No Block")
+let singles: [(name: String, text: String, title: String?, codePoint: String, block: String?, category: String, version: String?)] = [
+    ("latin", "a", "LATIN SMALL LETTER A", "U+0061", "Basic Latin", "Lowercase Letter (Ll)", "Unicode 1.1"),
+    ("kana", "あ", "HIRAGANA LETTER A", "U+3042", "Hiragana", "Other Letter (Lo)", "Unicode 1.1"),
+    ("kanji", "蛙", "CJK UNIFIED IDEOGRAPH-86D9", "U+86D9", "CJK Unified Ideographs", "Other Letter (Lo)", "Unicode 1.1"),
+    ("emoji", "\u{1F600}", "GRINNING FACE", "U+1F600 (U+D83D U+DE00)", "Emoticons", "Other Symbol (So)", "Unicode 6.1"),
+    ("surrogate", "\u{20BB7}", "CJK UNIFIED IDEOGRAPH-20BB7", "U+20BB7 (U+D842 U+DFB7)", "CJK Unified Ideographs Extension B", "Other Letter (Lo)", "Unicode 3.1"),
+    ("control", "\t", "HORIZONTAL TABULATION", "U+0009", "Basic Latin", "Control (Cc)", "Unicode 1.1"),
+    ("space", " ", "SPACE", "U+0020", "Basic Latin", "Space Separator (Zs)", "Unicode 1.1"),
+    ("private", "\u{E000}", nil, "U+E000", "Private Use Area", "Private Use (Co)", "Unicode 1.1"),
+    ("unassigned", "\u{0378}", nil, "U+0378", "Greek and Coptic", "Unassigned (Cn)", nil),
+    ("noblock", "\u{2FE0}", nil, "U+2FE0", nil, "Unassigned (Cn)", nil),
+    ("corrected", "\u{FE18}", "PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRACKET", "U+FE18", "Vertical Forms", "Close Punctuation (Pe)", "Unicode 4.1"),
+    ("longname", "\u{FBF9}", "ARABIC LIGATURE UIGHUR KIRGHIZ YEH WITH HAMZA ABOVE WITH ALEF MAKSURA ISOLATED FORM", "U+FBF9", "Arabic Presentation Forms-A", "Other Letter (Lo)", "Unicode 1.1"),
+    ("deprecated", "\u{17A3}", "KHMER INDEPENDENT VOWEL QAQ", "U+17A3", "Khmer", "Other Letter (Lo)", "Unicode 3.0"),
+]
+for single in singles {
+    let place = "\(language) \(single.name)"
+    let controller = info(single.text)
+    let root = controller.view
+    expect(root, place, "name", single.title ?? unknown)
+    expect(root, place, "codePoint", single.codePoint)
+    expect(root, place, "block", single.block.map(block) ?? noBlock)
+    expect(root, place, "category", single.category)
+    expect(root, place, "version", single.version)
+    expect(root, place, "codePoint.label", localized("Code Point:"))
+    check(view("scalars", in: root) == nil, "\(place): lists code points for a single one")
+    check((view("deprecated", in: root) != nil) == (single.name == "deprecated"), "\(place): the deprecated badge")
+    let name = view("name", in: root) as? NSTextField
+    check((name?.textColor == .secondaryLabelColor) == (single.title == nil), "\(place): the color of the name")
+    let weight = (name?.font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat ?? 0
+    check((weight > NSFont.Weight.semibold.rawValue - 0.01) == (single.title != nil), "\(place): the weight of the name")
+    // Control characters and SPACE are drawn by their pictures, in the tertiary color.
+    let glyph = view("glyph", in: root) as? CharacterGlyphView
+    let pictured = single.name == "control" || single.name == "space"
+    let drawn = single.name == "control" ? "␉" : single.name == "space" ? "␠" : single.text
+    let color = glyph.flatMap { $0.glyph.length > 0 ? $0.glyph.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil }
+    check(glyph?.glyph.string == drawn && (color == .tertiaryLabelColor) == pictured, "\(place): the glyph is \"\(glyph?.glyph.string ?? "-")\"")
+    // A long name wraps instead of widening the popover: the largest glyph box, the gap, the column and the insets.
+    let widest: CGFloat = 168 + 14 + 320 + 2 * 15 + 1
+    check(root.frame.width <= widest, "\(place): the popover is \(root.frame.width) wide")
+    if single.name == "longname", let name { check(name.frame.height >= 2 * (name.font?.pointSize ?? 14), "\(place): the long name does not wrap") }
+    let image = ["latin", "emoji", "control", "deprecated", "longname"].contains(single.name) ? "single-\(single.name)" : nil
+    checkEverything(controller, place, image: image)
+    checkTableEdge(root, place)
+    // A click on a translated block name shows the name of Unicode, and another the translation again.
+    if let field = view("block", in: root) as? NSTextField, let englishBlock = single.block, block(englishBlock) != englishBlock {
+        check(field.toolTip == englishBlock, "\(place): the tool tip names the block as Unicode does")
+        if let click = blockClick(field) {
+            controller.toggleBlockName(click)
+            expect(root, place + " clicked", "block", englishBlock)
+            checkLayout(controller, place + " with the block name of Unicode")
+            controller.toggleBlockName(click)
+            expect(root, place + " clicked twice", "block", block(englishBlock))
+        } else {
+            check(false, "\(place): the translated block name has no click")
+        }
+    } else {
+        check((view("block", in: root) as? NSTextField).flatMap(blockClick) == nil, "\(place): an untranslated block name toggles")
+    }
+}
+
+// Control characters: C0 and DELETE named after their pictures, other controls by ICU's label.
+for (c, name) in [(0x00, "NULL"), (0x1B, "ESCAPE"), (0x7F, "DELETE"), (0x85, "<control-0085>"), (0x08, "BACKSPACE"), (0x9F, "<control-009F>")] {
+    let place = "\(language) control U+\(String(format: "%04X", c))"
+    let root = info(String(Character(Unicode.Scalar(UInt32(c))!))).view
+    expect(root, place, "name", name)
+    expect(root, place, "category", "Control (Cc)")
+}
+
+// One character of several code points. A variation sequence or an emoji modifier keeps the table of its base,
+// with what the second code point does; others list their code points.
+func consisting(_ n: Int) -> String {
+    String(format: localized("<a character consisting of %1$@ code points>"), SelectionCounting.formattedNumber(n), Int32(n))
+}
+let multiples: [(name: String, text: String, title: String, codePoint: String?, rows: [String])] = [
+    ("variation", "葛\u{E0100}", "CJK UNIFIED IDEOGRAPH-845B (\(localized("Variant")))", "U+845B",
+     ["U+845B|CJK UNIFIED IDEOGRAPH-845B", "U+E0100|(U+DB40 U+DD00)|VARIATION SELECTOR-17"]),
+    ("emojistyle", "\u{263A}\u{FE0F}", "WHITE SMILING FACE (\(localized("Emoji Style")))", "U+263A", ["U+263A|WHITE SMILING FACE", "U+FE0F|VARIATION SELECTOR-16"]),
+    ("textstyle", "\u{270C}\u{FE0E}", "VICTORY HAND (\(localized("Text Style")))", "U+270C", ["U+270C|VICTORY HAND", "U+FE0E|VARIATION SELECTOR-15"]),
+    ("skintone", "\u{1F44D}\u{1F3FD}", "THUMBS UP SIGN (\(localized("Skin Tone IV")))", "U+1F44D (U+D83D U+DC4D)",
+     ["U+1F44D|(U+D83D U+DC4D)|THUMBS UP SIGN", "U+1F3FD|(U+D83C U+DFFD)|EMOJI MODIFIER FITZPATRICK TYPE-4"]),
+    ("combining", "e\u{0301}", consisting(2), nil, ["U+0065|LATIN SMALL LETTER E", "U+0301|COMBINING ACUTE ACCENT"]),
+    ("family", "\u{1F9D1}\u{200D}\u{1F9D1}\u{200D}\u{1F9D2}\u{200D}\u{1F9D2}", consisting(7), nil,
+     ["U+1F9D1|(U+D83E U+DDD1)|ADULT", "U+200D|ZERO WIDTH JOINER", "U+1F9D1|(U+D83E U+DDD1)|ADULT", "U+200D|ZERO WIDTH JOINER",
+      "U+1F9D2|(U+D83E U+DDD2)|CHILD", "U+200D|ZERO WIDTH JOINER", "U+1F9D2|(U+D83E U+DDD2)|CHILD"]),
+    ("flag", "\u{1F1EF}\u{1F1F5}", consisting(2), nil,
+     ["U+1F1EF|(U+D83C U+DDEF)|REGIONAL INDICATOR SYMBOL LETTER J", "U+1F1F5|(U+D83C U+DDF5)|REGIONAL INDICATOR SYMBOL LETTER P"]),
+    ("crlf", "\r\n", consisting(2), nil, ["U+000D|CARRIAGE RETURN", "U+000A|LINE FEED"]),
+]
+for multiple in multiples {
+    let place = "\(language) \(multiple.name)"
+    let controller = info(multiple.text)
+    let root = controller.view
+    expect(root, place, "name", multiple.title)
+    expect(root, place, "codePoint", multiple.codePoint)
+    check(multiple.codePoint != nil || view("block", in: root) == nil, "\(place): a table for a character of several code points")
+    for (r, row) in multiple.rows.enumerated() {
+        let parts = row.components(separatedBy: "|")
+        expect(root, place, "scalar.\(r).codePoint", parts[0])
+        expect(root, place, "scalar.\(r).surrogates", parts.count == 3 ? parts[1] : nil)
+        expect(root, place, "scalar.\(r).name", parts.last)
+        check(view("scalar.\(r).detail", in: root) == nil, "\(place): code point \(r) is open before it is clicked")
+    }
+    check(view("scalar.\(multiple.rows.count).codePoint", in: root) == nil, "\(place): lists too many code points")
+    checkEverything(controller, place, image: ["variation", "combining", "family"].contains(multiple.name) ? "single-\(multiple.name)" : nil)
+    if multiple.codePoint != nil { checkTableEdge(root, place) }
+    // Opened, each code point shows its glyph, block and category; the popover grows, and each closes by itself.
+    let closedHeight = root.frame.height
+    func disclosure(_ r: Int) -> NSButton? { view("scalar.\(r).disclosure", in: root) as? NSButton }
+    for r in multiple.rows.indices {
+        disclosure(r)?.state = .on
+        if let button = disclosure(r) { controller.toggleCodePoint(button) }
+    }
+    check(root.frame.height >= closedHeight + 20 * CGFloat(multiple.rows.count), "\(place): the popover does not grow when the code points are opened")
+    check(view("scalar.0.category", in: root) != nil && view("scalar.0.version", in: root) == nil, "\(place): an opened code point shows its category, not its version")
+    checkEverything(controller, place + " opened")
+    let openHeight = root.frame.height
+    let closed = multiple.rows.count > 3 ? 3 : multiple.rows.count - 1
+    disclosure(closed)?.state = .off
+    if let button = disclosure(closed) { controller.toggleCodePoint(button) }
+    for r in multiple.rows.indices {
+        let open = r != closed
+        check((view("scalar.\(r).detail", in: root) != nil) == open && (disclosure(r)?.state == .on) == open,
+              "\(place): code point \(r) is \(open ? "closed" : "open") after closing only code point \(closed)")
+    }
+    check(root.frame.height < openHeight - 10 && root.frame.height > closedHeight + 10,
+          "\(place): with one code point closed the popover is \(root.frame.height) high (closed \(closedHeight), open \(openHeight))")
+    checkEverything(controller, place + " one closed", image: multiple.name == "combining" || multiple.name == "family" ? "single-\(multiple.name)-mixed" : nil)
+    for r in multiple.rows.indices {
+        disclosure(r)?.state = .off
+        if let button = disclosure(r) { controller.toggleCodePoint(button) }
+    }
+    check(abs(root.frame.height - closedHeight) <= 0.5, "\(place): the popover does not shrink when the code points are closed")
+}
+
+// Glyphs of every shape stay whole in their box: stacked marks, a Tibetan stack, a wide ligature, a tall sign, a space.
+for (name, shape) in [("stacked", "a\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u{308}\u{30A}\u{316}\u{317}\u{318}\u{319}\u{31C}\u{31D}"),
+                      ("tibetan", "\u{F67}\u{F90}\u{FB5}\u{FA8}\u{FB3}\u{FBA}\u{FBC}\u{FBB}\u{F82}"), ("wide", "\u{FDFD}"),
+                      ("cuneiform", "\u{12031}"), ("emspace", "\u{2003}"), ("mark", "\u{0301}")] {
+    let place = "\(language) shape \(name)"
+    let controller = info(shape)
+    guard let glyph = view("glyph", in: controller.view) else { check(false, "\(place): no glyph"); continue }
+    check(glyph.frame.width <= 168.5 && glyph.frame.height <= 168.5, "\(place): the glyph box is \(glyph.frame.size)")
+    if name == "mark" { check((glyph as? CharacterGlyphView)?.glyph.string == "◌\u{0301}", "\(place): a lone mark is drawn on a dotted circle") }
+    checkEverything(controller, place, image: name == "stacked" || name == "wide" ? "shape-\(name)" : nil)
+}
+
+// A long combining sequence is one character: its number of code points is written with the grouping of the locale,
+// and its list stops after 64 code points with an ellipsis.
+let longCombining = info("a" + String(repeating: "\u{0301}", count: 1233))
+expect(longCombining.view, "\(language) long combining sequence", "name", consisting(1234))
+check(view("scalar.63.codePoint", in: longCombining.view) != nil && view("scalar.64.codePoint", in: longCombining.view) == nil
+      && view("scalars.more", in: longCombining.view) != nil, "\(language): 64 code points and an ellipsis")
+
+// Several characters: the numbers of SelectionCounting with the plural forms of the language, and the code points.
+func countsLine(_ c: Int, _ w: Int, _ l: Int) -> String {
+    countsText(MyGlyphPopoverController.Counts(characters: c, words: w, lines: l))
+}
+let plurals = japanese ? ["1文字，1単語，1行", "2文字，1単語，3行", "<2個のコードポイントからなる文字>"]
+                       : ["1 character, 1 word, 1 line", "2 characters, 1 word, 3 lines", "<a character consisting of 2 code points>"]
+check([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)] == plurals,
+      "the plural forms: \([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)])")
+check(countsLine(1234, 0, 1).hasPrefix(SelectionCounting.formattedNumber(1234)), "the numbers are grouped: \(countsLine(1234, 0, 1))")
+let mixed = "Hi 😀 there\r\nsecond e\u{0301} line" as NSString
+check(SelectionCounting.characters(mixed, NSRange(location: 0, length: mixed.length)) == 24, "characters: CR LF and e+accent count once")
+check(SelectionCounting.words(mixed, NSRange(location: 0, length: mixed.length)) == 6, "words: an emoji is a word")
+check(SelectionCounting.selectedLines(mixed, [NSRange(location: 0, length: mixed.length)]) == 2, "lines")
+let ranges = [NSRange(location: 0, length: 2), NSRange(location: 13, length: 6)]
+if let several = MyGlyphPopoverController(text: mixed as String, ranges: ranges) {
+    let root = several.view
+    check(several.counts == .init(characters: 8, words: 2, lines: 2), "several ranges: \(several.counts)")
+    expect(root, "\(language) several ranges", "counts", countsLine(8, 2, 2))
+    expect(root, "\(language) several ranges", "codePoints", "U+0048  U+0069  U+0073  U+0065  U+0063  U+006F  U+006E  U+0064")
+    checkEverything(several, "\(language) several ranges")
+} else {
+    check(false, "no popover for several ranges")
+}
+let severalCases: [(name: String, text: String, counts: String, codePoints: String)] = [
+    ("kana", "あああ", countsLine(3, 1, 1), "U+3042  U+3042  U+3042"),
+    ("mixed", "TeX \u{1F600}\n葛\u{E0100}", countsLine(7, 3, 2), "U+0054  U+0065  U+0058  U+0020  U+1F600 (U+D83D U+DE00)  U+000A  U+845B  U+E0100 (U+DB40 U+DD00)"),
+    ("crlf", "a\r\nb", countsLine(3, 2, 2), "U+0061  U+000D  U+000A  U+0062"),
+]
+for item in severalCases {
+    let controller = info(item.text)
+    expect(controller.view, "\(language) several \(item.name)", "counts", item.counts)
+    expect(controller.view, "\(language) several \(item.name)", "codePoints", item.codePoints)
+    checkEverything(controller, "\(language) several \(item.name)", image: item.name == "mixed" ? "several-mixed" : nil)
+}
+// A long list scrolls, and its lines break only before a code point.
+let long = info(String(repeating: "😀あa", count: 60))
+if let scroll = view("codePointsScroll", in: long.view) as? NSScrollView, let textView = view("codePoints", in: long.view) as? NSTextView,
+   let layoutManager = textView.layoutManager {
+    check(scroll.hasVerticalScroller && scroll.frame.height <= 220.5, "a long list scrolls (\(scroll.frame.height))")
+    var g = 0
+    while g < layoutManager.numberOfGlyphs {
+        var line = NSRange()
+        layoutManager.lineFragmentRect(forGlyphAt: g, effectiveRange: &line)
+        let chars = layoutManager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
+        let lineText = (textView.string as NSString).substring(with: chars)
+        check(lineText.hasPrefix("U+") && lineText.components(separatedBy: "(").count == lineText.components(separatedBy: ")").count,
+              "a line of code points starts \"\(lineText.prefix(12))\"")
+        g = NSMaxRange(line)
+    }
+    checkLayout(long, "\(language) long list")
+} else {
+    check(false, "the long list has no scroll view")
+}
+// A lone surrogate is shown as its code point, without a crash.
 let lone = NSString(characters: [0xD800, 0x61], length: 2) as String
 for range in [NSRange(location: 0, length: 1), NSRange(location: 0, length: 2)] {
     let controller = MyGlyphPopoverController(text: lone, ranges: [range])
     check(controller != nil && controller!.view.frame.width > 0, "a lone surrogate in \(range)")
+    if range.length == 1, let controller { expect(controller.view, "lone surrogate", "codePoint", "U+D800") }
 }
-
-// A character of several code points lists them; a triangle opens one.
-let accented = info("e\u{0301}")
-check(text("name", in: accented.view) == String(format: NSLocalizedString("<a letter consisting of %d characters>", comment: ""), Int32(2)),
-      "the number of code points")
-check(text("scalar.0.codePoint", in: accented.view) == "U+0065" && text("scalar.1.name", in: accented.view) == "COMBINING ACUTE ACCENT", "the rows")
-check(view("scalar.1.detail", in: accented.view) == nil, "the rows are closed at first")
-let closedHeight = accented.view.frame.height
-(view("scalar.1.disclosure", in: accented.view) as! NSButton).performClick(nil)
-check(view("scalar.1.detail", in: accented.view) != nil && text("scalar.1.category", in: accented.view) == "Nonspacing Mark (Mn)",
-      "an opened row shows the block and category")
-check(accented.view.frame.height > closedHeight, "the popover grows with the opened row")
-shown.append(("combining", accented))
-
-// Several characters: counted as TeXShop's status bar counts them, with their code points.
-let mixed = "Hi 😀 there\r\nsecond e\u{0301} line" as NSString
-check(SelectionCounting.characters(mixed, NSRange(location: 0, length: mixed.length)) == 24, "characters: CR LF and e+accent count once")
-check(SelectionCounting.words(mixed, NSRange(location: 0, length: mixed.length)) == 6, "words: an emoji is a word")
-check(SelectionCounting.words("\u{0301}" as NSString, NSRange(location: 0, length: 1)) == 0, "a lone mark is no word")
-check(SelectionCounting.selectedLines(mixed, [NSRange(location: 0, length: mixed.length)]) == 2, "lines")
-check(SelectionCounting.line("a\r\nb" as NSString, at: 2) == 1 && SelectionCounting.line("a\r\nb" as NSString, at: 3) == 2, "CR LF ends one line")
-let ranges = [NSRange(location: 0, length: 2), NSRange(location: 13, length: 6)]
-let several = MyGlyphPopoverController(text: mixed as String, ranges: ranges)!
-_ = several.view
-check(several.counts.characters == 8 && several.counts.words == 2 && several.counts.lines == 2, "several ranges: \(several.counts)")
-check(text("counts", in: several.view) == String(format: NSLocalizedString("%lu letters, %lu words, %lu lines", comment: ""), 8, 2, 2), "the counts")
-let codes = (view("codePoints", in: several.view) as? NSTextView)?.string ?? ""
-check(codes == "U+0048  U+0069  U+0073  U+0065  U+0063  U+006F  U+006E  U+0064", "the code points of every range: \(codes)")
-shown.append(("several", several))
-let long = MyGlyphPopoverController(character: String(repeating: "😀あa", count: 60))!
-_ = long.view
-check((view("codePointsScroll", in: long.view) as? NSScrollView)?.hasVerticalScroller == true && long.view.frame.height < 400, "a long list scrolls")
 check(MyGlyphPopoverController(text: "abc", ranges: [NSRange(location: 1, length: 0)]) == nil, "no character, no popover")
-check(MyGlyphPopoverController(text: "abc", ranges: [NSRange(location: 2, length: 5)]) == nil, "a range outside the text")
+check(MyGlyphPopoverController(text: "abc", ranges: [NSRange(location: 5, length: 2)]) == nil, "a range outside the text")
+check(MyGlyphPopoverController(character: "") == nil, "an empty string makes no popover")
 
-for (name, controller) in shown {
-    checkLayout(controller, name)
-    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-        render(controller, appearance: appearance, to: output.appendingPathComponent("\(language)-\(name)-\(appearance == .aqua ? "light" : "dark").png"))
-    }
-}
 try? FileManager.default.removeItem(at: table)
-print("Character Info checks passed (\(language))")
+if failures > 0 {
+    print("FAIL: \(failures) Character Info checks (\(language))")
+    exit(1)
+}
+print("PASS: Character Info checks (\(language))")

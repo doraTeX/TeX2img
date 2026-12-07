@@ -58,8 +58,8 @@
 "Unknown" = "Unknown";
 "No Block" = "No Block";
 "deprecated" = "deprecated";
-"<a letter consisting of %d characters>" = "<a letter consisting of %d characters>";
-"%lu letters, %lu words, %lu lines" = "%lu letters, %lu words, %lu lines";
+"<a character consisting of %1$@ code points>" = "<a character consisting of %1$@ code points>";
+"%1$@ characters, %2$@ words, %3$@ lines" = "%1$@ characters, %2$@ words, %3$@ lines";
 "Emoji Style" = "Emoji Style";
 "Text Style" = "Text Style";
 "Character Info" = "Character Info";

@@ -1,7 +1,7 @@
 """Modified NFC/NFD と NFKC_CF を実装そのものでコンパイルして確かめる（アプリは起動しない）。
 
-Modified NFC は CotEditor と同じく Full_Composition_Exclusion に当たらない区間だけを
-NFC にする。除外文字だけの文字列（互換漢字など）が空にならないことも確かめる。
+Modified NFC は Full_Composition_Exclusion に当たらない区間だけを NFC にする。
+除外文字だけの文字列（互換漢字など）が空にならないことも確かめる。
 """
 from pathlib import Path
 import subprocess
