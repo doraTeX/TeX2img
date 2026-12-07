@@ -1013,6 +1013,12 @@ if let recorder = all(NSView.self, in: pane.view).first(where: { $0.identifier?.
     check(keyCell.backgroundStyle == .normal && keyCell.interiorBackgroundStyle == .normal,
           "the key keeps its own color in a selected row: \(keyCell.backgroundStyle.rawValue)")
     check(!removeButton.isHidden && recorder.subviews.last === removeButton, "the remove button is in front of the field")
+    // The field is the one element with the key; the key's text is not a second one, the remove button is.
+    let children = NSAccessibility.unignoredChildren(from: recorder.accessibilityChildren() ?? []).map { $0 as AnyObject }
+    let keyText = all(NSTextField.self, in: recorder).first { $0.identifier?.rawValue == "shortcut.recorder-text" }
+    check(recorder.isAccessibilityElement() && !children.contains { $0 === keyText || $0 === keyCell }
+          && children.contains { $0 === removeButton || $0 === removeCell },
+          "the field's accessibility children are the remove button without the key's text: \(children)")
 } else {
     check(false, "the recording field, its key and its remove button")
 }

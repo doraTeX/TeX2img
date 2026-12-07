@@ -166,7 +166,10 @@ private final class ShortcutKeyRecorder: NSView {
         super.init(frame: frame)
         label.alignment = .center
         label.lineBreakMode = .byTruncatingMiddle
+        // The field itself is the element and has the key as its value. The label's cell is an element of its own, whatever
+        // the view's flag says.
         label.setAccessibilityElement(false)
+        label.cell?.setAccessibilityElement(false)
         label.identifier = NSUserInterfaceItemIdentifier("shortcut.recorder-text")
         label.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(249), for: .horizontal)
         removeButton.isBordered = false
