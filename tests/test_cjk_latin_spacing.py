@@ -39,7 +39,7 @@ def main():
             for literal in LITERAL.finditer(line):
                 if JAPANESE.search(literal.group(1)):
                     report(failures, f'{path.relative_to(ROOT)}:{number}', literal.group(1))
-    assert checked == 4, checked
+    assert checked == 3, checked
     if '--app' in arguments:
         app = Path(arguments[arguments.index('--app') + 1])
         compiled = 0
@@ -56,7 +56,7 @@ def main():
             compiled += 1
             for text in texts:
                 report(failures, path.relative_to(app), text)
-        assert compiled >= 4, compiled
+        assert compiled >= 3, compiled
     if mutation:
         assert failures, 'a spaced title was not detected'
         print(f'DETECTED {failures[0]}')

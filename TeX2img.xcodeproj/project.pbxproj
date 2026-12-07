@@ -62,7 +62,6 @@
 		34865920252659A600B8B190 /* MyATSTypesetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3486591F252659A600B8B190 /* MyATSTypesetter.swift */; };
 		34867AC91B7B4804002AD2CF /* NSColorWell-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34867AC81B7B4804002AD2CF /* NSColorWell-Extension.swift */; };
 		348BBF961B795AB900EDE00C /* NSColor-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348BBF951B795AB900EDE00C /* NSColor-Extension.swift */; };
-		348E08831C3DE76F004CFB4B /* UnicodeBlocks.strings in Resources */ = {isa = PBXBuildFile; fileRef = 348E08811C3DE76F004CFB4B /* UnicodeBlocks.strings */; };
 		349276B01BFA19FB00C0BD99 /* NSColor-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348BBF951B795AB900EDE00C /* NSColor-Extension.swift */; };
 		34A5C63B251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */; };
 		34A5C63C251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */; };
@@ -191,7 +190,6 @@
 		343A66D82249CAB40026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		343A66D92249CAB50026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 		343A66DA2249CAB50026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = ja; path = ja.lproj/MainMenu.xib; sourceTree = "<group>"; };
-		343A66DB2249CAB50026CFA3 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/UnicodeBlocks.strings; sourceTree = "<group>"; };
 		343A66DC2249CABC0026CFA3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		34C1A0032F60000300A1FA03 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.stringsdict; name = en; path = en.lproj/Localizable.stringsdict; sourceTree = "<group>"; };
 		343A66DD2249CABC0026CFA3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -349,7 +347,6 @@
 				1DDD58140DA1D0A300B32029 /* MainMenu.xib */,
 				CE4A31F00E5036500095D4FC /* Localizable.strings */,
 				34C1A0022F60000200A1FA02 /* Localizable.stringsdict */,
-				348E08811C3DE76F004CFB4B /* UnicodeBlocks.strings */,
 				34CID0022F40000200A1FA02 /* cidToUnicode.json */,
 				3402125425341B29002D1545 /* Credits.rtf */,
 			);
@@ -671,7 +668,6 @@
 				342C6196101E637F00E29FEB /* epstopdf in Resources */,
 				34BF70FA1BD1C6FC00AB76A9 /* pdftops in Resources */,
 				3402125525341B29002D1545 /* Credits.rtf in Resources */,
-				348E08831C3DE76F004CFB4B /* UnicodeBlocks.strings in Resources */,
 				34CID0012F40000100A1FA01 /* cidToUnicode.json in Resources */,
 				34B5E70420995B2F0071BBE9 /* Images.xcassets in Resources */,
 				346225661AB558AB00F632AD /* mupdf in Resources */,
@@ -849,14 +845,6 @@
 				343A66DA2249CAB50026CFA3 /* ja */,
 			);
 			name = MainMenu.xib;
-			sourceTree = "<group>";
-		};
-		348E08811C3DE76F004CFB4B /* UnicodeBlocks.strings */ = {
-			isa = PBXVariantGroup;
-			children = (
-				343A66DB2249CAB50026CFA3 /* ja */,
-			);
-			name = UnicodeBlocks.strings;
 			sourceTree = "<group>";
 		};
 		CE4A31F00E5036500095D4FC /* Localizable.strings */ = {
