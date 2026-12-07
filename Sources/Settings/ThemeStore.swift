@@ -97,22 +97,39 @@ struct ThemeStore {
         colors.keys.contains { $0 != "Title" && ThemePalette.components(colors, key: $0) != nil }
     }
 
-    /// Whether Settings shows a sample of a theme, as TeXShop 6.00 does (its acceptsColors): every color it has that
-    /// TeX2img draws or a bundled theme has (`reference`, the colors of LiteTheme) is three or four numbers, and it has
-    /// one of them, or nothing but a title and the switches of the cursor and the selection. A file of other settings
-    /// put in a theme's place, or a theme with a color that is not one, shows none.
+    /// Whether Settings shows a sample of a theme, as TeXShop 6.00 does (its acceptsColors with TSLibraryThemeCheck),
+    /// against `reference`, the colors of LiteTheme. A key that the reference has as a color, a color TeX2img draws, or
+    /// any other array is a color: an array of three numbers or more (TeX2img reads three as an opaque color, and the
+    /// first four of more). Another key the reference has must hold a value of its kind (the title a string). The
+    /// switches of the cursor and the selection may hold anything. The theme must have a color the reference has, or
+    /// nothing but a title and the switches. A file of other settings put in a theme's place shows none.
     static func showsSample(_ colors: ThemeColors, reference: ThemeColors?) -> Bool {
         var colorKeys = Set(ThemeRole.allCases.map(\.key) + ["SyntaxMarker"])
         for (key, value) in reference ?? [:] where value is [Any] { colorKeys.insert(key) }
         let switches = Set(ThemeSystemColor.roles.compactMap(ThemeSystemColor.key))
+        func kind(_ value: Any) -> Int {
+            switch value {
+            case is String: return 0
+            case is NSNumber: return 1
+            case is [Any]: return 2
+            case is [String: Any]: return 3
+            case is Data: return 4
+            case is Date: return 5
+            default: return 6
+            }
+        }
         var entries = false, hasColor = false
-        for (key, value) in colors where key != "Title" && !switches.contains(key) {
+        for (key, value) in colors where !switches.contains(key) {
+            let expected = reference?[key]
+            if colorKeys.contains(key) || (expected == nil && value is [Any]) {
+                guard let array = value as? [Any], array.count >= 3,
+                      array.allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true }) else { return false }
+            } else if let expected, kind(value) != kind(expected) {
+                return false
+            }
+            guard key != "Title" else { continue }
             entries = true
-            guard colorKeys.contains(key) else { continue }
-            guard let array = value as? [Any], array.count == 3 || array.count == 4,
-                  array.allSatisfy({ ($0 as? NSNumber)?.doubleValue.isFinite == true && CFGetTypeID($0 as CFTypeRef) != CFBooleanGetTypeID() })
-            else { return false }
-            hasColor = true
+            if value is [Any], colorKeys.contains(key) { hasColor = true }
         }
         return hasColor || !entries
     }
@@ -845,22 +862,23 @@ enum ThemePalette {
             }
     }
 
-    /// A theme with the colors that an update of the bundled colors writes (ThemeStore.bundledColorChanges) in the
-    /// digits of TeX2img's plists: TeXShop's update writes some of them with fewer digits ([0.165, 0.63, 0.596] for the
-    /// brackets of SolarizedDark), and a copy TeXShop updated so is the same theme. Only the theme of the row and the
-    /// colors within its tolerance are changed; the alpha is kept.
+    /// Colors that TeXShop's update of its bundled colors (TSColorSupport.m) writes in fewer digits than the plists of
+    /// TeXShop and TeX2img have: the brackets of SolarizedDark (update 3). Only these, as written, are the same color.
+    static let texShopUpdateDigits: [(theme: String, key: String, texShop: [Double], tex2img: [Double])] =
+        ["SyntaxMarkerParen", "SyntaxMarkerCurly", "SyntaxMarkerSquare"].map {
+            ("SolarizedDark", $0, [0.165, 0.63, 0.596], [0.1650000065565109, 0.6299999952316284, 0.5960000157356262])
+        }
+
+    /// A theme with the colors TeXShop's update writes in fewer digits (texShopUpdateDigits) in the digits of TeX2img's
+    /// plists: a copy TeXShop updated so is the same theme. The alpha is kept.
     static func withBundledUpdateDigits(_ colors: ThemeColors, theme: String) -> ThemeColors {
         var colors = colors
-        for change in ThemeStore.bundledColorChanges where change.theme == theme {
-            guard let color = colors[change.key] as? [Any], color.count >= 3 else { continue }
-            let near = (0..<3).allSatisfy { c -> Bool in
-                guard let value = (color[c] as? NSNumber)?.doubleValue else { return false }
-                return abs(value - change.to[c]) < 0.0005
-            }
-            guard near else { continue }
+        for row in texShopUpdateDigits where row.theme == theme {
+            guard let color = colors[row.key] as? [Any], color.count >= 3,
+                  (0..<3).allSatisfy({ (color[$0] as? NSNumber)?.doubleValue == row.texShop[$0] }) else { continue }
             var updated = color
-            for c in 0..<3 { updated[c] = NSNumber(value: change.to[c]) }
-            colors[change.key] = updated
+            for c in 0..<3 { updated[c] = NSNumber(value: row.tex2img[c]) }
+            colors[row.key] = updated
         }
         return colors
     }

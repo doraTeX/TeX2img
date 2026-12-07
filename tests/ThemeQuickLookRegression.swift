@@ -418,6 +418,14 @@ writePlist(["Title": "Extra Switches", "EditorSelectionUsesSystemColor": true], 
 writePlist(["Title": "Extra Margins", "PageMargins": [10, 20, 30, 40]], "Extra Margins.plist")
 writePlist(["Title": "Extra Footnote", "EditorText": [0.1, 0.1, 0.1, 1], "FootnoteColor": "broken"], "Extra Footnote.plist")
 writePlist(["Title": "Extra Five", "EditorText": [0.2, 0.3, 0.4, 1, "bad"]], "Extra Five.plist")
+writePlist(["Title": 42], "Extra Number Title.plist")
+writePlist(["Title": "Extra Private", "EditorText": [0.1, 0.1, 0.1, 1], "PrivateInk": [0, "oops", 0, 1]], "Extra Private.plist")
+writePlist(["Title": "Extra Unknown Only", "PrivateInk": [0, 0.5, 0, 1]], "Extra Unknown Only.plist")
+// As TeXShop and as TeX2img reads colors: five numbers (the first four are read), a switch-like number, and another
+// array of numbers beside a color.
+writePlist(["Title": "Extra Five Numbers", "EditorText": [0.1, 0.2, 0.3, 1, 9]], "Extra Five Numbers.plist")
+writePlist(["Title": "Extra Boolean", "EditorText": [true, 0, 0, 1]], "Extra Boolean.plist")
+writePlist(["Title": "Extra Unknown", "EditorText": [0.1, 0.1, 0.1, 1], "PrivateInk": [0, 0.5, 0, 1]], "Extra Unknown.plist")
 themes.reloadThemeMenus()
 select("Extra 3")
 try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 4.plist"), to: folder.appendingPathComponent("Extra Elsewhere.plist"))
@@ -425,13 +433,14 @@ try! FileManager.default.moveItem(at: folder.appendingPathComponent("Extra 5.pli
 try! Data("not a theme".utf8).write(to: folder.appendingPathComponent("Extra 6.plist"))
 setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendingPathComponent("Extra 1.PLIST").path) == 0, "Extra 1 gets .PLIST")
 before = presented
-for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five"] {
+for title in ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five",
+              "Extra Number Title", "Extra Private", "Extra Unknown Only"] {
     eye(title)!.performClick(nil)
     check(themes.listTitles[table.selectedRow] == "Extra 3" && themes.preview.shownTitle == nil && presented == before, "the eye of \(title) changes nothing")
 }
 setup(rename(folder.appendingPathComponent("Extra 1.PLIST").path, folder.appendingPathComponent("Extra 1.plist").path) == 0, "Extra 1 gets .plist again")
 // A theme that has some colors only, in three numbers, is shown with the others of its light or dark background.
-for title in ["Extra Partial", "Extra Title Only", "Extra Switches"] {
+for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five Numbers", "Extra Boolean", "Extra Unknown"] {
     eye(title)!.performClick(nil)
     checkShown(title, "a theme with some colors only, or none")
     themes.preview.close()
@@ -527,30 +536,43 @@ themes.preview.close()
 outer.contentView.scroll(to: .zero)
 outer.reflectScrolledClipView(outer.contentView)
 
-// A large source font: the sample scrolls in a popover that fits the screen beside its row (a screen of 1280 × 800
-// points, whatever the Mac running the test has).
-if NSScreen.main != nil {
+// A large source font: the sample scrolls in a popover that fits the screen beside its row, on the wider side of the
+// row (a screen of 1280 × 800 points, whatever the Mac running the test has, or none).
+do {
     let pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
-    let visibleFrame: @convention(block) (NSScreen) -> NSRect = { _ in pinned }
-    method_setImplementation(class_getInstanceMethod(NSScreen.self, #selector(getter: NSScreen.visibleFrame))!, imp_implementationWithBlock(visibleFrame))
+    themes.preview.visibleScreenFrame = { _ in pinned }
     settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
-    open("SolarizedDark")
-    let popover = themes.preview.popover
-    let scroll = popover?.contentViewController?.view.subviews.first as? NSScrollView
-    let sampleSize = themes.preview.shownSample?.frame.size ?? .zero
-    check(sampleSize.width > 1280 && sampleSize.height > 800 && themes.preview.shownSample?.font?.pointSize == 96,
-          "a sample at 96 points is larger than the screen: \(sampleSize)")
-    check(scroll != nil && scroll?.documentView === themes.preview.shownSample && scroll?.hasHorizontalScroller == true
-          && scroll?.hasVerticalScroller == true, "it scrolls both ways")
-    check(popover.map { $0.contentSize.width <= 1280 - 32 && $0.contentSize.height <= 800 - 32 && $0.contentSize.width >= 160 } == true,
-          "the popover fits the screen: \(String(describing: popover?.contentSize))")
+    for x in [CGFloat(0), 900] {
+        window.setFrameOrigin(NSPoint(x: x, y: 100))
+        open("SolarizedDark")
+        let popover = themes.preview.popover
+        let scroll = popover?.contentViewController?.view.subviews.first as? NSScrollView
+        let sampleSize = themes.preview.shownSample?.frame.size ?? .zero
+        check(sampleSize.width > 1280 && sampleSize.height > 800 && themes.preview.shownSample?.font?.pointSize == 96,
+              "a sample at 96 points is larger than the screen: \(sampleSize)")
+        check(scroll != nil && scroll?.documentView === themes.preview.shownSample && scroll?.hasHorizontalScroller == true
+              && scroll?.hasVerticalScroller == true, "it scrolls both ways (window at \(x))")
+        // The room on the wider side of the row on the screen, from where the row is.
+        let anchor = window.convertToScreen(table.convert(rowRect("SolarizedDark"), to: nil))
+        let room = max(pinned.maxX - anchor.maxX, anchor.minX - pinned.minX) - 32
+        check(popover.map { abs($0.contentSize.width - room) < 0.5 && abs($0.contentSize.height - (800 - 32)) < 0.5 } == true,
+              "the popover fills the room beside its row (window at \(x)): \(String(describing: popover?.contentSize)) in \(room)")
+    }
+    // The scrollers change (a mouse is plugged in): the sample closes, and opens with the new ones.
+    NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    checkClosed("the scrollers changed")
+    window.setFrameOrigin(.zero)
     settings.font = font17
     open("SolarizedDark")
     check(themes.preview.popover?.contentViewController?.view.subviews.first === themes.preview.shownSample
           && themes.preview.popover?.contentSize == themes.preview.shownSample?.frame.size, "a sample that fits does not scroll")
+    // Without a screen, the sample is as large as it is.
+    themes.preview.visibleScreenFrame = { _ in nil }
+    settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
+    open("SolarizedDark")
+    check(themes.preview.popover?.contentSize == themes.preview.shownSample?.frame.size, "no screen: the sample as large as it is")
+    settings.font = font17
     themes.preview.close()
-} else {
-    print("SKIP: no screen to pin the room of the popover on")
 }
 
 // The sample closes when the list leaves its window.

@@ -105,6 +105,9 @@ final class ThemeSettingsController: NSObject {
                                                name: NSApplication.didResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillGoAway(_:)), name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillGoAway(_:)), name: NSWindow.willMiniaturizeNotification, object: nil)
+        // A sample that scrolls has the scrollers of when it was opened, and its size with them: it closes when they change.
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollerStyleDidChange(_:)),
+                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
 
     deinit {
@@ -113,6 +116,10 @@ final class ThemeSettingsController: NSObject {
     }
 
     @objc private func applicationDidResignActive(_ notification: Notification) {
+        preview.close()
+    }
+
+    @objc private func scrollerStyleDidChange(_ notification: Notification) {
         preview.close()
     }
 

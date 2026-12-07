@@ -115,6 +115,10 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         return view
     }
 
+    /// The visible frame of the screen of a window, where the popover beside a row of it is shown; nil when there is no
+    /// screen (the sample is then shown as large as it is).
+    var visibleScreenFrame: (NSWindow) -> NSRect? = { ($0.screen ?? NSScreen.main)?.visibleFrame }
+
     /// The theme whose sample is shown; nil while none is.
     private(set) var shownTitle: String?
     /// The popover of the sample shown, and the view of the sample in it; nil while none is.
@@ -166,9 +170,9 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         let sample = Self.sampleView(colors: colors, settings: settings)
         let full = sample.frame.size
         var room = full
-        if let window = view.window, let screen = window.screen ?? NSScreen.main {
+        if let window = view.window, let visible = visibleScreenFrame(window) {
             let anchor = window.convertToScreen(view.convert(rect, to: nil))
-            room = Self.room(besideRect: anchor, inScreenFrame: screen.visibleFrame)
+            room = Self.room(besideRect: anchor, inScreenFrame: visible)
         }
         let scrollerStyle = NSScroller.preferredScrollerStyle
         let (size, across, down) = Self.popoverSize(forSample: full, room: room, scrollerStyle: scrollerStyle)

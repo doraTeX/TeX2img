@@ -370,9 +370,19 @@ do {
           "TeXShop's updated SolarizedDark is not offered: \(themes.importableTeXShopThemes())")
     // Other colors count however near: the brackets a little further off, and a theme of the user's own whose comment
     // color is 0.4995 here and 0.5005 in TeXShop (127 and 128 in 8 bits), or apart by half a step of 8 bits.
-    updatedByTeXShop["SyntaxMarkerCurly"] = [0.166, 0.63, 0.596, 1.0]
-    try! texShopThemes.write(updatedByTeXShop, title: "SolarizedDark")
-    check(themes.importableTeXShopThemes().contains("SolarizedDark"), "brackets of another color are offered")
+    for red in [0.166, 0.1653] {
+        updatedByTeXShop["SyntaxMarkerCurly"] = [red, 0.63, 0.596, 1.0]
+        try! texShopThemes.write(updatedByTeXShop, title: "SolarizedDark")
+        check(themes.importableTeXShopThemes().contains("SolarizedDark"), "brackets of another color (\(red)) are offered")
+    }
+    // A color of a bundled theme the user changed a little is offered too (LiteTheme's invisible characters, green 0.5
+    // to 0.4996: 128 to 127 in 8 bits).
+    var lite = store.read(title: "LiteTheme")!
+    lite["EditorInvisibleChar"] = [1.0, 0.4996, 0.0, 1.0]
+    try! texShopThemes.write(lite, title: "LiteTheme")
+    check((store.read(title: "LiteTheme")!["EditorInvisibleChar"] as? [Double])?[1] == 0.5 && themes.importableTeXShopThemes().contains("LiteTheme"),
+          "a bundled color changed a little is offered")
+    try? FileManager.default.removeItem(at: texShopThemes.url(forTitle: "LiteTheme")!)
     try! texShopThemes.write(withExpl, title: "SolarizedDark")
     var near = otherComment
     near["SyntaxComment"] = [0.4995, 0.1, 0.1, 1]
