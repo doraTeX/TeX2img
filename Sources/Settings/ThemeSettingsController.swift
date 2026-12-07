@@ -667,14 +667,20 @@ final class ThemeSettingsController: NSObject {
 
     @objc func deleteTheme(_ sender: Any?) {
         guard let title = targetListTitle, !isBundled(title), let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = String(format: NSLocalizedString("Move “%@” to the Trash?", comment: ""), title)
-        alert.addButton(withTitle: NSLocalizedString("Move to Trash", comment: "")).hasDestructiveAction = true
-        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-        alert.beginSheetModal(for: window) { [weak self] response in
+        deleteAlert(title: title).beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             self?.trashTheme(title)
         }
+    }
+
+    /// The user chose to delete: Move to Trash is the default button, not red (Human Interface Guidelines, Alerts), and
+    /// Cancel has Escape.
+    func deleteAlert(title: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = String(format: NSLocalizedString("Move “%@” to the Trash?", comment: ""), title)
+        alert.addButton(withTitle: NSLocalizedString("Move to Trash", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "")).keyEquivalent = "\u{1b}"
+        return alert
     }
 
     func trashTheme(_ title: String) {

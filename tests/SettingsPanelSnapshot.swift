@@ -368,6 +368,9 @@ do {
     check(!themes.isBundled("TransparentTheme") && !themes.isChanged("TransparentTheme") && themes.isBundled("DarkTheme"), "a theme of the user's own with the name of TeX2img's is the user's")
     themes.reloadThemeMenus()
     themes.chooseTheme("TransparentTheme")
+    let trash = themes.deleteAlert(title: "TransparentTheme").buttons
+    check(trash.count == 2 && !trash[0].hasDestructiveAction && trash[0].keyEquivalent == "\r" && trash[1].keyEquivalent == "\u{1b}",
+          "Move to Trash, which the user chose, is the default button and not red, and Cancel has Escape")
     check(themes.removeButton.isEnabled && themes.validateMenuItem(NSMenuItem(title: "", action: #selector(ThemeSettingsController.renameTheme(_:)), keyEquivalent: "")),
           "the user's TransparentTheme can be moved to the Trash and renamed")
     try! savedOwn.write(to: store.url(forTitle: "TransparentTheme")!)
@@ -1301,6 +1304,14 @@ shortcutStore.restoreAll()
 pane.store = shortcutStore
 pane.setFilter(.changed)
 check(keyTable.numberOfRows == 0, "nothing is changed after Restore All")
+// Restore All, which the user chose, is the default button on the trailing side and not red; Cancel has Escape
+// (TeXShop 6.00).
+func chosenActionAlert(_ alert: NSAlert, _ action: String) -> Bool {
+    let buttons = alert.buttons
+    return buttons.count == 2 && buttons[0].title == NSLocalizedString(action, comment: "") && !buttons[0].hasDestructiveAction
+        && buttons[0].keyEquivalent == "\r" && buttons[1].title == NSLocalizedString("Cancel", comment: "") && buttons[1].keyEquivalent == "\u{1b}"
+}
+check(chosenActionAlert(pane.restoreAllAlert(), "Restore All"), "Restore All: \(pane.restoreAllAlert().buttons.map { ($0.title, $0.keyEquivalent, $0.hasDestructiveAction) })")
 // Key search is not filtered; the button is off meanwhile.
 _ = all(NSSegmentedControl.self, in: pane.view).first.map { control in
     control.selectedSegment = 1

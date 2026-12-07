@@ -991,15 +991,21 @@ final class ShortcutPaneController: NSObject, NSTableViewDataSource, NSTableView
         }
     }
 
-    @objc private func restoreAll(_ sender: Any?) {
-        endRecording()
-        guard let window, window.attachedSheet == nil, let store else { return }
+    /// The user chose Restore All: it is the default button, not red (Human Interface Guidelines, Alerts), and Cancel has
+    /// Escape.
+    func restoreAllAlert() -> NSAlert {
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("Restore all keyboard shortcuts?", comment: "")
         alert.informativeText = NSLocalizedString("Custom menu shortcuts will be removed.", comment: "")
-        alert.addButton(withTitle: NSLocalizedString("Restore All", comment: "")).hasDestructiveAction = true
-        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.addButton(withTitle: NSLocalizedString("Restore All", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "")).keyEquivalent = "\u{1b}"
+        return alert
+    }
+
+    @objc private func restoreAll(_ sender: Any?) {
+        endRecording()
+        guard let window, window.attachedSheet == nil, let store else { return }
+        restoreAllAlert().beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             // After Restore All the filtered list is worked out again.
             self?.forgetShownFilteredCommands()
