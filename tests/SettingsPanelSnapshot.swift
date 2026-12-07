@@ -735,7 +735,7 @@ oldDracula["SyntaxMarkerParen"] = [0.5, 0.25, 0.125, 1.0]
 try! store.write(oldDracula, title: "Dracula")
 try! store.write(earlierCopy("Dracula"), title: "My Dracula")
 try! store.write(earlierCopy("Manteuffel"), title: "Manteuffel")
-check(store.updateBundledThemeColors(after: 0) == 2, "the updates are done")
+check(store.updateBundledThemeColors(after: 0) == 3, "the updates are done")
 let updatedDracula = store.read(title: "Dracula")!
 check(near(updatedDracula["SyntaxMarkerCurly"], [0.9725490196078431, 0.9725490196078431, 0.9490196078431372])
       && near(updatedDracula["EditorHighlightContent"], [0.25098, 0.243137, 0.172549]), "a copy gets the new colors")
@@ -743,13 +743,13 @@ check(near(updatedDracula["SyntaxMarkerParen"], [0.5, 0.25, 0.125]), "a color th
 check(near(store.read(title: "My Dracula")?["SyntaxMarkerCurly"], [0, 0, 0]), "a renamed copy stays")
 check(near(store.read(title: "Manteuffel")?["SyntaxCommand"], [0.039216, 0.466667, 0.623529]), "Manteuffel's commands: both updates in turn")
 check(near(store.read(title: "Manteuffel")?["SyntaxComment"], [0.243137, 0.490196, 0.243137]), "Manteuffel's comments are readable")
-check(ThemeStore.applyBundledColorChanges(to: &oldDracula, theme: "Dracula", after: 2) == false, "nothing after the last update")
+check(ThemeStore.applyBundledColorChanges(to: &oldDracula, theme: "Dracula", after: 3) == false, "nothing after the last update")
 // Copies that the first update (TeX2img 3.0.x of 11-16) left: the second update gives them the readable colors once.
 var afterFirst = earlierCopy("SolarizedLite", before: 2)
 afterFirst["SyntaxCommand"] = [0.25, 0.5, 0.75, 1.0]
 try! store.write(afterFirst, title: "SolarizedLite")
 try! store.write(earlierCopy(ThemeStore.defaultLightTitle, before: 2), title: ThemeStore.defaultLightTitle)
-check(store.updateBundledThemeColors(after: 1) == 2, "the second update is done")
+check(store.updateBundledThemeColors(after: 1) == 3, "the second update is done")
 let updatedSolarized = store.read(title: "SolarizedLite")!
 check(near(updatedSolarized["EditorText"], [0.372549, 0.447059, 0.478431]) && near(updatedSolarized["SyntaxComment"], [0.376471, 0.396078, 0.74902]),
       "a copy of the first update gets the second")
@@ -758,6 +758,41 @@ let updatedLite = store.read(title: ThemeStore.defaultLightTitle)!
 check(near(updatedLite["SyntaxComment"], [0.921569, 0, 0]) && near(updatedLite["EditorHighlightBraces"], [0.752941, 0, 0.752941]),
       "TeX2img Lite's comments and braces become readable")
 check(ThemePalette.sameColors(updatedLite, bundledStore.read(title: ThemeStore.defaultLightTitle)!), "the updated TeX2img Lite is the bundled one")
+// Copies that the second update left (TeXShop 6.00 RC 6): the third gives them the colors chosen after RC 6 once, and they
+// are the bundled themes again, not marked as customized; a color the user chose stays.
+for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update == 3 }.map(\.theme)).sorted() {
+    try! store.write(earlierCopy(theme, before: 3), title: theme)
+}
+var chosenFootnote = earlierCopy("SolarizedLite", before: 3)
+chosenFootnote["FootnoteColor"] = [0.25, 0.5, 0.75, 1.0]
+try! store.write(chosenFootnote, title: "SolarizedLite")
+check(store.updateBundledThemeColors(after: 2) == 3, "the third update is done")
+for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update == 3 }.map(\.theme)).sorted() where theme != "SolarizedLite" {
+    check(ThemePalette.sameColors(store.read(title: theme)!, bundledStore.read(title: theme)!) && !themes.isChanged(theme),
+          "the third update makes \(theme) the bundled one")
+}
+let updatedSolarizedLite = store.read(title: "SolarizedLite")!
+check(near(updatedSolarizedLite["FootnoteColor"], [0.25, 0.5, 0.75]), "a footnote color the user chose stays in the third update")
+check(near(store.read(title: "SolarizedDark")?["SyntaxMarkerCurly"], [0.165, 0.63, 0.596])
+      && near(store.read(title: "LiteTheme")?["EditorHighlightContent"], [1, 1, 0]), "SolarizedDark's braces and LiteTheme's content")
+check((store.read(title: "LiteTheme")?["EditorInvisibleChar"] as? [NSNumber])?.last?.doubleValue == 1, "the opacity stays")
+try! store.write(bundledStore.read(title: "SolarizedLite")!, title: "SolarizedLite")
+// Footnotes are told from commands (color difference CIE76 at least 20) in the bundled themes TeX2img shares with
+// TeXShop, which colors them; TeX2img's own themes are TeX2img's alone, and TeX2img does not color footnotes.
+func lab(_ value: Any?) -> [Double] {
+    let c = (value as! [NSNumber]).prefix(3).map { min(max($0.doubleValue, 0), 1) }.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+    let xyz = [(0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
+               (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883]
+    let f = xyz.map { $0 > 216.0 / 24389.0 ? cbrt($0) : (24389.0 / 27.0 * $0 + 16) / 116 }
+    return [116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])]
+}
+for title in bundledStore.titles() where title != ThemeStore.defaultLightTitle && title != ThemeStore.defaultDarkTitle {
+    let theme = bundledStore.read(title: title)!
+    guard theme["FootnoteColor"] != nil, theme["SyntaxCommand"] != nil else { continue }
+    let (a, b) = (lab(theme["FootnoteColor"]), lab(theme["SyntaxCommand"]))
+    let difference = sqrt((0..<3).map { pow(a[$0] - b[$0], 2) }.reduce(0, +))
+    check(difference >= 20, "\(title): the footnotes are told from the commands (\(difference))")
+}
 // A theme that is there but cannot be read leaves the update for the next launch.
 try! Data("not a property list".utf8).write(to: store.url(forTitle: "LiteTheme")!)
 check(store.updateBundledThemeColors(after: 0) == 0, "an unreadable theme keeps the update pending")
@@ -814,8 +849,8 @@ let themeDefaults = MemoryDefaults()
 themeDefaults.removeObject(forKey: ThemeStore.bundledColorsUpdateKey)
 try! store.write(earlierCopy("SolarizedDark"), title: "SolarizedDark")
 ThemeLibrary.shared.prepare(defaults: themeDefaults)
-check(themeDefaults.integer(forKey: ThemeStore.bundledColorsUpdateKey) == 2
-      && near(store.read(title: "SolarizedDark")?["EditorHighlightContent"], [0.2, 0.188235, 0.039216]), "launch updates the copies once")
+check(themeDefaults.integer(forKey: ThemeStore.bundledColorsUpdateKey) == 3
+      && near(store.read(title: "SolarizedDark")?["EditorHighlightContent"], [0.227451, 0.219608, 0.039216]), "launch updates the copies once")
 themeDefaults.removeObject(forKey: ThemeStore.bundledColorsUpdateKey)
 
 // Migration of customized colors from an earlier profile.

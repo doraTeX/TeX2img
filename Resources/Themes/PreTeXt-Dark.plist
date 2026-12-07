@@ -113,9 +113,9 @@
 	</array>
 	<key>FootnoteColor</key>
 	<array>
-		<real>0.8487208485603333</real>
-		<real>0.6555545926094055</real>
-		<real>0.4177255034446716</real>
+		<real>0.803922</real>
+		<real>0.372549</real>
+		<real>0.890196</real>
 		<real>1</real>
 	</array>
 	<key>ImageBackground</key>

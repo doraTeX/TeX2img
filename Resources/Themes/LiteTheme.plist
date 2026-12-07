@@ -32,23 +32,23 @@
 	</array>
 	<key>EditorFlash</key>
 	<array>
-		<real>0.9819796085357666</real>
-		<real>0.9391690492630005</real>
-		<real>0.9998304843902588</real>
+		<real>1</real>
+		<real>0.95</real>
+		<real>1</real>
 		<real>1</real>
 	</array>
 	<key>EditorHighlightBraces</key>
 	<array>
-		<real>0.9619523882865906</real>
-		<real>0.2225876178590657</real>
-		<real>0.2189641539933703</real>
+		<real>1</real>
+		<real>0</real>
+		<real>1</real>
 		<real>1</real>
 	</array>
 	<key>EditorHighlightContent</key>
 	<array>
 		<real>1</real>
-		<real>0.956863</real>
-		<real>0.768627</real>
+		<real>1</real>
+		<real>0</real>
 		<real>1</real>
 	</array>
 	<key>EditorHighlightZenkakuSymbol</key>
@@ -76,10 +76,10 @@
 	<false/>
 	<key>EditorInvisibleChar</key>
 	<array>
-		<real>1.235</real>
-		<real>0.013</real>
-		<real>0.011</real>
-		<integer>1</integer>
+		<real>1</real>
+		<real>0.5</real>
+		<real>0</real>
+		<real>1</real>
 	</array>
 	<key>EditorReverseSync</key>
 	<array>
@@ -113,9 +113,9 @@
 	</array>
 	<key>FootnoteColor</key>
 	<array>
-		<real>0</real>
-		<real>0</real>
-		<real>1</real>
+		<real>0.35</real>
+		<real>0.35</real>
+		<real>0.35</real>
 		<real>1</real>
 	</array>
 	<key>ImageBackground</key>
@@ -204,24 +204,24 @@
 	</array>
 	<key>SyntaxMarkerParen</key>
 	<array>
-		<real>0</real>
-		<real>0</real>
-		<real>0</real>
-		<integer>1</integer>
+		<real>0.02</real>
+		<real>0.51</real>
+		<real>0.13</real>
+		<real>1</real>
 	</array>
 	<key>SyntaxMarkerCurly</key>
 	<array>
-		<real>0</real>
-		<real>0</real>
-		<real>0</real>
-		<integer>1</integer>
+		<real>0.02</real>
+		<real>0.51</real>
+		<real>0.13</real>
+		<real>1</real>
 	</array>
 	<key>SyntaxMarkerSquare</key>
 	<array>
-		<real>0</real>
-		<real>0</real>
-		<real>0</real>
-		<integer>1</integer>
+		<real>0.02</real>
+		<real>0.51</real>
+		<real>0.13</real>
+		<real>1</real>
 	</array>
 	<key>Title</key>
 	<string>LiteColors</string>

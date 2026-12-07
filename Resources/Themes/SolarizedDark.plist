@@ -46,8 +46,8 @@
 	</array>
 	<key>EditorHighlightContent</key>
 	<array>
-		<real>0.2</real>
-		<real>0.188235</real>
+		<real>0.227451</real>
+		<real>0.219608</real>
 		<real>0.039216</real>
 		<real>1</real>
 	</array>
@@ -113,9 +113,9 @@
 	</array>
 	<key>FootnoteColor</key>
 	<array>
-		<real>0.917647</real>
-		<real>0.392157</real>
-		<real>0.415686</real>
+		<real>0</real>
+		<real>0.717647</real>
+		<real>0.498039</real>
 		<real>1</real>
 	</array>
 	<key>ImageBackground</key>
@@ -204,23 +204,23 @@
 	</array>
 	<key>SyntaxMarkerParen</key>
 	<array>
-		<real>1</real>
-		<real>1</real>
-		<real>1</real>
+		<real>0.1650000065565109</real>
+		<real>0.6299999952316284</real>
+		<real>0.5960000157356262</real>
 		<real>1</real>
 	</array>
 	<key>SyntaxMarkerCurly</key>
 	<array>
-		<real>1</real>
-		<real>1</real>
-		<real>1</real>
+		<real>0.1650000065565109</real>
+		<real>0.6299999952316284</real>
+		<real>0.5960000157356262</real>
 		<real>1</real>
 	</array>
 	<key>SyntaxMarkerSquare</key>
 	<array>
-		<real>1</real>
-		<real>1</real>
-		<real>1</real>
+		<real>0.1650000065565109</real>
+		<real>0.6299999952316284</real>
+		<real>0.5960000157356262</real>
 		<real>1</real>
 	</array>
 	<key>Title</key>

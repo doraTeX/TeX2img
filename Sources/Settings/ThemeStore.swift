@@ -618,6 +618,29 @@ extension ThemeStore {
         .init(update: 2, theme: "TransparentTheme", key: "explmsg", from: [0.0, 0.5137, 0.5608], to: [0.0, 0.482353, 0.52549]),
         .init(update: 2, theme: "TeX2img Lite", key: "SyntaxComment", from: [1.0, 0.0, 0.0], to: [0.921569, 0.0, 0.0]),
         .init(update: 2, theme: "TeX2img Lite", key: "EditorHighlightBraces", from: [1.0, 0.0, 1.0], to: [0.752941, 0.0, 0.752941]),
+        // TeXShop 6.00 after RC 6: footnotes are told from commands in every theme that had them in nearly the same color,
+        // the content of braces shows more in LiteTheme and SolarizedDark, and brackets take the color of markers in both;
+        // LiteTheme also takes the brace, flash and invisible character colors that go with them (those of TeXShop's Old
+        // (Light)). TeX2img draws the content of braces, the curly braces, the matching braces, the flash and the invisible
+        // characters of these; the others keep the copies the same as the bundled themes.
+        .init(update: 3, theme: "GLG-Lite", key: "FootnoteColor", from: [0.110009, 0.372924, 0.731393], to: [0.082353, 0.47451, 0.215686]),
+        .init(update: 3, theme: "Manteuffel", key: "FootnoteColor", from: [0.07451, 0.466667, 0.639216], to: [0.8, 0.141176, 0.305882]),
+        .init(update: 3, theme: "PreTeXt-Dark", key: "FootnoteColor", from: [0.848721, 0.655555, 0.417726], to: [0.803922, 0.372549, 0.890196]),
+        .init(update: 3, theme: "TransparentTheme", key: "FootnoteColor", from: [0.058824, 0.411765, 0.870588], to: [0.662745, 0.145098, 0.831373]),
+        .init(update: 3, theme: "LiteTheme", key: "EditorFlash", from: [0.98198, 0.939169, 0.99983], to: [1.0, 0.95, 1.0]),
+        .init(update: 3, theme: "LiteTheme", key: "EditorHighlightBraces", from: [0.961952, 0.222588, 0.218964], to: [1.0, 0.0, 1.0]),
+        .init(update: 3, theme: "LiteTheme", key: "EditorHighlightContent", from: [1.0, 0.956863, 0.768627], to: [1.0, 1.0, 0.0]),
+        .init(update: 3, theme: "LiteTheme", key: "EditorInvisibleChar", from: [1.235, 0.013, 0.011], to: [1.0, 0.5, 0.0]),
+        .init(update: 3, theme: "LiteTheme", key: "FootnoteColor", from: [0.0, 0.0, 1.0], to: [0.35, 0.35, 0.35]),
+        .init(update: 3, theme: "LiteTheme", key: "SyntaxMarkerParen", from: [0.0, 0.0, 0.0], to: [0.02, 0.51, 0.13]),
+        .init(update: 3, theme: "LiteTheme", key: "SyntaxMarkerCurly", from: [0.0, 0.0, 0.0], to: [0.02, 0.51, 0.13]),
+        .init(update: 3, theme: "LiteTheme", key: "SyntaxMarkerSquare", from: [0.0, 0.0, 0.0], to: [0.02, 0.51, 0.13]),
+        .init(update: 3, theme: "SolarizedDark", key: "EditorHighlightContent", from: [0.2, 0.188235, 0.039216], to: [0.227451, 0.219608, 0.039216]),
+        .init(update: 3, theme: "SolarizedDark", key: "FootnoteColor", from: [0.917647, 0.392157, 0.415686], to: [0.0, 0.717647, 0.498039]),
+        .init(update: 3, theme: "SolarizedDark", key: "SyntaxMarkerParen", from: [1.0, 1.0, 1.0], to: [0.1650000065565109, 0.6299999952316284, 0.5960000157356262]),
+        .init(update: 3, theme: "SolarizedDark", key: "SyntaxMarkerCurly", from: [1.0, 1.0, 1.0], to: [0.1650000065565109, 0.6299999952316284, 0.5960000157356262]),
+        .init(update: 3, theme: "SolarizedDark", key: "SyntaxMarkerSquare", from: [1.0, 1.0, 1.0], to: [0.1650000065565109, 0.6299999952316284, 0.5960000157356262]),
+        .init(update: 3, theme: "SolarizedLite", key: "FootnoteColor", from: [0.81554, 0.110157, 0.143004], to: [0.0, 0.501961, 0.34902]),
     ]
 
     /// Gives the colors of the updates after the given one to a copy of a bundled theme, where it still has the old color.
