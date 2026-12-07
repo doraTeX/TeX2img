@@ -53,7 +53,13 @@ MUTATIONS = {
     # Closing one code point closes them all.
     "close-all": ("            openCodePoints.remove(index)", "            openCodePoints.removeAll()"),
     # A character of many code points lists them all.
-    "no-row-limit": ("let cut = allCodePoints.count > Info.codePointRowsLimit", "let cut = false"),
+    "no-row-limit": ("let cut = total > Info.codePointsShown", "let cut = false"),
+    # The last row of a long character does not count the code points left out.
+    "more-uncounted": ("infoLabel(moreCodePointsText(total - Info.codePointsShown), font:", 'infoLabel("\\u{2026}", font:'),
+    # The list of one character grows with its rows instead of scrolling.
+    "list-never-scrolls": ("min(ceil(size.height), Info.codePointRowsMaximumHeight)", "ceil(size.height)"),
+    # Several characters list every code point of the selection.
+    "several-unlimited": ("firstCodePoints(text, ranges, limit: Info.codePointsShown)", "firstCodePoints(text, ranges, limit: Int.max)"),
     # The code points of several characters break into lines anywhere.
     "break-anywhere": ("        codePointStarts.contains(charIndex)\n", "        true\n"),
     # The plural rules of the language are not used.

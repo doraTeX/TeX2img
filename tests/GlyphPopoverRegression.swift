@@ -73,7 +73,12 @@ func checkLayout(_ controller: MyGlyphPopoverController, _ place: String) {
     root.layoutSubtreeIfNeeded()
     for label in all(NSTextField.self, in: root) where !label.isHiddenOrHasHiddenAncestor {
         guard let cell = label.cell else { continue }
-        let frame = label.convert(label.bounds, to: root)
+        // What is shown of it: a row of a list that scrolls may be out of sight.
+        var frame = label.convert(label.bounds, to: root)
+        if let scroll = label.enclosingScrollView {
+            frame = frame.intersection(scroll.convert(scroll.bounds, to: root))
+            if frame.isEmpty { continue }
+        }
         check(root.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(place): “\(label.stringValue)” stays inside \(frame) \(root.bounds)")
         if cell.wraps {
             let needed = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: .greatestFiniteMagnitude)).height
@@ -110,6 +115,44 @@ func checkGlyphMargins(_ root: NSView, _ place: String) {
         }
         check(inked == 0, "\(place): \(glyph.identifier?.rawValue ?? "?") draws \(inked) pixels on the edge of its box \(glyph.bounds.size)")
         check(total > 0 || glyph.glyph.length > 0, "\(place): \(glyph.identifier?.rawValue ?? "?") has nothing to draw")
+    }
+}
+
+/// The height of the list of the code points of one character, as tall as its rows, whether it scrolls or not.
+func listHeight(_ root: NSView) -> CGFloat {
+    view("scalars", in: root)?.frame.height ?? 0
+}
+
+/// The list of code points keeps to 260 points and scrolls beyond them; its last row can be scrolled to.
+func checkListScrolls(_ root: NSView, _ place: String) {
+    guard let scroll = view("scalarsScroll", in: root) as? NSScrollView else { return }
+    let list = listHeight(root)
+    check(scroll.frame.height <= 260.5 && (list > 260.5) == scroll.hasVerticalScroller && scroll.frame.height + 0.5 >= min(list, 260),
+          "\(place): the list of code points is \(list) high in \(scroll.frame.height), \(scroll.hasVerticalScroller ? "" : "not ")scrolling")
+    guard let document = scroll.documentView, let rows = view("scalars", in: root) as? NSStackView,
+          let last = rows.arrangedSubviews.last else { return }
+    document.scroll(NSPoint(x: 0, y: document.bounds.height))
+    let lastRect = scroll.contentView.convert(last.bounds, from: last)
+    check(scroll.contentView.bounds.insetBy(dx: 0, dy: -0.5).contains(lastRect),
+          "\(place): the last code point \(lastRect) cannot be scrolled to in \(scroll.contentView.bounds)")
+    document.scroll(.zero)
+}
+
+/// The lines of the code points of several characters break only before a code point (or the ellipsis after them).
+func checkLineBreaks(_ root: NSView, _ place: String) {
+    guard let textView = view("codePoints", in: root) as? NSTextView, let layoutManager = textView.layoutManager,
+          let container = textView.textContainer else { return }
+    layoutManager.ensureLayout(for: container)
+    var g = 0
+    while g < layoutManager.numberOfGlyphs {
+        var line = NSRange()
+        layoutManager.lineFragmentRect(forGlyphAt: g, effectiveRange: &line)
+        let chars = layoutManager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
+        let lineText = (textView.string as NSString).substring(with: chars)
+        check((lineText.hasPrefix("U+") || lineText.hasPrefix("\u{2026}"))
+              && lineText.components(separatedBy: "(").count == lineText.components(separatedBy: ")").count,
+              "\(place): a line of code points starts \"\(lineText.prefix(12))\"")
+        g = NSMaxRange(line)
     }
 }
 
@@ -314,14 +357,17 @@ for multiple in multiples {
     check(view("scalar.\(multiple.rows.count).codePoint", in: root) == nil, "\(place): lists too many code points")
     checkEverything(controller, place, image: ["variation", "combining", "family"].contains(multiple.name) ? "single-\(multiple.name)" : nil)
     if multiple.codePoint != nil { checkTableEdge(root, place) }
-    // Opened, each code point shows its glyph, block and category; the popover grows, and each closes by itself.
-    let closedHeight = root.frame.height
+    // Opened, each code point shows its glyph, block and category, and the list grows to show them (the popover too, up
+    // to the height from which the list scrolls); each closes by itself.
+    let closedHeight = root.frame.height, closedList = listHeight(root)
     func disclosure(_ r: Int) -> NSButton? { view("scalar.\(r).disclosure", in: root) as? NSButton }
     for r in multiple.rows.indices {
         disclosure(r)?.state = .on
         if let button = disclosure(r) { controller.toggleCodePoint(button) }
     }
-    check(root.frame.height >= closedHeight + 20 * CGFloat(multiple.rows.count), "\(place): the popover does not grow when the code points are opened")
+    check(listHeight(root) >= closedList + 20 * CGFloat(multiple.rows.count) && root.frame.height >= closedHeight + 20,
+          "\(place): the popover does not grow when the code points are opened")
+    checkListScrolls(root, place)
     check(view("scalar.0.category", in: root) != nil && view("scalar.0.version", in: root) == nil, "\(place): an opened code point shows its category, not its version")
     checkEverything(controller, place + " opened")
     // A block name switched to the name of Unicode stays switched when its code point is closed and opened again, and
@@ -351,7 +397,7 @@ for multiple in multiples {
     } else {
         check(!(japanese && ["combining", "crlf", "toneafterletter"].contains(multiple.name)), "\(place): the block name of an opened code point does not switch")
     }
-    let openHeight = root.frame.height
+    let openList = listHeight(root)
     let closed = multiple.rows.count > 3 ? 3 : multiple.rows.count - 1
     disclosure(closed)?.state = .off
     if let button = disclosure(closed) { controller.toggleCodePoint(button) }
@@ -360,8 +406,8 @@ for multiple in multiples {
         check((view("scalar.\(r).detail", in: root) != nil) == open && (disclosure(r)?.state == .on) == open,
               "\(place): code point \(r) is \(open ? "closed" : "open") after closing only code point \(closed)")
     }
-    check(root.frame.height < openHeight - 10 && root.frame.height > closedHeight + 10,
-          "\(place): with one code point closed the popover is \(root.frame.height) high (closed \(closedHeight), open \(openHeight))")
+    check(listHeight(root) < openList - 10 && listHeight(root) > closedList + 10,
+          "\(place): with one code point closed the list is \(listHeight(root)) high (closed \(closedList), open \(openList))")
     checkEverything(controller, place + " one closed", image: multiple.name == "combining" || multiple.name == "family" ? "single-\(multiple.name)-mixed" : nil)
     for r in multiple.rows.indices {
         disclosure(r)?.state = .off
@@ -382,12 +428,42 @@ for (name, shape) in [("stacked", "a\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u
     checkEverything(controller, place, image: name == "stacked" || name == "wide" ? "shape-\(name)" : nil)
 }
 
-// A long combining sequence is one character: its number of code points is written with the grouping of the locale,
-// and its list stops after 64 code points with an ellipsis.
+// A long combining sequence is one character: its number of code points is written with the grouping of the locale.
 let longCombining = info("a" + String(repeating: "\u{0301}", count: 1233))
 expect(longCombining.view, "\(language) long combining sequence", "name", consisting(1234))
-check(view("scalar.63.codePoint", in: longCombining.view) != nil && view("scalar.64.codePoint", in: longCombining.view) == nil
-      && view("scalars.more", in: longCombining.view) != nil, "\(language): 64 code points and an ellipsis")
+// A long character keeps the popover to the screen, closed and opened: its list scrolls to its last row.
+let sixty = info("a" + String(repeating: "\u{0301}", count: 59))
+for opened in [false, true] {
+    let root = sixty.view
+    if opened {
+        for r in 0..<60 {
+            guard let disclosure = view("scalar.\(r).disclosure", in: root) as? NSButton else { continue }
+            disclosure.state = .on
+            sixty.toggleCodePoint(disclosure)
+        }
+    }
+    let place = "\(language) a with 59 accents\(opened ? " opened" : "")"
+    check(root.frame.height <= 500, "\(place): the popover is \(root.frame.height) high")
+    check((view("scalarsScroll", in: root) as? NSScrollView)?.hasVerticalScroller == true, "\(place): the code points do not scroll")
+    checkListScrolls(root, place)
+    checkLayout(sixty, place)
+}
+// Its list stops after 64 code points with the number of the others, which can be copied; at 65 code points that is 1,
+// at 64 there is no such row.
+func more(_ n: Int) -> String {
+    String(format: localized("… and %1$@ more code points"), SelectionCounting.formattedNumber(n), Int32(n))
+}
+check(view("scalar.63.codePoint", in: longCombining.view) != nil && view("scalar.64.codePoint", in: longCombining.view) == nil,
+      "\(language): the long combining sequence does not list 64 code points")
+expect(longCombining.view, "\(language) long combining sequence", "scalars.more", more(1234 - 64))
+expectSelectable(longCombining.view, "\(language) long combining sequence", "scalars.more", true)
+check(more(1234 - 64) == (japanese ? "…ほか\(SelectionCounting.formattedNumber(1170))個のコードポイント"
+                                   : "… and \(SelectionCounting.formattedNumber(1170)) more code points")
+      && more(1) == (japanese ? "…ほか1個のコードポイント" : "… and 1 more code point"), "the row of more code points: \(more(1170)), \(more(1))")
+for count in [64, 65] {
+    let limit = info("a" + String(repeating: "\u{0301}", count: count - 1))
+    expect(limit.view, "\(language) a character of \(count) code points", "scalars.more", count == 65 ? more(1) : nil)
+}
 
 // Several characters: the numbers of SelectionCounting with the plural forms of the language, and the code points.
 func countsLine(_ c: Int, _ w: Int, _ l: Int) -> String {
@@ -421,23 +497,44 @@ for item in severalCases {
     let controller = info(item.text)
     expect(controller.view, "\(language) several \(item.name)", "counts", item.counts)
     expect(controller.view, "\(language) several \(item.name)", "codePoints", item.codePoints)
+    checkLineBreaks(controller.view, "\(language) several \(item.name)")
     checkEverything(controller, "\(language) several \(item.name)", image: item.name == "mixed" ? "several-mixed" : nil)
 }
+// Several characters list their first 64 code points, then an ellipsis when there are more: at 64 and 65 code points,
+// with characters outside the BMP, over separate ranges, and in a long selection.
+func listOf(_ item: String, _ count: Int, _ more: Bool) -> String {
+    (Array(repeating: item, count: count) + (more ? ["\u{2026}"] : [])).joined(separator: "  ")
+}
+let cuneiform = "\u{12345}", cuneiformItem = "U+12345 (U+D808 U+DF45)"
+for (name, text, item, more) in [("64 letters", String(repeating: "b", count: 64), "U+0062", false),
+                                 ("65 letters", String(repeating: "b", count: 65), "U+0062", true),
+                                 ("64 supplementary", String(repeating: cuneiform, count: 64), cuneiformItem, false),
+                                 ("65 supplementary", String(repeating: cuneiform, count: 65), cuneiformItem, true),
+                                 ("200000 letters", String(repeating: "\u{3044}", count: 200000), "U+3044", true)] {
+    let place = "\(language) \(name)"
+    let controller = info(text)
+    expect(controller.view, place, "codePoints", listOf(item, 64, more))
+    let scroll = view("codePointsScroll", in: controller.view) as? NSScrollView
+    check((scroll?.frame.height ?? 0) <= 220.5, "\(place): the code points are \(scroll?.frame.height ?? 0) high")
+    // 64 code points outside the BMP take more lines than the list's height: it scrolls.
+    if item == cuneiformItem { check(scroll?.hasVerticalScroller == true, "\(place): the code points do not scroll") }
+    checkLineBreaks(controller.view, place)
+    checkLayout(controller, place)
+}
+// Separate ranges: 40 + 25 code points list 64 and an ellipsis, in the order of the ranges; 40 + 24 list all.
+let apart = String(repeating: "c", count: 40) + "\n" + String(repeating: "x", count: 10) + "\n" + String(repeating: cuneiform, count: 25)
+let apartLength = (apart as NSString).length
+for (count, more) in [(25, true), (24, false)] {
+    let second = NSRange(location: apartLength - 2 * 25, length: 2 * count)
+    let controller = MyGlyphPopoverController(text: apart, ranges: [NSRange(location: 0, length: 40), second])
+    expect(controller?.view ?? NSView(), "\(language) 40 + \(count) apart", "codePoints",
+           listOf("U+0063", 40, false) + "  " + listOf(cuneiformItem, 24, more))
+}
 // A long list scrolls, and its lines break only before a code point.
-let long = info(String(repeating: "😀あa", count: 60))
-if let scroll = view("codePointsScroll", in: long.view) as? NSScrollView, let textView = view("codePoints", in: long.view) as? NSTextView,
-   let layoutManager = textView.layoutManager {
+let long = info(String(repeating: "\u{1F600}\u{12345}", count: 32))
+if let scroll = view("codePointsScroll", in: long.view) as? NSScrollView {
     check(scroll.hasVerticalScroller && scroll.frame.height <= 220.5, "a long list scrolls (\(scroll.frame.height))")
-    var g = 0
-    while g < layoutManager.numberOfGlyphs {
-        var line = NSRange()
-        layoutManager.lineFragmentRect(forGlyphAt: g, effectiveRange: &line)
-        let chars = layoutManager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
-        let lineText = (textView.string as NSString).substring(with: chars)
-        check(lineText.hasPrefix("U+") && lineText.components(separatedBy: "(").count == lineText.components(separatedBy: ")").count,
-              "a line of code points starts \"\(lineText.prefix(12))\"")
-        g = NSMaxRange(line)
-    }
+    checkLineBreaks(long.view, "\(language) long list")
     checkLayout(long, "\(language) long list")
 } else {
     check(false, "the long list has no scroll view")

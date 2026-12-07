@@ -75,13 +75,14 @@ private enum Info {
     /// Text sizes.
     static let nameSize: CGFloat = 14
     static let countsSize: CGFloat = 13
+    /// The list of the code points of one character: the height from which it scrolls.
+    static let codePointRowsMaximumHeight: CGFloat = 260
     /// The list of code points of several characters: its width, and the height from which it scrolls.
     static let codePointsWidth: CGFloat = 340
     static let codePointsMaximumHeight: CGFloat = 220
-    /// The list ends with an ellipsis after this many code points.
-    static let codePointsLimit = 50000
-    /// A character of more code points than this lists only the first ones, then an ellipsis.
-    static let codePointRowsLimit = 64
+    /// Code points listed, for several characters and for one character made of several; an ellipsis follows when
+    /// there are more, for one character with their number. The list is kept short so that it is made at once.
+    static let codePointsShown = 64
     /// The frame of the "deprecated" badge.
     static let badgeRadius: CGFloat = 4
     static let badgeHorizontalPadding: CGFloat = 5
@@ -113,6 +114,32 @@ private func codePoints(_ string: NSString) -> [UInt32] {
         i += units
     }
     return codePoints
+}
+
+/// The first `limit` code points of the ranges of `text`, read in order; `more` tells whether others follow. Only what
+/// is listed is read, however long the selection is. A surrogate pair is read within one range.
+private func firstCodePoints(_ text: NSString, _ ranges: [NSRange], limit: Int) -> (codePoints: [UInt32], more: Bool) {
+    var codePoints: [UInt32] = []
+    for range in ranges {
+        let end = min(NSMaxRange(range), text.length)
+        var i = range.location
+        while i < end {
+            if codePoints.count == limit { return (codePoints, true) }
+            let unit = text.character(at: i)
+            var c = UInt32(unit)
+            var units = 1
+            if UTF16.isLeadSurrogate(unit), i + 1 < end {
+                let low = text.character(at: i + 1)
+                if UTF16.isTrailSurrogate(low) {
+                    c = 0x10000 + ((UInt32(unit) - 0xD800) << 10) + (UInt32(low) - 0xDC00)
+                    units = 2
+                }
+            }
+            codePoints.append(c)
+            i += units
+        }
+    }
+    return (codePoints, false)
 }
 
 /// The string of one code point; empty for a surrogate on its own.
@@ -250,6 +277,13 @@ func consistingText(_ count: Int) -> String {
     let consistingFormat = NSLocalizedString("<a character consisting of %1$@ code points>",
                                              comment: "Character Info: the name line of a character made of several code points")
     return String(format: consistingFormat, locale: countsLocale(), SelectionCounting.formattedNumber(count), Int32(clamping: count))
+}
+
+/// The last row of the code points of one character listed in part: how many more there are.
+func moreCodePointsText(_ count: Int) -> String {
+    let moreFormat = NSLocalizedString("… and %1$@ more code points",
+                                       comment: "Character Info: the last row of the code points of a long character, listed in part")
+    return String(format: moreFormat, locale: countsLocale(), SelectionCounting.formattedNumber(count), Int32(clamping: count))
 }
 
 // MARK: - Counting
@@ -579,6 +613,11 @@ final class CharacterGlyphView: NSView {
     }
 }
 
+/// The document of a scroll view that starts at the top.
+private final class InfoFlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 /// A rounded frame around a short word.
 private final class InfoBadge: NSView {
     override func draw(_ dirtyRect: NSRect) {
@@ -654,8 +693,9 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     let counts: Counts
     /// The character shown on its own, or nil for several characters.
     private let character: NSString?
-    /// The selected text of several characters.
-    private let selection: NSString
+    /// The text and its selected ranges (non-empty, inside the text).
+    private let text: NSString
+    private let ranges: [NSRange]
     /// The code points of a character made of several, the open ones, and the view of each in the list.
     private var listedCodePoints: [UInt32] = []
     private var openCodePoints = IndexSet()
@@ -670,21 +710,21 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
     /// Where each code point starts in the list of several characters: lines break only there.
     private var codePointStarts = IndexSet()
     private weak var popover: NSPopover?
+    /// The list of the code points of one character, the view that scrolls it, and the size given to that view.
+    private var codePointList: NSStackView?
+    private var codePointScroll: NSScrollView?
+    private var codePointScrollWidth: NSLayoutConstraint?
+    private var codePointScrollHeight: NSLayoutConstraint?
 
     /// Character Info for the characters of `ranges` in `text` (the selected ranges of a text view), with the code
     /// points of every range; nil when the ranges hold no character.
     init?(text: String, ranges: [NSRange]) {
         let text = text as NSString
         var selected: [NSRange] = []
-        let selection = NSMutableString()
         for var range in ranges {
             if range.location >= text.length || range.length == 0 { continue }
             range.length = min(range.length, text.length - range.location)
             selected.append(range)
-            // UTF-16 as it is: a surrogate on its own stays one.
-            var units = [unichar](repeating: 0, count: range.length)
-            text.getCharacters(&units, range: range)
-            CFStringAppendCharacters(selection as CFMutableString, units, range.length)
         }
         guard !selected.isEmpty else { return nil }
         let counts = Counts(characters: selected.reduce(0) { $0 + SelectionCounting.characters(text, $1) },
@@ -692,8 +732,20 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
                             lines: SelectionCounting.selectedLines(text, selected))
         guard counts.characters > 0 else { return nil }
         self.counts = counts
-        self.selection = NSString(string: selection)
-        character = counts.characters == 1 ? NSString(string: selection) : nil
+        self.text = text
+        self.ranges = selected
+        if counts.characters == 1 {
+            // UTF-16 as it is: a surrogate on its own stays one.
+            let character = NSMutableString()
+            for range in selected {
+                var units = [unichar](repeating: 0, count: range.length)
+                text.getCharacters(&units, range: range)
+                CFStringAppendCharacters(character as CFMutableString, units, range.length)
+            }
+            self.character = NSString(string: character)
+        } else {
+            character = nil
+        }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -870,14 +922,16 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
         }
         setInfoText(field, unicode ? names.unicode : names.translation, width: width)
         field.toolTip = unicode ? names.translation : names.unicode
+        fitCodePointList()
         fitToContents()
     }
 
     // MARK: Code points of one character
 
     private func listOfCodePoints(_ allCodePoints: [UInt32]) -> NSView {
-        let cut = allCodePoints.count > Info.codePointRowsLimit
-        let codePoints = cut ? Array(allCodePoints.prefix(Info.codePointRowsLimit)) : allCodePoints
+        let total = allCodePoints.count
+        let cut = total > Info.codePointsShown
+        let codePoints = cut ? Array(allCodePoints.prefix(Info.codePointsShown)) : allCodePoints
         listedCodePoints = codePoints
         codePointRows.removeAll()
         for (index, c) in codePoints.enumerated() {
@@ -911,10 +965,55 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
             codePointRows.append(row)
         }
         var rows: [NSView] = codePointRows
-        if cut { rows.append(infoLabel("\u{2026}", font: Info.tableFont, color: .secondaryLabelColor, identifier: "scalars.more")) }
+        if cut {
+            rows.append(infoCopyable(infoLabel(moreCodePointsText(total - Info.codePointsShown), font: Info.tableFont,
+                                               color: .secondaryLabelColor, identifier: "scalars.more")))
+        }
         let list = infoStack(.vertical, .leading, Info.listGap, rows)
         list.identifier = NSUserInterfaceItemIdentifier("scalars")
-        return list
+
+        // The list scrolls when it is taller than its room, so that the popover keeps to the screen.
+        let document = InfoFlippedView(frame: .zero)
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(list)
+        let scroll = NSScrollView(frame: .zero)
+        scroll.identifier = NSUserInterfaceItemIdentifier("scalarsScroll")
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasHorizontalScroller = false
+        scroll.documentView = document
+        let clip = scroll.contentView
+        let width = scroll.widthAnchor.constraint(equalToConstant: 0)
+        let height = scroll.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            list.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            list.topAnchor.constraint(equalTo: document.topAnchor),
+            document.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+            document.bottomAnchor.constraint(equalTo: list.bottomAnchor),
+            document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            document.topAnchor.constraint(equalTo: clip.topAnchor),
+            document.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            width, height,
+        ])
+        codePointScrollWidth = width
+        codePointScrollHeight = height
+        codePointList = list
+        codePointScroll = scroll
+        fitCodePointList()
+        return scroll
+    }
+
+    /// Gives the list of code points the size of its rows, up to its largest height.
+    private func fitCodePointList() {
+        guard let list = codePointList, let scroll = codePointScroll else { return }
+        let size = list.fittingSize
+        let scrolls = size.height > Info.codePointRowsMaximumHeight
+        scroll.hasVerticalScroller = scrolls
+        let scroller = scrolls && NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        codePointScrollWidth?.constant = ceil(size.width) + scroller
+        codePointScrollHeight?.constant = min(ceil(size.height), Info.codePointRowsMaximumHeight)
     }
 
     /// A disclosure button opens or closes the details of its code point; the others stay as they are.
@@ -927,7 +1026,11 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
             openCodePoints.remove(index)
         }
         showOpenCodePoints()
+        fitCodePointList()
         fitToContents()
+        // The row just opened or closed stays in sight.
+        let row = codePointRows[index]
+        row.scrollToVisible(row.bounds)
     }
 
     /// Shows the details of the open code points, and only of them.
@@ -974,17 +1077,17 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
         // The code points, two spaces apart; a line breaks only before a code point.
         let list = NSMutableString()
         codePointStarts.removeAll()
-        var listed = 0
-        for c in codePoints(selection) {
+        let (listed, more) = firstCodePoints(text, ranges, limit: Info.codePointsShown)
+        for c in listed {
             if list.length > 0 { list.append("  ") }
-            if listed == Info.codePointsLimit {
-                list.append("…")
-                break
-            }
-            listed += 1
             codePointStarts.insert(list.length)
             list.append(codePointText(c))
             if let surrogates = surrogatesText(c) { list.append(" \(surrogates)") }
+        }
+        if more {
+            list.append("  ")
+            codePointStarts.insert(list.length)
+            list.append("\u{2026}")
         }
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: Info.codePointsWidth, height: Info.codePointsMaximumHeight))

@@ -59,6 +59,7 @@
 "No Block" = "ブロックなし";
 "deprecated" = "非推奨";
 "<a character consisting of %1$@ code points>" = "<%1$@個のコードポイントからなる文字>";
+"… and %1$@ more code points" = "…ほか%1$@個のコードポイント";
 "%1$@ characters, %2$@ words, %3$@ lines" = "%1$@文字，%2$@単語，%3$@行";
 "Emoji Style" = "絵文字スタイル";
 "Text Style" = "テキストスタイル";
