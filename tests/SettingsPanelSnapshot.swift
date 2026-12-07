@@ -228,8 +228,8 @@ for category in settings.categories {
         render(pane, width: paneWidth, appearance: appearance, to: output.appendingPathComponent(name))
     }
 }
-// Every label of the cards shows its whole text, at the default width and at the narrowest the window allows (TeXShop 6.00):
-// a one-line label is as wide as its text, a wrapping one as tall. Labels that are meant to truncate, and the lists, are left out.
+// Every label of the cards and the summary of each category show their whole text, at the default width and at the
+// narrowest the window allows (TeXShop 6.00): a one-line label is as wide as its text, a wrapping one as tall. Labels that are meant to truncate, and the lists, are left out.
 for width in [settings.minimumContentWidth + SettingsWindowController.sidebarWidth - SettingsWindowController.sidebarMinimumWidth,
               settings.minimumContentWidth] {
     for category in settings.categories {
@@ -242,7 +242,11 @@ for width in [settings.minimumContentWidth + SettingsWindowController.sidebarWid
                   let cell = label.cell, !label.stringValue.isEmpty else { continue }
             let place = "\(category.identifier) at \(width): “\(label.stringValue)”"
             if cell.wraps {
-                let needed = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: .greatestFiniteMagnitude)).height
+                // Measured as the same text wraps in a label of its own, so that a label cut to fewer lines is found
+                // (the category summary included, TeXShop 6.00).
+                let measure = NSTextField(wrappingLabelWithString: label.stringValue)
+                measure.font = label.font
+                let needed = measure.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: .greatestFiniteMagnitude)).height
                 check(label.frame.height >= needed - 1, "\(place) is \(label.frame.height) high for \(needed)")
             } else {
                 check(label.frame.width >= cell.cellSize.width - 1, "\(place) is \(label.frame.width) wide for \(cell.cellSize.width)")
