@@ -36,6 +36,8 @@ SOURCES = [
 LIST = "Sources/Settings/ThemeSettingsController.swift"
 # (file, text, replacement, what the mutation breaks)
 MUTATIONS = [
+    (LIST, "        if themeTable.window?.firstResponder !== themeTable { themeTable.window?.makeFirstResponder(themeTable) }\n", "",
+     "a click on the eye leaves the keyboard where it was"),
     ("Sources/Settings/ThemeSamplePreview.swift", "shownTitle = title\n        popover.show(relativeTo: rect, of: view, preferredEdge: .maxX)",
      "shownTitle = title\n        popover.show(relativeTo: rect, of: view, preferredEdge: .maxY)", "the sample on the trailing side"),
     ("Sources/Settings/ThemeSamplePreview.swift", "            layout.addTemporaryAttribute(.backgroundColor, value: drawn(.enclosedContent), forCharacterRange: enclosed)\n",

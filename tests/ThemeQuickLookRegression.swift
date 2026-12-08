@@ -518,15 +518,23 @@ do {
     check(cell?.subviews.contains { $0.identifier?.rawValue.hasPrefix("settings.theme-list.quicklook.") == true } == false, "no eye without a style")
 }
 
-// The eye of a row selects it and shows its sample beside it; a second click closes it.
+// The eye of a row selects it and shows its sample beside it; a second click closes it. Another view has the keyboard, as
+// the sidebar of Settings has it after a click on the pane: each click on an eye gives it to the list, so that the arrow
+// keys then choose themes.
 select("LiteTheme")
+let elsewhere = NSTextView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+window.contentView?.addSubview(elsewhere)
+setup(window.makeFirstResponder(elsewhere) && window.firstResponder === elsewhere, "another view has the keyboard")
 var before = presented
 eye("SolarizedDark")!.performClick(nil)
 check(themes.editingTitle == "SolarizedDark" && themes.themeTable.selectedRow == themes.listTitles.firstIndex(of: "SolarizedDark"), "the eye selects its row")
 checkShown("SolarizedDark", "the eye")
 check(presented == before + 1, "one popover asked for")
+check(window.firstResponder === table, "the click on the eye gives the list the keyboard: \(String(describing: window.firstResponder))")
+setup(window.makeFirstResponder(elsewhere), "another view has the keyboard again")
 eye("SolarizedDark")!.performClick(nil)
 checkClosed("the eye again")
+check(window.firstResponder === table, "the click that closes the sample gives the list the keyboard: \(String(describing: window.firstResponder))")
 // The eye of another row while a sample is shown shows that one instead.
 eye("SolarizedDark")!.performClick(nil)
 eye("DarkTheme")!.performClick(nil)
@@ -540,9 +548,12 @@ popoverClosedItself()
 checkClosed("the popover closed by itself")
 before = presented
 mouse(.leftMouseUp, 41)
+setup(window.makeFirstResponder(elsewhere), "another view has the keyboard before the click whose press closed the popover")
 eye("DarkTheme")!.performClick(nil)
 checkClosed("the click whose press closed the popover")
 check(presented == before, "that click asks for nothing")
+check(window.firstResponder === table, "that click gives the list the keyboard: \(String(describing: window.firstResponder))")
+elsewhere.removeFromSuperview()
 mouse(.leftMouseDown, 42)
 mouse(.leftMouseUp, 42)
 eye("DarkTheme")!.performClick(nil)

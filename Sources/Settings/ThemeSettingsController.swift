@@ -1051,6 +1051,9 @@ final class ThemeSettingsController: NSObject {
             guard let found = listTitles.firstIndex(of: title) else { return }
             row = found
         }
+        // The click is in the list, as a click on a row is: the list takes the keyboard, so that the arrow keys then
+        // choose themes and the Space bar is the eye of the selected one, not the sidebar or what had the keyboard before.
+        if themeTable.window?.firstResponder !== themeTable { themeTable.window?.makeFirstResponder(themeTable) }
         if shown {
             preview.close()
             return
