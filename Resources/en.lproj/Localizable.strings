@@ -196,6 +196,8 @@
 "Ungroup after placing" = "Ungroup after placing";
 "Permission to control other applications" = "Permission to control other applications";
 "Pasting and placing need this permission." = "Pasting and placing need this permission.";
+"Permission to send keystrokes" = "Permission to send keystrokes";
+"Pasting needs this permission too." = "Pasting needs this permission too.";
 "Open System Settings…" = "Open System Settings…";
 "Display" = "Display";
 "Font" = "Font";

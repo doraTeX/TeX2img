@@ -166,6 +166,8 @@ extension ControllerG {
                 ungroupRow,
                 SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
+                SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
+                               SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))),
             ]),
         ])
 

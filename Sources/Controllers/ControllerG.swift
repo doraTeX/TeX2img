@@ -2384,6 +2384,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         NSWorkspace.shared.open(PrivacyPermission.automation.settingsURL)
     }
 
+    @IBAction func openAccessibilityPreferencePane(_ sender: Any) {
+        NSWorkspace.shared.open(PrivacyPermission.accessibility.settingsURL)
+    }
+
     @IBAction func installCUITool(_ sender: Any) {
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: CUI_PATH) {

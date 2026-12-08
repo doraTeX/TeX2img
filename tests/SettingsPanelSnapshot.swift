@@ -101,6 +101,7 @@ final class ControllerG: NSObject {
     @objc func searchPrograms(_ sender: Any) {}
     @objc func openTempDir(_ sender: Any) {}
     @objc func openSystemPreferencePane(_ sender: Any) {}
+    @objc func openAccessibilityPreferencePane(_ sender: Any) {}
     @objc func showFontPanelOfSource(_ sender: Any) {}
     @objc func tabWidthStepperPressed(_ sender: Any) {}
     @objc func invisibleCharacterKindChanged(_ sender: Any?) {}
@@ -232,6 +233,24 @@ for category in settings.categories {
         render(pane, width: paneWidth, appearance: appearance, to: output.appendingPathComponent(name))
     }
 }
+// Other Applications: a row for each permission that pasting and placing need, each opening its own page of System
+// Settings (Automation, and Accessibility for the keystroke that pastes).
+let afterGeneration = settings.category("After Generation")!.view
+func permissionRow(_ action: Selector) -> (buttons: Int, texts: [String]) {
+    let buttons = all(NSButton.self, in: afterGeneration).filter { $0.action == action && $0.target === controller }
+    var ancestor = buttons.first?.superview
+    while let view = ancestor, !(view is SettingsRowView) { ancestor = view.superview }
+    return (buttons.count, ancestor.map { all(NSTextField.self, in: $0).map(\.stringValue) } ?? [])
+}
+let automationRow = permissionRow(#selector(ControllerG.openSystemPreferencePane(_:)))
+let accessibilityRow = permissionRow(#selector(ControllerG.openAccessibilityPreferencePane(_:)))
+check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedString("Permission to control other applications", comment: ""))
+      && automationRow.texts.contains(NSLocalizedString("Pasting and placing need this permission.", comment: "")),
+      "the Automation row: \(automationRow)")
+check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: ""))
+      && accessibilityRow.texts.contains(NSLocalizedString("Pasting needs this permission too.", comment: "")),
+      "the Accessibility row: \(accessibilityRow)")
+
 // Every label of the cards and the summary of each category show their whole text, at the default width and at the
 // narrowest the window allows (TeXShop 6.00): a one-line label is as wide as its text, a wrapping one as tall. Labels that are meant to truncate, and the lists, are left out.
 for width in [settings.minimumContentWidth + SettingsWindowController.sidebarWidth - SettingsWindowController.sidebarMinimumWidth,

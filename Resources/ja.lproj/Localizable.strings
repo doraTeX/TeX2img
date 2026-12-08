@@ -196,6 +196,8 @@
 "Ungroup after placing" = "配置後にグループ化を解除";
 "Permission to control other applications" = "ほかのアプリケーションの操作の許可";
 "Pasting and placing need this permission." = "自動ペーストと配置には，この許可が必要です。";
+"Permission to send keystrokes" = "キー入力を送る許可";
+"Pasting needs this permission too." = "自動ペーストには，この許可も必要です。";
 "Open System Settings…" = "システム設定を開く…";
 "Display" = "表示";
 "Font" = "フォント";
