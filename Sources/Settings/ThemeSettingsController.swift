@@ -234,12 +234,14 @@ final class ThemeSettingsController: NSObject {
             popup.selectItem(withTitle: existing)
             return nil
         }
-        let bundled = library.bundledDirectory.map { ThemeStore(directory: $0).titles().contains(title) } ?? false
-        if bundled && store.restoreMissingBundledTheme(title, from: library.bundledDirectory) {
+        // In any case, as the record compares names; put back under TeX2img's name.
+        let bundledName = ThemeStore.bundledTitle(for: title, in: library.bundledDirectory)
+        let bundled = bundledName != nil
+        if let bundledName, store.restoreMissingBundledTheme(title, from: library.bundledDirectory) {
             library.invalidate(title: title)
             refillThemeMenus()
-            if popup.item(withTitle: title) != nil {
-                popup.selectItem(withTitle: title)
+            if popup.item(withTitle: bundledName) != nil {
+                popup.selectItem(withTitle: bundledName)
                 return nil
             }
         }
@@ -344,9 +346,11 @@ final class ThemeSettingsController: NSObject {
         savePendingColors()
         let changed = library.refreshAfterActivation(using: [lightTitle, darkTitle])
         if heldLight != nil || heldDark != nil {
-            // A theme that stayed chosen is looked for again, with Settings open or not.
+            // A theme that stayed chosen is looked for again, with Settings open or not; the names chosen are taken
+            // before the menus are made again, so that the other theme, renamed meanwhile in case only, is followed.
+            let light = lightTitle, dark = darkTitle
             refillThemeMenus()
-            select(light: lightTitle, dark: darkTitle)
+            select(light: light, dark: dark)
         }
         if settingsAreOpen {
             let titles = library.store.titles()

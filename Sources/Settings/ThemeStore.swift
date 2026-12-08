@@ -379,10 +379,19 @@ struct ThemeStore {
 
     /// Puts back a theme that comes with TeX2img when nothing of its name is in the folder, from TeX2img's copy; never a
     /// name that stands for a theme of the user's own. True when it was put back.
+    /// The name is compared as the names of the record are (in any case, nameKey), and the theme is put back under
+    /// TeX2img's name.
     func restoreMissingBundledTheme(_ title: String, from bundled: URL?) -> Bool {
         guard let bundled, !title.isEmpty, !isUsersOwn(title), existingTitle(for: title) == nil,
-              ThemeStore(directory: bundled).titles().contains(title), let destination = url(forTitle: title) else { return false }
-        return (try? FileManager.default.copyItem(at: bundled.appendingPathComponent(title).appendingPathExtension("plist"), to: destination)) != nil
+              let name = Self.bundledTitle(for: title, in: bundled), let destination = url(forTitle: name) else { return false }
+        return (try? FileManager.default.copyItem(at: bundled.appendingPathComponent(name).appendingPathExtension("plist"), to: destination)) != nil
+    }
+
+    /// The name of the theme of TeX2img that a name stands for, in any case and Unicode form, or nil.
+    static func bundledTitle(for title: String, in bundled: URL?) -> String? {
+        guard let bundled, !title.isEmpty else { return nil }
+        let key = nameKey(title)
+        return ThemeStore(directory: bundled).titles().first { nameKey($0) == key }
     }
 
     /// Puts back a damaged copy. The bundled theme is first copied beside it under a hidden name; then the damaged

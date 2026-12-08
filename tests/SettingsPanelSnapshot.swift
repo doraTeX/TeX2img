@@ -1630,6 +1630,30 @@ do {
     }
     try! goodRecord.write(to: own.bundledRecordURL)
     try! fm.moveItem(at: away, to: own.url(forTitle: "MY INK")!)
+    // While one theme is held, the other, renamed elsewhere only in case, is followed when the held one is looked for
+    // again.
+    let myDark = try! own.add(own.read(title: "DarkTheme")!, title: "My Dark")
+    try! fm.removeItem(at: own.url(forTitle: "Blueprint")!)
+    try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: own.directory.path)
+    ui = settings()
+    ui.settingsShown = { true }
+    ui.select(light: "Blueprint", dark: myDark)
+    check(ui.lightTitle == "Blueprint" && ui.darkTitle == "My Dark", "Blueprint held, My Dark chosen")
+    try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.directory.path)
+    try! fm.moveItem(at: own.url(forTitle: "My Dark")!, to: own.url(forTitle: "MY DARK")!)
+    ui.themesMayHaveChangedOutside()
+    check(ui.darkTitle == "MY DARK" && ui.darkPopup.titleOfSelectedItem == "MY DARK" && ui.lightTitle == "Blueprint",
+          "the other theme renamed in case is followed while one is held: \(ui.lightTitle) / \(ui.darkTitle)")
+    try! fm.removeItem(at: own.url(forTitle: "MY DARK")!)
+    // A theme of TeX2img's renamed elsewhere in case and then gone is put back under TeX2img's name, as the record
+    // compares names in any case.
+    try! fm.moveItem(at: own.url(forTitle: "Blueprint")!, to: own.url(forTitle: "BLUEPRINT")!)
+    check(!own.isUsersOwn("BLUEPRINT"), "BLUEPRINT is TeX2img's")
+    try! fm.removeItem(at: own.url(forTitle: "BLUEPRINT")!)
+    ui = settings()
+    ui.select(light: "BLUEPRINT", dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == "Blueprint" && own.existingTitle(for: "Blueprint") == "Blueprint",
+          "a theme of TeX2img's chosen in another case is put back under its name: \(ui.lightTitle) / \(own.existingTitle(for: "Blueprint") ?? "none")")
     // "Import from TeXShop" records the theme as "Import" does: a theme imported under the name of a theme of TeX2img's
     // that was removed is the user's, and with a record that cannot be read nothing is made.
     let texShop = ThemeStore(directory: ThemeStore.texShopDirectory)
