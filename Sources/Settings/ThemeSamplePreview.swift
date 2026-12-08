@@ -1,23 +1,18 @@
 import AppKit
 
-/// How the source shows text with a theme, which Settings gives the sample of a theme: the source font, at its own size
-/// (the size changes how a theme looks), and the settings of the editor that change what is colored.
+/// How the source shows text, which Settings gives the sample of a theme: the source font, at its own size (the size
+/// changes how a theme looks), and how the source reads commands. The sample shows every highlight the theme has a
+/// color for, whatever the settings of the editor.
 struct ThemeSampleSettings {
     var font: NSFont
-    /// Fullwidth letters, digits and symbols are highlighted (Settings › Editor).
-    var highlightsFullwidth: Bool
     /// \makeatletter: @ is a letter of the names of commands.
     var atIsLetter: Bool
-    /// The source colors the brace the insertion point moves past and the one it matches, and with it what they
-    /// enclose (Settings › Editor).
-    var matchedBraces: Bool
-    var enclosedContent: Bool
 }
 
 /// Settings › Themes: a look at a theme without choosing it for a mode, as TeXShop 6.00 has it (TSSettingsThemePreview).
 /// A popover beside the theme's row shows a short LaTeX source as the source of TeX2img shows it with the theme: the text,
-/// background and selection colors, the syntax colors and the braces matched at the insertion point with what they
-/// enclose, in the source font. The preview reads no settings and no theme files: it is given the theme's colors and how
+/// background and selection colors, the syntax colors, the fullwidth characters the theme has a color for and the braces
+/// matched at the insertion point with what they enclose, whatever the settings, in the source font up to a size. The preview reads no settings and no theme files: it is given the theme's colors and how
 /// the source shows them.
 final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
     /// The source shown, the same for every theme and in every language (TeXShop's).
@@ -27,7 +22,7 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         \\usepackage{amsmath}
         \\begin{document}
         \\section{Roots}\\label{sec:roots}
-        The roots of $ax^2 + bx + c = 0$ are
+        The roots of $ax^2 \u{FF0B} bx + c = 0$ are
         \\begin{equation}
           x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.
         \\end{equation}
@@ -40,6 +35,9 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
     static var sampleEnclosedRange: NSRange { (sampleText as NSString).range(of: "{b^2 - 4ac}") }
     /// The word shown as selected.
     static var sampleSelectedRange: NSRange { (sampleText as NSString).range(of: "real") }
+    /// The largest size of the sample's font: a larger source font is shown at this size, at which the sample still reads
+    /// as a whole.
+    static let largestFontSize: CGFloat = 24
     /// The space between the sample and the edges of the popover.
     private static let inset = NSSize(width: 12, height: 10)
 
@@ -52,13 +50,15 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
     /// A view of the sample in a theme's colors, as large as the sample with its margins: it does not scroll, and its
     /// text cannot be edited or selected. The view has the light or dark appearance of the theme's background.
     static func sampleView(colors: ThemeColors, settings: ThemeSampleSettings) -> NSTextView {
+        let source = settings.font
+        let font = source.pointSize > largestFontSize ? NSFont(descriptor: source.fontDescriptor, size: largestFontSize) ?? source : source
         let dark = isDark(colors)
         func drawn(_ role: ThemeRole) -> NSColor { ThemePalette.drawnColor(role, in: colors, dark: dark) }
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let text = sampleText as NSString
         // TextKit 1, as the source: syntax coloring is temporary attributes of the layout manager. The lines are not
         // wrapped, and the view is as large as they are.
-        let storage = NSTextStorage(string: sampleText, attributes: [.font: settings.font, .foregroundColor: drawn(.text)])
+        let storage = NSTextStorage(string: sampleText, attributes: [.font: font, .foregroundColor: drawn(.text)])
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
@@ -79,9 +79,9 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         view.backgroundColor = drawn(.background)
         view.appearance = appearance
 
-        // The colors of commands, comments, braces and dollar signs, and of fullwidth letters and symbols when they are
-        // highlighted, as the source colors them.
-        let fullwidth = settings.highlightsFullwidth ? ThemeLibrary.fullwidthAttributes(of: colors) : nil
+        // The colors of commands, comments, braces and dollar signs, and of fullwidth letters and symbols when the theme
+        // has a color for them, as the source colors them.
+        let fullwidth = ThemeLibrary.fullwidthAttributes(of: colors)
         SourceSyntax.scan(text, from: 0, to: text.length, fullwidth: fullwidth != nil, atIsLetter: settings.atIsLetter) { kind, range in
             switch kind {
             case .fullwidth: if let fullwidth { layout.addTemporaryAttributes(fullwidth, forCharacterRange: range) }
@@ -93,10 +93,8 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         // The braces matched at the insertion point and what they enclose, braces included, as the source shows them
         // (TeXTextView.textViewDidChangeSelection).
         let enclosed = sampleEnclosedRange
-        if settings.matchedBraces, enclosed.location != NSNotFound, enclosed.length >= 2 {
-            if settings.enclosedContent {
-                layout.addTemporaryAttribute(.backgroundColor, value: drawn(.enclosedContent), forCharacterRange: enclosed)
-            }
+        if enclosed.location != NSNotFound, enclosed.length >= 2 {
+            layout.addTemporaryAttribute(.backgroundColor, value: drawn(.enclosedContent), forCharacterRange: enclosed)
             for brace in [NSRange(location: enclosed.location, length: 1), NSRange(location: NSMaxRange(enclosed) - 1, length: 1)] {
                 layout.addTemporaryAttribute(.foregroundColor, value: drawn(.highlightedBrace), forCharacterRange: brace)
             }

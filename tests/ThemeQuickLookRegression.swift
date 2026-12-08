@@ -99,10 +99,24 @@ func background(_ view: NSTextView, _ index: Int) -> NSColor? {
     view.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
 }
 let font17 = NSFont.userFixedPitchFont(ofSize: 17) ?? NSFont.monospacedSystemFont(ofSize: 17, weight: .regular)
-var settings = ThemeSampleSettings(font: font17, highlightsFullwidth: true, atIsLetter: false, matchedBraces: true, enclosedContent: true)
+var settings = ThemeSampleSettings(font: font17, atIsLetter: false)
 
 check(sample.hasPrefix("% The quadratic formula\n\\documentclass[11pt]{article}") && sample.hasSuffix("\\end{document}")
-      && sample.contains("  x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}."), "the sample is TeXShop's")
+      && sample.contains("  x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.") && sample.contains("The roots of $ax^2 \u{FF0B} bx + c = 0$ are")
+      && sample.components(separatedBy: "\n").count == 12, "the sample is TeXShop's, without its line of expl3 names")
+// The fullwidth plus of the sample has the foreground and the background the theme gives such characters, whatever the
+// settings; a theme without them shows it as text. The plain plus after it is text.
+func checkFullwidth(_ view: NSTextView, _ theme: ThemeColors, _ dark: Bool, _ when: String, line: Int = #line) {
+    let plus = at("\u{FF0B}"), ascii = at("bx + c", offset: 3)
+    let attributes = ThemeLibrary.fullwidthAttributes(of: theme)
+    let expected = attributes?[.foregroundColor] as? NSColor ?? ThemePalette.drawnColor(.text, in: theme, dark: dark)
+    check(same(foreground(view, plus), expected), "\(when): the fullwidth plus in its color: \(String(describing: foreground(view, plus)))", line: line)
+    let ground = attributes?[.backgroundColor] as? NSColor
+    check(ground == nil ? background(view, plus) == nil : same(background(view, plus), ground),
+          "\(when): the fullwidth plus on its background: \(String(describing: background(view, plus)))", line: line)
+    check(same(foreground(view, ascii), ThemePalette.drawnColor(.text, in: theme, dark: dark)) && background(view, ascii) == nil,
+          "\(when): the plain plus is text", line: line)
+}
 for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLightTitle, ThemeStore.defaultDarkTitle] {
     let theme = bundled.read(title: title)!
     let dark = ThemePairs.luminance(ThemePalette.color(.background, in: theme, dark: false)) < 0.18
@@ -129,6 +143,7 @@ for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLi
     check(same(background(view, enclosed.location + 1), drawn(.enclosedContent)) && same(background(view, enclosed.location), drawn(.enclosedContent))
           && background(view, NSMaxRange(enclosed)) == nil && background(view, enclosed.location - 1) == nil, "\(title): what they enclose, braces included")
     check(same(foreground(view, at("{2a}")), drawn(.marker)), "\(title): other braces are not matched")
+    checkFullwidth(view, theme, dark, title)
     // The selected word.
     let selected = ThemeSamplePreview.sampleSelectedRange
     check(selected == sample.range(of: "real") && same(background(view, selected.location), view.selectedTextAttributes[.backgroundColor] as? NSColor),
@@ -140,20 +155,36 @@ for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLi
     let used = view.layoutManager!.usedRect(for: view.textContainer!)
     check(view.frame.width >= used.width + 24 && view.frame.height >= used.height + 20 && view.frame.height < used.height + 22, "\(title): the size")
 }
-// The source matches no braces, or does not color what they enclose: neither does the sample.
+// A theme with a foreground only, a background only, both and neither for fullwidth characters: the sample shows the
+// plus as the theme has it.
 do {
+    let foregroundKey = ThemeRole.fullwidthSymbol.key, backgroundKey = ThemeRole.fullwidthBackground.key
+    let red: ThemeColors = [foregroundKey: [0.9, 0.1, 0.1, 1]], blue: ThemeColors = [backgroundKey: [0.1, 0.2, 0.9, 0.5]]
+    for (name, colors) in [("a foreground", red), ("a background", blue), ("both", red.merging(blue) { $1 }), ("neither", [:])] {
+        for title in ["LiteTheme", "SolarizedDark"] {
+            var theme = bundled.read(title: title)!
+            theme[foregroundKey] = nil
+            theme[backgroundKey] = nil
+            theme.merge(colors) { $1 }
+            let dark = ThemeSamplePreview.isDark(theme)
+            setup((ThemeLibrary.fullwidthAttributes(of: theme) == nil) == (name == "neither"), "\(title) with \(name) for fullwidth characters")
+            checkFullwidth(ThemeSamplePreview.sampleView(colors: theme, settings: settings), theme, dark, "\(title) with \(name) for fullwidth characters")
+        }
+    }
+}
+// The source font up to the largest size of the sample: a larger one is shown at it, in the same typeface.
+do {
+    check(ThemeSamplePreview.largestFontSize == 24, "the largest size of the sample's font: \(ThemeSamplePreview.largestFontSize)")
     let theme = bundled.read(title: "SolarizedDark")!
-    let enclosed = ThemeSamplePreview.sampleEnclosedRange
-    settings.enclosedContent = false
-    var view = ThemeSamplePreview.sampleView(colors: theme, settings: settings)
-    check(same(foreground(view, enclosed.location), ThemePalette.drawnColor(.highlightedBrace, in: theme, dark: true))
-          && background(view, enclosed.location + 1) == nil, "braces matched without what they enclose")
-    settings.matchedBraces = false
-    view = ThemeSamplePreview.sampleView(colors: theme, settings: settings)
-    check(same(foreground(view, enclosed.location), ThemePalette.drawnColor(.marker, in: theme, dark: true))
-          && background(view, enclosed.location + 1) == nil, "no braces matched")
-    settings.matchedBraces = true
-    settings.enclosedContent = true
+    for (size, shown) in [(8, 8), (12, 12), (17, 17), (24, 24), (24.5, 24), (36, 24), (96, 24)] as [(CGFloat, CGFloat)] {
+        for font in [NSFont.userFixedPitchFont(ofSize: size), NSFont(name: "Times-Roman", size: size)].compactMap({ $0 }) {
+            var sized = settings
+            sized.font = font
+            let view = ThemeSamplePreview.sampleView(colors: theme, settings: sized)
+            check(view.font?.fontName == font.fontName && view.font?.pointSize == shown,
+                  "\(font.fontName) at \(size) points is shown at \(shown): \(String(describing: view.font))")
+        }
+    }
 }
 // A theme that lacks colors is shown with those of a light or a dark window, as its background is light or dark.
 do {
@@ -166,8 +197,9 @@ do {
     view = ThemeSamplePreview.sampleView(colors: lightOnly, settings: settings)
     check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .aqua
           && same(foreground(view, at("\\documentclass", offset: 2)), ThemePalette.color(.command, in: lightOnly, dark: false)), "a light theme without colors")
-    // Fullwidth letters and symbols are not in the sample; @ is a letter of commands only with \makeatletter.
-    check(!(0..<sample.length).contains { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) }, "the sample is in ASCII")
+    // The fullwidth plus is the only fullwidth character of the sample.
+    check((0..<sample.length).filter { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) } == [at("\u{FF0B}")],
+          "the fullwidth plus is the only fullwidth character")
 }
 
 // MARK: The room on the screen
@@ -750,28 +782,22 @@ do {
     checkClosed("after Home")
 }
 
-// The sample shows the braces matched and what they enclose as the source does: Settings hands the list its choices.
+// The sample the list shows has the braces matched and what they enclose, and the fullwidth plus, in the theme's colors.
 do {
     let theme = store.read(title: "SolarizedDark")!
     let dark = ThemeSamplePreview.isDark(theme)
     let enclosed = ThemeSamplePreview.sampleEnclosedRange
     let highlighted = ThemePalette.drawnColor(.highlightedBrace, in: theme, dark: dark), plain = ThemePalette.drawnColor(.marker, in: theme, dark: dark)
     setup(!same(highlighted, plain), "SolarizedDark tells matched braces from others")
-    for (braces, content) in [(true, true), (true, false), (false, true), (false, false)] {
-        settings.matchedBraces = braces
-        settings.enclosedContent = content
-        open("SolarizedDark")
-        checkShown("SolarizedDark", "braces \(braces), what they enclose \(content)")
-        guard let shown = themes.preview.shownSample else { continue }
-        let brace = braces ? highlighted : plain
-        check(same(foreground(shown, enclosed.location), brace) && same(foreground(shown, NSMaxRange(enclosed) - 1), brace),
-              "braces \(braces), what they enclose \(content): the braces")
-        let inside = background(shown, enclosed.location + 1)
-        check(braces && content ? same(inside, ThemePalette.drawnColor(.enclosedContent, in: theme, dark: dark)) : inside == nil,
-              "braces \(braces), what they enclose \(content): what they enclose")
+    open("SolarizedDark")
+    checkShown("SolarizedDark", "the braces of the list's sample")
+    if let shown = themes.preview.shownSample {
+        check(same(foreground(shown, enclosed.location), highlighted) && same(foreground(shown, NSMaxRange(enclosed) - 1), highlighted),
+              "the list's sample: the matched braces")
+        check(same(background(shown, enclosed.location + 1), ThemePalette.drawnColor(.enclosedContent, in: theme, dark: dark)),
+              "the list's sample: what they enclose")
+        checkFullwidth(shown, theme, dark, "the list's sample")
     }
-    settings.matchedBraces = true
-    settings.enclosedContent = true
     themes.preview.close()
 }
 
@@ -807,11 +833,12 @@ themes.preview.close()
 outer.contentView.scroll(to: .zero)
 outer.reflectScrolledClipView(outer.contentView)
 
-// A large source font: the sample scrolls in a popover that fits the screen beside its row, on the wider side of the
-// row (a screen of 1280 × 800 points, whatever the Mac running the test has, or none).
+// A large source font, shown at the largest size of the sample: the sample scrolls in a popover that fits the screen
+// beside its row, on the wider side of the row (a screen of 1280 × 320 points, then 1280 × 800, whatever the Mac running
+// the test has, or none).
 do {
     pinnedRegion = false
-    let pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
+    var pinned = NSRect(x: 0, y: 0, width: 1280, height: 320)
     themes.preview.visibleScreenFrame = { _ in pinned }
     settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
     for x in [CGFloat(0), 900] {
@@ -820,21 +847,23 @@ do {
         let popover = themes.preview.popover
         let scroll = popover?.contentViewController?.view.subviews.first as? NSScrollView
         let sampleSize = themes.preview.shownSample?.frame.size ?? .zero
-        check(sampleSize.width > 1280 && sampleSize.height > 800 && themes.preview.shownSample?.font?.pointSize == 96,
-              "a sample at 96 points is larger than the screen: \(sampleSize)")
+        // The room on the wider side of the row on the screen, from where the row is.
+        let anchor = window.convertToScreen(table.convert(rowRect("SolarizedDark"), to: nil))
+        let room = max(pinned.maxX - anchor.maxX, anchor.minX - pinned.minX) - 32
+        check(sampleSize.width > room && sampleSize.height > 320 - 32 && themes.preview.shownSample?.font?.pointSize == 24
+              && themes.preview.shownSample?.font?.fontName == settings.font.fontName,
+              "a sample at 96 points is shown at 24, larger than the room beside its row: \(sampleSize) in \(room)")
         check(scroll != nil && scroll?.documentView === themes.preview.shownSample && scroll?.hasHorizontalScroller == true
               && scroll?.hasVerticalScroller == true, "it scrolls both ways (window at \(x))")
         check(sampleSize == ThemeSamplePreview.sampleView(colors: store.read(title: "SolarizedDark")!, settings: settings).frame.size,
               "the sample that scrolls is whole (window at \(x)): \(sampleSize)")
-        // The room on the wider side of the row on the screen, from where the row is.
-        let anchor = window.convertToScreen(table.convert(rowRect("SolarizedDark"), to: nil))
-        let room = max(pinned.maxX - anchor.maxX, anchor.minX - pinned.minX) - 32
-        check(popover.map { abs($0.contentSize.width - room) < 0.5 && abs($0.contentSize.height - (800 - 32)) < 0.5 } == true,
+        check(popover.map { abs($0.contentSize.width - room) < 0.5 && abs($0.contentSize.height - (320 - 32)) < 0.5 } == true,
               "the popover fills the room beside its row (window at \(x)): \(String(describing: popover?.contentSize)) in \(room)")
     }
     window.setFrameOrigin(.zero)
     // A sample that scrolls across only, with overlay scrollers: as high as the sample. The scrollers change (a mouse is
     // plugged in): the sample closes, and opened again has legacy scrollers, which take room of their own.
+    pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
     settings.font = NSFont.userFixedPitchFont(ofSize: 36) ?? NSFont.monospacedSystemFont(ofSize: 36, weight: .regular)
     func scrollView() -> NSScrollView? { themes.preview.popover?.contentViewController?.view.subviews.first as? NSScrollView }
     scrollerStyle = .overlay
@@ -847,6 +876,7 @@ do {
     check(height36 > 0 && height36 < 800 - 32 && scrollView()?.scrollerStyle == .overlay && scrollView()?.hasHorizontalScroller == true
           && scrollView()?.hasVerticalScroller == false && themes.preview.popover?.contentSize.height == height36,
           "36 points with overlay scrollers: \(String(describing: themes.preview.popover?.contentSize)) for \(height36)")
+    check(themes.preview.shownSample?.font?.pointSize == 24, "36 points are shown at 24")
     scrollerStyle = .legacy
     NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     checkClosed("the scrollers changed")
@@ -875,7 +905,7 @@ do {
     before = presented
     open("SolarizedDark")
     if let popover = themes.preview.popover, let sample = themes.preview.shownSample {
-        check(presented == before + 1 && themes.preview.shownTitle == "SolarizedDark" && sample.font?.pointSize == 96
+        check(presented == before + 1 && themes.preview.shownTitle == "SolarizedDark" && sample.font?.pointSize == 24
               && sample.superview === popover.contentViewController?.view && popover.contentSize == sample.frame.size,
               "no screen: the sample as large as it is")
     } else {
