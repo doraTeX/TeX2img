@@ -96,6 +96,44 @@ check(!ThemePalette.sameUsedColors(["EditorText": red, "EditorSelection": red, s
 check(!ThemePalette.sameUsedColors(["EditorText": red, "EditorSelection": red, selectionKey: false],
                                    ["EditorText": red, "EditorSelection": green, selectionKey: false]), "selection colors drawn differ")
 
+// A dark theme that takes the system's selection is given the system's selection of a dark window in a light window,
+// with white selected text as there; a light theme, a theme without a background, and a dark window keep the system's,
+// and a theme with its switch off its own color (TeXShop fc5611fc2).
+do {
+    let darkGround: ThemeColors = ["EditorText": [0.87, 0.95, 0.93, 1], "EditorBackground": [0.12, 0.14, 0.15, 1], selectionKey: true]
+    let lightGround: ThemeColors = ["EditorText": [0.1, 0.2, 0.2, 1], "EditorBackground": [0.98, 0.97, 0.94, 1], selectionKey: true]
+    let darkSelection = ThemeSystemColor.darkSystemSelectionColor
+    check(darkSelection != NSColor.selectedTextBackgroundColor && ThemeSystemColor.luminance(darkSelection) < 0.18, "the dark system selection: \(darkSelection)")
+    check(ThemePalette.drawnColor(.selection, in: darkGround, dark: false) == darkSelection, "a dark theme in a light window")
+    check(ThemePalette.drawnColor(.selection, in: darkGround, dark: true) == NSColor.selectedTextBackgroundColor, "a dark theme in a dark window")
+    check(ThemePalette.drawnColor(.selection, in: lightGround, dark: false) == NSColor.selectedTextBackgroundColor, "a light theme in a light window")
+    check(ThemePalette.drawnColor(.selection, in: lightGround, dark: true) == NSColor.selectedTextBackgroundColor, "a light theme in a dark window")
+    var noGround = darkGround
+    noGround["EditorBackground"] = nil
+    check(ThemePalette.drawnColor(.selection, in: noGround, dark: false) == NSColor.selectedTextBackgroundColor, "a theme without a background")
+    // Just under and at the lightness that tells a dark ground (0.18).
+    var edge = darkGround
+    edge["EditorBackground"] = [0.46, 0.46, 0.46, 1]
+    check(ThemePalette.drawnColor(.selection, in: edge, dark: false) == darkSelection, "a ground of luminance \(ThemeSystemColor.luminance(ThemePalette.color(.background, in: edge, dark: false)))")
+    edge["EditorBackground"] = [0.47, 0.47, 0.47, 1]
+    check(ThemePalette.drawnColor(.selection, in: edge, dark: false) == NSColor.selectedTextBackgroundColor, "a ground of luminance 0.18 or more")
+    var own = darkGround
+    own[selectionKey] = false
+    own["EditorSelection"] = [0.2, 0.3, 0.5, 1]
+    check(hexOf(ThemePalette.drawnColor(.selection, in: own, dark: false)) == hexOf(NSColor(srgbRed: 0.2, green: 0.3, blue: 0.5, alpha: 1)), "the theme's own selection")
+    let view = NSTextView(frame: .zero)
+    ThemeSystemColor.setSelectionColor(darkSelection, of: view)
+    let white = view.selectedTextAttributes[.foregroundColor] as? NSColor
+    check(view.selectedTextAttributes[.backgroundColor] as? NSColor == darkSelection && white.map { ThemeSystemColor.luminance($0) > 0.9 } == true,
+          "white selected text under the dark system selection: \(String(describing: white))")
+    ThemeSystemColor.setSelectionColor(NSColor(srgbRed: 0.2, green: 0.3, blue: 0.5, alpha: 1), of: view)
+    check(view.selectedTextAttributes[.foregroundColor] == nil, "the theme's own selection keeps the text colors")
+}
+
+func hexOf(_ color: NSColor) -> String {
+    let c = color.usingColorSpace(.sRGB)!
+    return String(format: "%02X%02X%02X", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+}
 // The bundled themes.
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 let chosen = ["LiteTheme": "B3D7FF", "GLG-Lite": "B3D7FF", "Manteuffel": "B3D7FF", "TransparentTheme": "B3D7FF", "SolarizedLite": "B3D7FF",

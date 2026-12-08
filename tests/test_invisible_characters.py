@@ -19,7 +19,12 @@ def main():
         main_file = os.path.join(work, "main.swift")
         shutil.copy(os.path.join(ROOT, "tests/InvisibleCharacterBaseline.swift"), main_file)
         binary = os.path.join(work, "invisible")
-        subprocess.run(["xcrun", "swiftc", "-module-name", "InvisibleCharacters",
+        # MyLayoutManager draws the selection of a view not in use with ThemeSystemColor (ThemeStore.swift).
+        extensions = sorted(os.path.join(ROOT, "Sources/Extensions/AppKit", n) for n in os.listdir(os.path.join(ROOT, "Sources/Extensions/AppKit"))
+                            if n.endswith(".swift"))
+        subprocess.run(["xcrun", "swiftc", "-module-name", "InvisibleCharacters", "-import-objc-header",
+                        os.path.join(ROOT, "Sources/Core/Bridging-Header-G.h"),
+                        os.path.join(ROOT, "Sources/Settings/ThemeStore.swift"), *extensions,
                         os.path.join(ROOT, "Sources/Editor/MyLayoutManager.swift"),
                         os.path.join(ROOT, "Sources/Editor/MyATSTypesetter.swift"),
                         main_file, "-o", binary], check=True)

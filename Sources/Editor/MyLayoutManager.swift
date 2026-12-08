@@ -20,7 +20,56 @@ struct InvisibleMarkers {
     var color: NSColor
 }
 
-class MyLayoutManager: NSLayoutManager {
+/// A layout manager of a view drawn in a theme's colors: the selection of the view, when it is not the view in use, is
+/// drawn as a window of the theme's kind draws it, in its gray and with its selected text color (TeXShop 6.00's
+/// TSThemeFillBackground): a dark theme in Light Mode or a light theme in Dark Mode can then be read there. The source,
+/// the preamble, the sample of a theme in Settings (MyLayoutManager) and the output view have it.
+class ThemeLayoutManager: NSLayoutManager {
+    /// The text color the theme gave the view, which tells the kind of the theme; nil: the view's text color.
+    var themeText: NSColor?
+    /// In the drawing under way: the appearance as which the selection of the view, not in use, is drawn, or nil; and the
+    /// color the selected glyphs drawn now are given there, or nil.
+    private var inactiveSelectionAppearance: NSAppearance?
+    private var inactiveSelectionTextColor: NSColor?
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        inactiveSelectionAppearance = nil
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+    }
+
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+        let appearance = ThemeSystemColor.fillBackground(of: firstTextView, themeText: themeText, color: color) { ground in
+            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: ground)
+        }
+        if let appearance { inactiveSelectionAppearance = appearance }
+    }
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        let view = firstTextView
+        guard let selectedText = ThemeSystemColor.inactiveSelectedTextColor(of: view, appearance: inactiveSelectionAppearance) else {
+            drawGlyphsAndMarks(forGlyphRange: glyphsToShow, at: origin)
+            return
+        }
+        ThemeSystemColor.drawBySelection(self, view: view, glyphs: glyphsToShow) { part, selected in
+            inactiveSelectionTextColor = selected ? selectedText : nil
+            drawGlyphsAndMarks(forGlyphRange: part, at: origin)
+        }
+        inactiveSelectionTextColor = nil
+    }
+
+    /// Draws the glyphs, and what a subclass draws with them.
+    func drawGlyphsAndMarks(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+    }
+
+    override func showCGGlyphs(_ glyphs: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count glyphCount: Int, font: NSFont,
+                               textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any] = [:], in context: CGContext) {
+        if let color = inactiveSelectionTextColor { context.setFillColor(color.cgColor) }
+        super.showCGGlyphs(glyphs, positions: positions, count: glyphCount, font: font, textMatrix: textMatrix, attributes: attributes, in: context)
+    }
+}
+
+class MyLayoutManager: ThemeLayoutManager {
     /// The marks to draw, asked for once per drawing pass: those of the source, or the tab's alone in the sample of a
     /// theme in Settings. Nil draws no marks, those of control characters included.
     private let markers: () -> InvisibleMarkers?
@@ -124,10 +173,10 @@ class MyLayoutManager: NSLayoutManager {
         markerLayout.drawGlyphs(forGlyphRange: NSRange(location: 0, length: markerLayout.numberOfGlyphs), at: origin)
     }
 
-    override func drawGlyphs(forGlyphRange inGlyphRange: NSRange, at inContainerOrigin: NSPoint) {
+    override func drawGlyphsAndMarks(forGlyphRange inGlyphRange: NSRange, at inContainerOrigin: NSPoint) {
         // Read the settings once per drawing pass, not once per glyph.
         guard let markers = markers(), let textStorage else {
-            super.drawGlyphs(forGlyphRange: inGlyphRange, at: inContainerOrigin)
+            super.drawGlyphsAndMarks(forGlyphRange: inGlyphRange, at: inContainerOrigin)
             return
         }
         let color = markers.color
@@ -153,6 +202,6 @@ class MyLayoutManager: NSLayoutManager {
             drawMarker(marker, atGlyphIndex: glyphIndex, containerOrigin: inContainerOrigin,
                        attributes: [.font: font, .foregroundColor: color], cache: &cache)
         }
-        super.drawGlyphs(forGlyphRange: inGlyphRange, at: inContainerOrigin)
+        super.drawGlyphsAndMarks(forGlyphRange: inGlyphRange, at: inContainerOrigin)
     }
 }

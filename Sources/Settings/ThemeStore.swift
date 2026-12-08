@@ -1226,6 +1226,7 @@ enum ThemePalette {
     /// The color drawn for a role: the system's while the theme's switch of the cursor or the selection is on, left
     /// dynamic so that each view draws it as its appearance and the system's settings have it; the theme's otherwise.
     static func drawnColor(_ role: ThemeRole, in theme: ThemeColors?, dark: Bool) -> NSColor {
+        if role == .selection { return ThemeSystemColor.selectionColor(in: theme, dark: dark) }
         if ThemeSystemColor.uses(role, in: theme), let system = ThemeSystemColor.systemColor(role) { return system }
         return color(role, in: theme, dark: dark)
     }
@@ -1485,17 +1486,183 @@ enum ThemeSystemColor {
         }
     }
 
+    /// The system's selection as a dark window draws it. A dark theme that takes the system's selection is given it in a
+    /// light window, with the selected text in white as in a dark window: in the light selection of a light window, where
+    /// AppKit leaves the text its own colors, the light text of a dark theme could not be read (TeXShop fc5611fc2).
+    static var darkSystemSelectionColor: NSColor {
+        resolved(.selectedTextBackgroundColor, in: NSAppearance(named: .darkAqua)) ?? .selectedTextBackgroundColor
+    }
+
+    /// The selection drawn for a theme in a window: its own color while the switch is off; the system's while it is on,
+    /// but for a dark theme (whose background is dark) in a light window the system's selection of a dark window
+    /// (darkSystemSelectionColor), drawn with white text as there. A light theme in a dark window keeps the system's:
+    /// AppKit draws the selected text in white there (TeXShop 6.00's selectionColorFromDictionary).
+    static func selectionColor(in theme: ThemeColors?, dark: Bool) -> NSColor {
+        guard uses(.selection, in: theme) else { return ThemePalette.color(.selection, in: theme, dark: dark) }
+        if !dark, theme?[ThemeRole.background.key] != nil {
+            let lightness = luminance(ThemePalette.color(.background, in: theme, dark: dark))
+            if lightness >= 0 && lightness < 0.18 { return darkSystemSelectionColor }
+        }
+        return .selectedTextBackgroundColor
+    }
+
+    /// A color as it is drawn in an appearance (nil: the current one), in sRGB.
+    static func resolved(_ color: NSColor?, in appearance: NSAppearance?) -> NSColor? {
+        guard let color else { return nil }
+        guard let appearance else { return color.usingColorSpace(.sRGB) }
+        var result: NSColor?
+        appearance.performAsCurrentDrawingAppearance { result = color.usingColorSpace(.sRGB) }
+        return result
+    }
+
+    /// The relative luminance of a color as WCAG defines it, from 0 (black) to 1 (white); -1 for a color that has no red,
+    /// green and blue.
+    static func luminance(_ color: NSColor?) -> Double {
+        guard let rgb = color?.usingColorSpace(.sRGB) else { return -1 }
+        let c = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { v -> Double in
+            let v = Double(v)
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    /// The contrast of two colors as WCAG defines it, from 1 to 21; 0 for a color that has no red, green and blue.
+    static func contrast(_ one: NSColor?, _ other: NSColor?) -> Double {
+        let a = luminance(one), b = luminance(other)
+        guard a >= 0, b >= 0 else { return 0 }
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
     /// Gives a text view its selection color, each time the theme's colors are applied: the system's included, so that
     /// a view whose theme turns the switch on again draws the system's, not the color it had. Under the theme's own color
     /// the text keeps the colors of the theme, which are chosen for it; under the system's, the system's selected text
-    /// color (white in a dark window), as before. Otherwise a light selection of a theme drew white text in a dark window
-    /// (TeXShop 6.00).
+    /// color (white in a dark window), as before; under the system's selection of a dark window that a dark theme takes
+    /// in a light window, the white selected text of a dark window. Otherwise a light selection of a theme drew white text
+    /// in a dark window (TeXShop 6.00).
     static func setSelectionColor(_ color: NSColor, of view: NSTextView) {
         var attributes = view.selectedTextAttributes
         let system = color == NSColor.selectedTextBackgroundColor
         attributes[.backgroundColor] = system ? NSColor.selectedTextBackgroundColor : color
-        attributes[.foregroundColor] = system ? NSColor.selectedTextColor : nil
+        if system {
+            attributes[.foregroundColor] = NSColor.selectedTextColor
+        } else if color == darkSystemSelectionColor {
+            attributes[.foregroundColor] = resolved(.selectedTextColor, in: NSAppearance(named: .darkAqua)) ?? NSColor.white
+        } else {
+            attributes[.foregroundColor] = nil
+        }
         view.selectedTextAttributes = attributes
+    }
+
+    // MARK: The selection of a view not in use (TeXShop 6.00's TSThemeInactiveSelectionAppearance)
+
+    /// The selection of a text view that is not the one in use (its window is not key, or another view of the window has
+    /// the keyboard). AppKit fills it with a gray of its own, a light one in a light window and a dark one in a dark
+    /// window, whatever selection color the view has. A theme may be used in a window of the other kind, a dark theme in
+    /// Light Mode: its light text could not be read on the light gray. The selection is then drawn as a window of the
+    /// theme's kind draws it: in its gray, and the selected text in the color that window gives it (white under the
+    /// system's selection, where the view has the keyboard of its window). The kind of the theme is that of its text on
+    /// its ground: dark where the text is the lighter. `themeText` is the text color the theme gave the view; without
+    /// it, the view's text color. The appearance of that window, or nil where the selection is drawn as AppKit draws it:
+    /// where the theme is of the window's kind, where the view draws no ground, and where the selected text is drawn in a
+    /// color of the selection that reads better on the window's gray (white, in a dark window).
+    static func inactiveSelectionAppearance(of view: NSTextView?, themeText: NSColor?) -> NSAppearance? {
+        guard let view else { return nil }
+        let appearance = view.effectiveAppearance
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        guard let other = NSAppearance(named: dark ? .aqua : .darkAqua), let text = themeText ?? view.textColor,
+              view.drawsBackground else { return nil }
+        let background = view.backgroundColor
+        // AppKit draws the selected text in the color the view's selection gives it only in the view that has the keyboard
+        // of its window, and the system's selected text color only in a dark window.
+        var selected = view.window?.firstResponder === view ? view.selectedTextAttributes[.foregroundColor] as? NSColor : nil
+        if let color = selected, !dark, color == NSColor.selectedTextColor { selected = nil }
+        let gray = NSColor.unemphasizedSelectedContentBackgroundColor
+        guard let here = resolved(gray, in: appearance), let there = resolved(gray, in: other),
+              let textHere = resolved(text, in: appearance), background.alphaComponent > 0,
+              let groundHere = resolved(background, in: appearance) else { return nil }
+        if let selectedHere = resolved(selected, in: appearance) {
+            return contrast(selectedHere, there) > contrast(selectedHere, here) ? other : nil
+        }
+        let themeDark = luminance(textHere) > luminance(groundHere)
+        return themeDark == dark ? nil : other
+    }
+
+    /// The ground the layout manager of a view fills: the gray of inactiveSelectionAppearance for the selection of a view
+    /// not in use (AppKit's gray, unemphasizedSelectedContentBackgroundColor); any other ground as it is.
+    static func inactiveSelectionColor(of view: NSTextView?, themeText: NSColor?, color: NSColor) -> NSColor {
+        guard color == NSColor.unemphasizedSelectedContentBackgroundColor,
+              let appearance = inactiveSelectionAppearance(of: view, themeText: themeText) else { return color }
+        return resolved(color, in: appearance) ?? color
+    }
+
+    /// The color the selected glyphs of a view not in use are drawn in when its selection is drawn as a window of
+    /// `appearance` draws it: there, the color of the view's selection where the view has the keyboard of its window
+    /// (white under the system's selection, `appearance` being dark); nil where each character keeps its own, and where
+    /// there is no such window.
+    static func inactiveSelectedTextColor(of view: NSTextView?, appearance: NSAppearance?) -> NSColor? {
+        guard let view, let appearance, view.window?.firstResponder === view,
+              let selected = view.selectedTextAttributes[.foregroundColor] as? NSColor else { return nil }
+        return resolved(selected, in: appearance)
+    }
+
+    /// Fills the grounds of the layout manager of a view, the selection when the view is not in use in the gray of
+    /// inactiveSelectionColor; `fill` is the layout manager's own filling, with the color to fill. The color given is
+    /// already the one of the drawing, and is again on return. The appearance whose gray it filled, or nil.
+    static func fillBackground(of view: NSTextView?, themeText: NSColor?, color: NSColor, fill: (NSColor) -> Void) -> NSAppearance? {
+        let ground = inactiveSelectionColor(of: view, themeText: themeText, color: color)
+        guard ground !== color else {
+            fill(color)
+            return nil
+        }
+        ground.setFill()
+        fill(ground)
+        color.setFill()
+        return inactiveSelectionAppearance(of: view, themeText: themeText)
+    }
+
+    /// The index of the first of the selected ranges (in order, apart from each other, as a text view keeps them) that ends
+    /// after a character, or the count of the ranges.
+    static func firstSelection(after location: Int, in ranges: [NSRange]) -> Int {
+        var low = 0, high = ranges.count
+        while low < high {
+            let middle = (low + high) / 2
+            if NSMaxRange(ranges[middle]) <= location { low = middle + 1 } else { high = middle }
+        }
+        return low
+    }
+
+    /// Draws a range of glyphs in parts, in order: `draw` is given each part and whether it is selected in the view. The
+    /// glyphs drawn as one (a ligature, a character with its combining marks) are never in two parts, as each part would
+    /// draw all of them: they are selected where their first character is, the one whose colors AppKit draws them in (a
+    /// ligature of which only a later character is selected is not). Only the selected ranges within the characters of
+    /// the glyphs are read (TeXShop 273c6258a, dad0bc1f5).
+    static func drawBySelection(_ manager: NSLayoutManager, view: NSTextView?, glyphs: NSRange, draw: (NSRange, Bool) -> Void) {
+        guard glyphs.length > 0 else { return }
+        var at = glyphs.location
+        let end = NSMaxRange(glyphs)
+        let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let ranges = (view?.selectedRanges ?? []).map(\.rangeValue)
+        var index = firstSelection(after: characters.location, in: ranges)
+        while index < ranges.count {
+            let selected = ranges[index]
+            index += 1
+            if selected.location >= NSMaxRange(characters) { break }
+            if selected.length == 0 { continue }
+            // The glyphs of the selected characters, all the glyphs drawn as one with them: the first of these may begin
+            // with a character before the selection.
+            let shown = manager.glyphRange(forCharacterRange: selected, actualCharacterRange: nil)
+            var first = max(shown.location, at)
+            let last = min(NSMaxRange(shown), end)
+            guard first < last else { continue }
+            var cluster = NSRange(location: first, length: 1)
+            let character = manager.characterRange(forGlyphRange: cluster, actualGlyphRange: &cluster).location
+            first = character < selected.location ? NSMaxRange(cluster) : max(cluster.location, at)
+            guard first < last else { continue }
+            if first > at { draw(NSRange(location: at, length: first - at), false) }
+            draw(NSRange(location: first, length: last - first), true)
+            at = last
+        }
+        if end > at { draw(NSRange(location: at, length: end - at), false) }
     }
 }
 

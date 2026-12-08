@@ -390,6 +390,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let cursorColor = cursorColor ?? .defaultCursorColor
 
         textView.textColor = foregroundColor
+        (textView.layoutManager as? ThemeLayoutManager)?.themeText = foregroundColor
         textView.backgroundColor = backgroundColor
         textView.insertionPointColor = cursorColor
 
@@ -1251,6 +1252,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     override func awakeFromNib() {
         ThemeLibrary.shared.prepare()
         buildSettingsWindow()
+        // The output view is drawn in the theme's console colors: its selection, when it is not in use, as a window of the
+        // theme's kind draws it (ThemeLayoutManager).
+        outputTextView.textContainer?.replaceLayoutManager(ThemeLayoutManager())
         outputTextView.layoutManager?.allowsNonContiguousLayout = true
         // Long sources are laid out only where needed (TeXShop 5.60).
         sourceTextView.layoutManager?.allowsNonContiguousLayout = true

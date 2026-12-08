@@ -45,6 +45,13 @@ def main():
         return 1
     if "--mutations" in sys.argv:
         mutations = {
+            "a dark theme in a light window keeps the light selection": ("            if lightness >= 0 && lightness < 0.18 { return darkSystemSelectionColor }\n", ""),
+            "the dark selection in a dark window too": ("        if !dark, theme?[ThemeRole.background.key] != nil {", "        if theme?[ThemeRole.background.key] != nil {"),
+            "a light theme takes the dark selection": ("lightness >= 0 && lightness < 0.18 {", "lightness >= 0 {"),
+            "the selected text keeps its colors under the dark selection":
+                ("            attributes[.foregroundColor] = resolved(.selectedTextColor, in: NSAppearance(named: .darkAqua)) ?? NSColor.white\n",
+                 "            attributes[.foregroundColor] = nil\n"),
+            "the selection not drawn by the window": ("        if role == .selection { return ThemeSystemColor.selectionColor(in: theme, dark: dark) }\n", ""),
             "no switch: the selection as the cursor": ("        return role == .selection\n", "        return false\n"),
             "switches ignored when drawing": ("        if ThemeSystemColor.uses(role, in: theme), let system = ThemeSystemColor.systemColor(role) { return system }\n", ""),
             "every key compared": ("        for key in keysAddedWithSelection where copy[key] == nil { bundled[key] = nil }\n", ""),
