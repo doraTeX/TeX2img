@@ -3,7 +3,8 @@
 names from ICU (corrected names, control characters, private use and unassigned code points), variation sequences
 and emoji modifiers, the code points of a character made of several (scrolling, at most 64), what can be copied, glyphs
 whole in their box and long sequences by how they begin, the counts and first code points of several characters with
-their plural forms, and the layout in light and dark appearance.
+their plural forms, the lines of a selection read only around it, the credits of the first Character Info, and the layout
+in light and dark appearance.
 
 Usage: python3 tests/test_glyph_popover.py [--images DIR] [--mutation NAME | --all-mutations]
   --images DIR      also write the popovers, light and dark, as PNG files
@@ -101,9 +102,24 @@ MUTATIONS = {
     "several-unlimited": ("firstCodePoints(text, ranges, limit: Info.codePointsShown)", "firstCodePoints(text, ranges, limit: Int.max)"),
     # The code points of several characters break into lines anywhere.
     "break-anywhere": ("        codePointStarts.contains(charIndex)\n", "        true\n"),
+    # The lines of the selection forget a CR LF that ends just at a range: they differ from those numbered from the start.
+    "nearby-crlf": ("        var ends = previous == 0x0D && text.character(at: from) == 0x0A ? 1 : 0\n", "        var ends = 0\n"),
+    # The lines of the selection are numbered from the start of the text again, which reads the text before it.
+    "lines-from-start": ("        var point = firstRange.location\n", "        var point = 0\n"),
+    # A range that starts before the end of an earlier one is taken to start on the line where that one ends.
+    "overlap-steps-back": ("                firstLine = line - linesBetween(text, from: first, to: point)\n", "                firstLine = line\n"),
     # The plural rules of the language are not used.
     "no-plurals": ("    return String(format: countsFormat, locale: countsLocale(),", '    return String(format: "\\(countsFormat)", locale: countsLocale(),'),
 }
+
+
+def credits_name_the_origin():
+    """The credits name CEGlyphPopoverController by 1024jp, on which the first Character Info was based (TeXShop 8ffe38bee)."""
+    credits = open(os.path.join(ROOT, "Resources/Credits.rtf"), encoding="utf-8").read()
+    if "CEGlyphPopoverController" in credits and "1024jp" in credits:
+        return True
+    print("FAIL: the credits do not name CEGlyphPopoverController by 1024jp")
+    return False
 
 
 def build(work, mutation):
@@ -172,6 +188,8 @@ def main():
     try:
         output = os.path.abspath(args.images) if args.images else os.path.join(work, "images")
         os.makedirs(output, exist_ok=True)
+        if not args.mutation and not credits_name_the_origin():
+            return 1
         name, binary = build(work, args.mutation)
         failed, lines = run(work, binary, output, bool(args.images))
         if defaults_guard.check_untouched(name):

@@ -603,6 +603,80 @@ let mixed = "Hi \u{1F427} there\r\nsecond e\u{0301} line" as NSString
 check(SelectionCounting.characters(mixed, NSRange(location: 0, length: mixed.length)) == 24, "characters: CR LF and e+accent count once")
 check(SelectionCounting.words(mixed, NSRange(location: 0, length: mixed.length)) == 6, "words: an emoji is a word")
 check(SelectionCounting.selectedLines(mixed, [NSRange(location: 0, length: mixed.length)]) == 2, "lines")
+
+// The lines of the selection are numbered from its first character (TeXShop 5bbf37cc4). They are those of the lines
+// numbered from the start of the text, for random texts of line ends and letters and random, overlapping ranges.
+/// The line (from 1) of a location, read from the start of the text: CR LF ends one line, a location between them is
+/// on the line of the CR.
+func wholeTextLine(_ text: NSString, _ location: Int) -> Int {
+    var line = 1, index = 0
+    while index < location {
+        let c = text.character(at: index)
+        if c == 0x0D, index + 1 < text.length, text.character(at: index + 1) == 0x0A {
+            if index + 1 < location { line += 1 }
+            index += 2
+            continue
+        }
+        if [0x0A, 0x0D, 0x85, 0x2028, 0x2029].contains(c) { line += 1 }
+        index += 1
+    }
+    return line
+}
+func wholeTextLines(_ text: NSString, _ ranges: [NSRange]) -> Int {
+    var lines = IndexSet()
+    for range in ranges where range.length > 0 && range.location < text.length {
+        lines.insert(integersIn: wholeTextLine(text, range.location)...wholeTextLine(text, min(NSMaxRange(range), text.length) - 1))
+    }
+    return lines.count
+}
+var generator = SystemRandomNumberGenerator()
+let pieces = ["a", "\r", "\n", "\r\n", "\u{2028}", "\u{85}", "e\u{301}", "\u{1F431}", " "]
+for _ in 0..<3000 {
+    let text = (0...Int.random(in: 0..<14, using: &generator)).map { _ in pieces.randomElement(using: &generator)! }.joined() as NSString
+    let ranges = (0...Int.random(in: 0..<3, using: &generator)).map { _ -> NSRange in
+        let location = Int.random(in: 0...text.length, using: &generator)
+        return NSRange(location: location, length: Int.random(in: 0...(text.length - location), using: &generator))
+    }
+    let nearby = SelectionCounting.selectedLines(text, ranges), whole = wholeTextLines(text, ranges)
+    if nearby != whole {
+        let escaped = (text as String).unicodeScalars.map { $0.value < 0x80 && $0.value >= 0x20 ? String($0) : String(format: "\\u{%X}", $0.value) }.joined()
+        check(false, "the lines of \(ranges) in \"\(escaped)\" are \(nearby), not \(whole)")
+        break
+    }
+}
+// Only the text from the first range to the end of the last is read: one character at the end of a long text of many
+// lines, and two ranges near its end, read nothing before the character before the first range.
+final class ReadTrackingString: NSString {
+    private var units: [unichar] = []
+    private(set) var lowestRead = Int.max
+    override init() { super.init() }
+    required init?(coder: NSCoder) { nil }
+    required init?(pasteboardPropertyList propertyList: Any, ofType type: NSPasteboard.PasteboardType) { nil }
+    static func tracking(_ string: String) -> ReadTrackingString {
+        let tracked = ReadTrackingString()
+        tracked.units = Array(string.utf16)
+        return tracked
+    }
+    override var length: Int { units.count }
+    override func character(at index: Int) -> unichar {
+        lowestRead = min(lowestRead, index)
+        return units[index]
+    }
+    override func getCharacters(_ buffer: UnsafeMutablePointer<unichar>, range: NSRange) {
+        lowestRead = min(lowestRead, range.location)
+        for offset in 0..<range.length { buffer[offset] = units[range.location + offset] }
+    }
+}
+let manyLines = String(repeating: "line\r\n", count: 50000) + "end\u{2028}x"
+for (name, ranges) in [("one character at the end", [NSRange(location: (manyLines as NSString).length - 1, length: 1)]),
+                       ("two ranges near the end", [NSRange(location: (manyLines as NSString).length - 1, length: 1),
+                                                    NSRange(location: (manyLines as NSString).length - 20, length: 3)])] {
+    let tracked = ReadTrackingString.tracking(manyLines)
+    let lines = SelectionCounting.selectedLines(tracked, ranges)
+    let first = ranges.map(\.location).min()!
+    check(lines == wholeTextLines(manyLines as NSString, ranges), "\(name): \(lines) lines")
+    check(tracked.lowestRead >= first - 1, "\(name): the lines read the text from \(tracked.lowestRead), before \(first - 1)")
+}
 let ranges = [NSRange(location: 0, length: 2), NSRange(location: 13, length: 6)]
 if let several = MyGlyphPopoverController(text: mixed as String, ranges: ranges) {
     let root = several.view
