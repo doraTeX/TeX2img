@@ -1413,10 +1413,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     @_optimize(none)
     private static func presentFont(_ font: NSFont?) -> NSFont? { font }
 
-    /// How the source shows text, for the sample of a theme in Settings: the source font at its own size, and how the
-    /// source reads commands. The sample shows every highlight of a theme, whatever the settings of the editor.
+    /// How the source shows text, for the sample of a theme in Settings: the source font at its own size, how the
+    /// source reads commands and the marker of tabs. The sample shows every highlight of a theme, whatever the settings
+    /// of the editor.
     func themeSampleSettings() -> ThemeSampleSettings {
-        ThemeSampleSettings(font: resolvedSourceFont(), atIsLetter: makeatletterEnabledCheckBox.state == .on)
+        ThemeSampleSettings(font: resolvedSourceFont(), atIsLetter: makeatletterEnabledCheckBox.state == .on, tabMarker: tabCharacter())
     }
 
     private func resolvedSourceFont() -> NSFont {
@@ -2446,6 +2447,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     func tabCharacter() -> String {
         tabCharacterKindPopUp.titleOfSelectedItem ?? ""
+    }
+
+    /// The marks of the invisible characters the source shows, in the theme's color for them.
+    func invisibleMarkers() -> InvisibleMarkers {
+        InvisibleMarkers(tab: showTabCharacterEnabled() ? tabCharacter() : nil,
+                         newLine: showNewLineCharacterEnabled() ? returnCharacter() : nil,
+                         fullwidthSpace: showFullwidthSpaceCharacterEnabled() ? fullwidthSpaceCharacter() : nil,
+                         space: showSpaceCharacterEnabled() ? spaceCharacter() : nil, color: invisibleColor())
     }
 
     func showTabCharacterEnabled() -> Bool {

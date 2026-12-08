@@ -1,40 +1,46 @@
 import AppKit
 
 /// How the source shows text, which Settings gives the sample of a theme: the source font, at its own size (the size
-/// changes how a theme looks), and how the source reads commands. The sample shows every highlight the theme has a
-/// color for, whatever the settings of the editor.
+/// changes how a theme looks), how the source reads commands and the marker of tabs. The sample shows every highlight
+/// the theme has a color for, whatever the settings of the editor.
 struct ThemeSampleSettings {
     var font: NSFont
     /// \makeatletter: @ is a letter of the names of commands.
     var atIsLetter: Bool
+    /// The marker of tabs of the kind chosen in Settings › Editor, which the sample shows whether invisible characters
+    /// are shown or not.
+    var tabMarker: String
 }
 
 /// Settings › Themes: a look at a theme without choosing it for a mode, as TeXShop 6.00 has it (TSSettingsThemePreview).
 /// A popover beside the theme's row shows a short LaTeX source as the source of TeX2img shows it with the theme: the text,
-/// background and selection colors, the syntax colors, the fullwidth characters the theme has a color for and the braces
-/// matched at the insertion point with what they enclose, whatever the settings, in the source font up to a size. The preview reads no settings and no theme files: it is given the theme's colors and how
-/// the source shows them.
+/// background and selection colors, the syntax colors, the fullwidth characters the theme has a color for, the braces
+/// matched at the insertion point with what they enclose and the marker of a tab, whatever the settings, in the source
+/// font up to a size. The preview reads no settings and no theme files: it is given the theme's colors and how the
+/// source shows them.
 final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
     /// The source shown, the same for every theme and in every language (TeXShop's).
     static let sampleText = """
-        % The quadratic formula
+        % A comment
         \\documentclass[11pt]{article}
-        \\usepackage{amsmath}
+        \\ExplSyntaxOn \\tl_new:N \\l_my_tl \\ExplSyntaxOff
         \\begin{document}
-        \\section{Roots}\\label{sec:roots}
-        The roots of $ax^2 \u{FF0B} bx + c = 0$ are
-        \\begin{equation}
-          x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.
-        \\end{equation}
-        They are real when $b^2 \\geq 4ac$.\\footnote{See \\cite{textbook}.}
-        The formula\\index{quadratic formula} is well known. % a comment
+        \\section{Theme colors}
+        Math $(a + b)^2$ and fullwidth \u{FF21}\u{FF22}\u{FF23}.
+        The current line, \\emph{enclosed in braces}.
+        The selection and the SyncTeX target.
+        \tIndex\\index{entry}, footnote\\footnote{Text.}
         \\end{document}
         """
-    /// The insertion point stands after the brace that closes the argument of \sqrt: the brace, the one it matches and
+    // What each highlight is on says what it is. TeX2img has neither the highlight of the line with the insertion point
+    // nor SyncTeX: the words that name them are plain text.
+    /// The insertion point stands after the brace that closes the argument of \emph: the brace, the one it matches and
     /// what they enclose are shown as the source shows them when the insertion point moves past a brace.
-    static var sampleEnclosedRange: NSRange { (sampleText as NSString).range(of: "{b^2 - 4ac}") }
+    static var sampleEnclosedRange: NSRange { (sampleText as NSString).range(of: "{enclosed in braces}") }
     /// The word shown as selected.
-    static var sampleSelectedRange: NSRange { (sampleText as NSString).range(of: "real") }
+    static var sampleSelectedRange: NSRange { (sampleText as NSString).range(of: "selection") }
+    /// The tab shown with its marker.
+    static var sampleTabRange: NSRange { (sampleText as NSString).range(of: "\t") }
     /// The largest size of the sample's font: a larger source font is shown at this size, at which the sample still reads
     /// as a whole.
     static let largestFontSize: CGFloat = 24
@@ -59,7 +65,10 @@ final class ThemeSamplePreview: NSObject, NSPopoverDelegate {
         // TextKit 1, as the source: syntax coloring is temporary attributes of the layout manager. The lines are not
         // wrapped, and the view is as large as they are.
         let storage = NSTextStorage(string: sampleText, attributes: [.font: font, .foregroundColor: drawn(.text)])
-        let layout = NSLayoutManager()
+        // The source's layout manager, which draws the marker of the tab of the kind Settings chooses in the theme's
+        // color for invisible characters, whatever the settings for showing them, and no other marks.
+        let tabMarker = settings.tabMarker, invisible = drawn(.invisible)
+        let layout = MyLayoutManager { InvisibleMarkers(tab: tabMarker, color: invisible) }
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = false

@@ -10,17 +10,29 @@ enum InvisibleCharacters {
     }
 }
 
+/// The marks a layout manager draws for invisible characters: the marker of each kind, nil for a kind not shown, and
+/// the color of the marks.
+struct InvisibleMarkers {
+    var tab: String?
+    var newLine: String?
+    var fullwidthSpace: String?
+    var space: String?
+    var color: NSColor
+}
+
 class MyLayoutManager: NSLayoutManager {
-    private let controller: ControllerG?
+    /// The marks to draw, asked for once per drawing pass: those of the source, or the tab's alone in the sample of a
+    /// theme in Settings. Nil draws no marks, those of control characters included.
+    private let markers: () -> InvisibleMarkers?
 
     required init?(coder: NSCoder) {
-        controller = nil
+        markers = { nil }
         super.init(coder: coder)
         self.typesetter = MyATSTypesetter()
     }
 
-    init(controller: ControllerG) {
-        self.controller = controller
+    init(markers: @escaping () -> InvisibleMarkers?) {
+        self.markers = markers
         super.init()
         self.typesetter = MyATSTypesetter()
     }
@@ -113,20 +125,12 @@ class MyLayoutManager: NSLayoutManager {
     }
 
     override func drawGlyphs(forGlyphRange inGlyphRange: NSRange, at inContainerOrigin: NSPoint) {
-        guard let controller, let textStorage else {
+        // Read the settings once per drawing pass, not once per glyph.
+        guard let markers = markers(), let textStorage else {
             super.drawGlyphs(forGlyphRange: inGlyphRange, at: inContainerOrigin)
             return
         }
-        // Read the settings once per drawing pass, not once per glyph.
-        let showTab = controller.showTabCharacterEnabled()
-        let showNewLine = controller.showNewLineCharacterEnabled()
-        let showFullwidthSpace = controller.showFullwidthSpaceCharacterEnabled()
-        let showSpace = controller.showSpaceCharacterEnabled()
-        let tabMarker = controller.tabCharacter()
-        let newLineMarker = controller.returnCharacter()
-        let fullwidthSpaceMarker = controller.fullwidthSpaceCharacter()
-        let spaceMarker = controller.spaceCharacter()
-        let color = controller.invisibleColor()
+        let color = markers.color
         let string = textStorage.string as NSString
         var cache = DrawingCache()
 
@@ -136,10 +140,10 @@ class MyLayoutManager: NSLayoutManager {
             let character = string.character(at: characterIndex)
             let marker: String?
             switch character {
-            case 0x09 where showTab: marker = tabMarker
-            case 0x0A where showNewLine: marker = newLineMarker
-            case 0x3000 where showFullwidthSpace: marker = fullwidthSpaceMarker
-            case 0x20 where showSpace: marker = spaceMarker
+            case 0x09 where markers.tab != nil: marker = markers.tab
+            case 0x0A where markers.newLine != nil: marker = markers.newLine
+            case 0x3000 where markers.fullwidthSpace != nil: marker = markers.fullwidthSpace
+            case 0x20 where markers.space != nil: marker = markers.space
             default: marker = InvisibleCharacters.isShownControlCharacter(character) ? InvisibleCharacters.controlCharacterMarker : nil
             }
             guard let marker else { continue }

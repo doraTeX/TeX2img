@@ -17,6 +17,12 @@ final class ControllerG: NSObject {
     func returnCharacter() -> String { markers[2] }
     func tabCharacter() -> String { markers[3] }
     func invisibleColor() -> NSColor { .systemRed }
+    // As the product's ControllerG.invisibleMarkers.
+    func invisibleMarkers() -> InvisibleMarkers {
+        InvisibleMarkers(tab: showTabCharacterEnabled() ? tabCharacter() : nil, newLine: showNewLineCharacterEnabled() ? returnCharacter() : nil,
+                         fullwidthSpace: showFullwidthSpaceCharacterEnabled() ? fullwidthSpaceCharacter() : nil,
+                         space: showSpaceCharacterEnabled() ? spaceCharacter() : nil, color: invisibleColor())
+    }
 }
 
 func check(_ condition: Bool, _ message: String) {
@@ -70,7 +76,7 @@ for variant in 0..<4 {
         let storage = NSTextStorage(string: text, attributes: [.font: font, .foregroundColor: NSColor.black, .paragraphStyle: style])
         // A different font inside the line: the marker follows it.
         storage.addAttribute(.font, value: NSFont.systemFont(ofSize: size + 5), range: NSRange(location: 7, length: 1))
-        let layout = MyLayoutManager(controller: controller)
+        let layout = MyLayoutManager { controller.invisibleMarkers() }
         let container = NSTextContainer(containerSize: NSSize(width: 690, height: 500))
         storage.addLayoutManager(layout)
         layout.addTextContainer(container)

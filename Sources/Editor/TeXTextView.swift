@@ -83,7 +83,7 @@ class TeXTextView: NSTextView {
         dragging = false
         currentDragOperation = []
 
-        let layoutManager = MyLayoutManager(controller: controller)
+        let layoutManager = MyLayoutManager { [weak self] in self?.controller?.invisibleMarkers() }
         // ControllerG may have set this on the layout manager that is replaced here (the order of awakeFromNib is
         // not fixed): long sources are laid out only where needed (TeXShop 5.60).
         layoutManager.allowsNonContiguousLayout = self.layoutManager?.allowsNonContiguousLayout ?? false

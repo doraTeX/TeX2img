@@ -17,6 +17,12 @@ final class ControllerG: NSObject, DnDDelegate {
     func returnCharacter() -> String { "↵" }
     func tabCharacter() -> String { "‣" }
     func invisibleColor() -> NSColor { .orange }
+    // As the product's ControllerG.invisibleMarkers.
+    func invisibleMarkers() -> InvisibleMarkers {
+        InvisibleMarkers(tab: showTabCharacterEnabled() ? tabCharacter() : nil, newLine: showNewLineCharacterEnabled() ? returnCharacter() : nil,
+                         fullwidthSpace: showFullwidthSpaceCharacterEnabled() ? fullwidthSpaceCharacter() : nil,
+                         space: showSpaceCharacterEnabled() ? spaceCharacter() : nil, color: invisibleColor())
+    }
     @discardableResult func importSource(fromFilePathOrPDFDocument input: Any, skipConfirm: Bool) -> Bool { false }
     func textViewDroppedFile(_ file: Any) {}
 }

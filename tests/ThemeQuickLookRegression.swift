@@ -106,27 +106,67 @@ func background(_ view: NSTextView, _ index: Int) -> NSColor? {
     return view.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
 }
 let font17 = NSFont.userFixedPitchFont(ofSize: 17) ?? NSFont.monospacedSystemFont(ofSize: 17, weight: .regular)
-var settings = ThemeSampleSettings(font: font17, atIsLetter: false)
+var settings = ThemeSampleSettings(font: font17, atIsLetter: false, tabMarker: "‣")
 
-check(sample.hasPrefix("% The quadratic formula\n\\documentclass[11pt]{article}") && sample.hasSuffix("\\end{document}")
-      && sample.contains("  x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.") && sample.contains("The roots of $ax^2 \u{FF0B} bx + c = 0$ are")
-      && sample.components(separatedBy: "\n").count == 12, "the sample is TeXShop's, without its line of expl3 names")
-// The fullwidth plus of the sample has the foreground and the background the theme gives such characters, whatever the
-// settings; a theme without them shows it as text. The plain plus after it is text.
+check(sample.hasPrefix("% A comment\n\\documentclass[11pt]{article}\n\\ExplSyntaxOn \\tl_new:N \\l_my_tl \\ExplSyntaxOff\n")
+      && sample.hasSuffix("\n\tIndex\\index{entry}, footnote\\footnote{Text.}\n\\end{document}")
+      && sample.contains("\nMath $(a + b)^2$ and fullwidth \u{FF21}\u{FF22}\u{FF23}.\nThe current line, \\emph{enclosed in braces}.\nThe selection and the SyncTeX target.\n")
+      && sample.components(separatedBy: "\n").count == 10, "the sample is TeXShop's")
+// The fullwidth letters of the sample have the foreground and the background the theme gives such characters, whatever
+// the settings; a theme without them shows them as text. The plain plus is text.
 func checkFullwidth(_ view: NSTextView, _ theme: ThemeColors, _ dark: Bool, _ when: String, line: Int = #line) {
-    let plus = at("\u{FF0B}"), ascii = at("bx + c", offset: 3)
-    guard plus != NSNotFound, ascii < sample.length else {
-        check(false, "\(when): the sample has the fullwidth plus and the plain one after it", line: line)
+    let letters = at("\u{FF21}\u{FF22}\u{FF23}"), ascii = at("a + b", offset: 2)
+    guard letters != NSNotFound, ascii < sample.length else {
+        check(false, "\(when): the sample has the fullwidth letters and a plain plus", line: line)
         return
     }
     let attributes = ThemeLibrary.fullwidthAttributes(of: theme)
     let expected = attributes?[.foregroundColor] as? NSColor ?? ThemePalette.drawnColor(.text, in: theme, dark: dark)
-    check(same(foreground(view, plus), expected), "\(when): the fullwidth plus in its color: \(String(describing: foreground(view, plus)))", line: line)
     let ground = attributes?[.backgroundColor] as? NSColor
-    check(ground == nil ? background(view, plus) == nil : same(background(view, plus), ground),
-          "\(when): the fullwidth plus on its background: \(String(describing: background(view, plus)))", line: line)
+    for letter in letters..<letters + 3 {
+        check(same(foreground(view, letter), expected), "\(when): the fullwidth letter \(letter - letters + 1) in its color: \(String(describing: foreground(view, letter)))", line: line)
+        check(ground == nil ? background(view, letter) == nil : same(background(view, letter), ground),
+              "\(when): the fullwidth letter \(letter - letters + 1) on its background: \(String(describing: background(view, letter)))", line: line)
+    }
     check(same(foreground(view, ascii), ThemePalette.drawnColor(.text, in: theme, dark: dark)) && background(view, ascii) == nil,
           "\(when): the plain plus is text", line: line)
+}
+// The rect of the tab of the sample in the view, and a picture of the view (pixels as many as the screen's).
+func tabRect(_ view: NSTextView) -> NSRect {
+    guard let layout = view.layoutManager, let container = view.textContainer, ThemeSamplePreview.sampleTabRange.location != NSNotFound else { return .zero }
+    let glyphs = layout.glyphRange(forCharacterRange: ThemeSamplePreview.sampleTabRange, actualCharacterRange: nil)
+    return layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+}
+func picture(_ view: NSView) -> NSBitmapImageRep {
+    let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    return bitmap
+}
+func pixel(_ bitmap: NSBitmapImageRep, _ view: NSView, x: Int, y: Int) -> NSColor? {
+    bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+}
+// The pixels of a picture of the view in a rect of the view.
+func pixels(in rect: NSRect, of bitmap: NSBitmapImageRep, _ view: NSView) -> [(x: Int, y: Int)] {
+    let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+    let xs = max(0, Int(floor(rect.minX * scale)))..<min(bitmap.pixelsWide, Int(ceil(rect.maxX * scale)))
+    let ys = max(0, Int(floor(rect.minY * scale)))..<min(bitmap.pixelsHigh, Int(ceil(rect.maxY * scale)))
+    guard !xs.isEmpty, !ys.isEmpty else { return [] }
+    return ys.flatMap { y in xs.map { (x: $0, y: y) } }
+}
+// The tab has the marker of the kind Settings chooses in the theme's color for invisible characters, whatever the settings
+// for showing them, drawn by the source's layout manager.
+func checkTabMarker(_ view: NSTextView, _ theme: ThemeColors, _ dark: Bool, _ when: String, line: Int = #line) {
+    let color = ThemePalette.drawnColor(.invisible, in: theme, dark: dark).usingColorSpace(.sRGB)!
+    check(view.layoutManager is MyLayoutManager, "\(when): the source's layout manager: \(String(describing: view.layoutManager))", line: line)
+    let tab = ThemeSamplePreview.sampleTabRange
+    check(tab.length == 1 && sample.substring(with: tab) == "\t" && background(view, tab.location) == nil, "\(when): the tab of the sample", line: line)
+    let rect = tabRect(view)
+    check(rect.width > 4, "\(when): the tab takes room: \(rect)", line: line)
+    let bitmap = picture(view)
+    let nearest = pixels(in: rect, of: bitmap, view).compactMap { pixel(bitmap, view, x: $0.x, y: $0.y) }.map {
+        max(abs($0.redComponent - color.redComponent), abs($0.greenComponent - color.greenComponent), abs($0.blueComponent - color.blueComponent))
+    }.min() ?? 1
+    check(nearest < 0.08, "\(when): the marker of the tab is drawn in \(color) (nearest \(nearest))", line: line)
 }
 for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLightTitle, ThemeStore.defaultDarkTitle] {
     let theme = bundled.read(title: title)!
@@ -138,26 +178,29 @@ for title in ["SolarizedDark", "LiteTheme", "PreTeXt-Dark", ThemeStore.defaultLi
     check(!view.isEditable && !view.isSelectable, "\(title): the sample cannot be edited or selected")
     check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == (dark ? .darkAqua : .aqua), "\(title): the appearance of its background")
     check(same(view.backgroundColor, drawn(.background)) && view.drawsBackground, "\(title): the background")
-    check(same(foreground(view, at("The roots")), drawn(.text)), "\(title): the text color")
+    check(same(foreground(view, at("The current line")), drawn(.text)) && same(foreground(view, at("SyncTeX target")), drawn(.text))
+          && background(view, at("The current line")) == nil && background(view, at("SyncTeX target")) == nil,
+          "\(title): the text color, also of the words for the current line and SyncTeX, which TeX2img does not highlight")
     check(same(foreground(view, at("\\documentclass", offset: 3)), drawn(.command)), "\(title): a command")
-    check(same(foreground(view, at("\\label", offset: 5)), drawn(.command)), "\(title): another command")
-    check(same(foreground(view, at("% The quadratic", offset: 5)), drawn(.comment)), "\(title): a comment")
-    check(same(foreground(view, at("% a comment", offset: 4)), drawn(.comment)), "\(title): a comment after text")
-    check(same(foreground(view, at("{article}")), drawn(.marker)) && same(foreground(view, at("$ax^2")), drawn(.marker)),
+    check(same(foreground(view, at("\\footnote", offset: 5)), drawn(.command)), "\(title): another command")
+    check(same(foreground(view, at("\\tl_new", offset: 2)), drawn(.command)), "\(title): a command of expl3 as far as a letter goes")
+    check(same(foreground(view, at("% A comment", offset: 4)), drawn(.comment)), "\(title): a comment")
+    check(same(foreground(view, at("{article}")), drawn(.marker)) && same(foreground(view, at("$(a")), drawn(.marker)),
           "\(title): braces and dollar signs")
     check(same(foreground(view, at("article")), drawn(.text)), "\(title): an argument has the text color")
-    // The braces matched at the insertion point (after the argument of \sqrt) and what they enclose.
+    // The braces matched at the insertion point (after the argument of \emph) and what they enclose.
     let enclosed = ThemeSamplePreview.sampleEnclosedRange
-    check(enclosed == sample.range(of: "{b^2 - 4ac}"), "\(title): the braces of the argument of \\sqrt")
+    check(enclosed == sample.range(of: "{enclosed in braces}"), "\(title): the braces of the argument of \\emph")
     check(same(foreground(view, enclosed.location), drawn(.highlightedBrace)) && same(foreground(view, NSMaxRange(enclosed) - 1), drawn(.highlightedBrace)),
           "\(title): the matched braces")
     check(same(background(view, enclosed.location + 1), drawn(.enclosedContent)) && same(background(view, enclosed.location), drawn(.enclosedContent))
           && background(view, NSMaxRange(enclosed)) == nil && background(view, enclosed.location - 1) == nil, "\(title): what they enclose, braces included")
-    check(same(foreground(view, at("{2a}")), drawn(.marker)), "\(title): other braces are not matched")
+    check(same(foreground(view, at("{entry}")), drawn(.marker)) && same(foreground(view, at("{Theme")), drawn(.marker)), "\(title): other braces are not matched")
     checkFullwidth(view, theme, dark, title)
+    checkTabMarker(view, theme, dark, title)
     // The selected word.
     let selected = ThemeSamplePreview.sampleSelectedRange
-    check(selected == sample.range(of: "real") && same(background(view, selected.location), view.selectedTextAttributes[.backgroundColor] as? NSColor),
+    check(selected == sample.range(of: "selection") && same(background(view, selected.location), view.selectedTextAttributes[.backgroundColor] as? NSColor),
           "\(title): the selected word")
     if !ThemeSystemColor.uses(.selection, in: theme) {
         check(same(background(view, selected.location), drawn(.selection)), "\(title): the selection color")
@@ -203,14 +246,47 @@ do {
     var view = ThemeSamplePreview.sampleView(colors: darkOnly, settings: settings)
     check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
           && same(foreground(view, at("\\documentclass", offset: 2)), ThemePalette.color(.command, in: darkOnly, dark: true))
-          && same(foreground(view, at("The roots")), ThemePalette.color(.text, in: darkOnly, dark: true)), "a dark theme without colors")
+          && same(foreground(view, at("The current")), ThemePalette.color(.text, in: darkOnly, dark: true)), "a dark theme without colors")
+    checkTabMarker(view, darkOnly, true, "a dark theme without colors")
     let lightOnly: ThemeColors = ["EditorBackground": [0.95, 0.95, 0.9, 1]]
     view = ThemeSamplePreview.sampleView(colors: lightOnly, settings: settings)
     check(view.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .aqua
           && same(foreground(view, at("\\documentclass", offset: 2)), ThemePalette.color(.command, in: lightOnly, dark: false)), "a light theme without colors")
-    // The fullwidth plus is the only fullwidth character of the sample.
-    check((0..<sample.length).filter { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) } == [at("\u{FF0B}")],
-          "the fullwidth plus is the only fullwidth character")
+    // The fullwidth letters are the only fullwidth characters of the sample, and the tab its only invisible character
+    // but the line ends.
+    let letters = at("\u{FF21}\u{FF22}\u{FF23}")
+    check(letters != NSNotFound && (0..<sample.length).filter { ThemeLibrary.isHighlightedFullwidthCharacter(sample.character(at: $0)) } == [letters, letters + 1, letters + 2],
+          "the fullwidth letters are the only fullwidth characters")
+    check((0..<sample.length).filter { [0x09, 0x3000].contains(sample.character(at: $0)) } == [ThemeSamplePreview.sampleTabRange.location],
+          "the tab is the only tab or fullwidth space")
+}
+// The marker of the tab: of the kind Settings chooses, in the theme's color for invisible characters, and no other
+// marks (spaces, line ends).
+do {
+    var theme = bundled.read(title: "LiteTheme")!
+    let key = ThemeRole.invisible.key
+    var drawnKinds: [[String]] = []
+    for kind in ["‣", "▹", "⇥", "¬"] {
+        var kindSettings = settings
+        kindSettings.tabMarker = kind
+        theme[key] = [0.9, 0.1, 0.1, 1]
+        let red = ThemeSamplePreview.sampleView(colors: theme, settings: kindSettings)
+        checkTabMarker(red, theme, false, "the tab marker \(kind) in red")
+        theme[key] = [0.1, 0.2, 0.9, 1]
+        let blue = ThemeSamplePreview.sampleView(colors: theme, settings: kindSettings)
+        checkTabMarker(blue, theme, false, "the tab marker \(kind) in blue")
+        // Another color for invisible characters changes nothing but the tab.
+        let redPicture = picture(red), bluePicture = picture(blue)
+        let inside = Set(pixels(in: tabRect(red).insetBy(dx: -1, dy: -1), of: redPicture, red).map { "\($0.x) \($0.y)" })
+        var differ = 0, differOutside = 0
+        for point in pixels(in: red.bounds, of: redPicture, red) where pixel(redPicture, red, x: point.x, y: point.y) != pixel(bluePicture, blue, x: point.x, y: point.y) {
+            differ += 1
+            if !inside.contains("\(point.x) \(point.y)") { differOutside += 1 }
+        }
+        check(differ > 0 && differOutside == 0, "the tab marker \(kind): no other marker (\(differ) pixels differ, \(differOutside) outside the tab)")
+        drawnKinds.append(pixels(in: tabRect(red), of: redPicture, red).map { "\(pixel(redPicture, red, x: $0.x, y: $0.y).map { "\($0)" } ?? "")" })
+    }
+    check(Set(drawnKinds.map { $0.joined(separator: ",") }).count == 4, "each kind of the tab marker is drawn as itself")
 }
 
 // MARK: The room on the screen
@@ -694,7 +770,7 @@ for title in ["Extra Partial", "Extra Title Only", "Extra Switches", "Extra Five
         check(same(foreground(shown, at("{article}")), NSColor(srgbRed: 0, green: 0.5, blue: 0, alpha: 1)), "the braces in the color of SyntaxMarker")
     }
     if title.hasSuffix(" Selection"), let shown = themes.preview.shownSample {
-        check(same(background(shown, at("real")), NSColor.selectedTextBackgroundColor), "\(title): the selection in the system's color")
+        check(same(background(shown, at("selection")), NSColor.selectedTextBackgroundColor), "\(title): the selection in the system's color")
     }
     if title == "Extra Curly", let shown = themes.preview.shownSample {
         check(same(foreground(shown, at("{article}")), NSColor(srgbRed: 0.7, green: 0.15, blue: 0.3, alpha: 1)), "the braces in the color of SyntaxMarkerCurly")
@@ -845,14 +921,14 @@ outer.contentView.scroll(to: .zero)
 outer.reflectScrolledClipView(outer.contentView)
 
 // A large source font, shown at the largest size of the sample: the sample scrolls in a popover that fits the screen
-// beside its row, on the wider side of the row (a screen of 1280 × 320 points, then 1280 × 800, whatever the Mac running
+// beside its row, on the wider side of the row (a screen of 1100 × 320 points, then 1100 × 800, whatever the Mac running
 // the test has, or none).
 do {
     pinnedRegion = false
-    var pinned = NSRect(x: 0, y: 0, width: 1280, height: 320)
+    var pinned = NSRect(x: 0, y: 0, width: 1100, height: 320)
     themes.preview.visibleScreenFrame = { _ in pinned }
     settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
-    for x in [CGFloat(0), 900] {
+    for x in [CGFloat(0), 600] {
         window.setFrameOrigin(NSPoint(x: x, y: 100))
         open("SolarizedDark")
         let popover = themes.preview.popover
@@ -874,7 +950,7 @@ do {
     window.setFrameOrigin(.zero)
     // A sample that scrolls across only, with overlay scrollers: as high as the sample. The scrollers change (a mouse is
     // plugged in): the sample closes, and opened again has legacy scrollers, which take room of their own.
-    pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
+    pinned = NSRect(x: 0, y: 0, width: 1100, height: 800)
     settings.font = NSFont.userFixedPitchFont(ofSize: 36) ?? NSFont.monospacedSystemFont(ofSize: 36, weight: .regular)
     func scrollView() -> NSScrollView? { themes.preview.popover?.contentViewController?.view.subviews.first as? NSScrollView }
     scrollerStyle = .overlay
