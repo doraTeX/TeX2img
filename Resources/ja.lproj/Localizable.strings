@@ -27,6 +27,8 @@
 "accessibilityPermissionErrorMsg" = "TeX2imgには貼り付けのキー入力を送る許可がありません。";
 "accessibilityPermissionErrorInfo" = "システム設定の「プライバシーとセキュリティ」の「アクセシビリティ」でTeX2imgを許可してください。";
 "Open System Settings" = "システム設定を開く";
+"notificationPermissionErrorMsg" = "TeX2imgには通知を送る許可がありません。";
+"notificationPermissionErrorInfo" = "システム設定の「通知」でTeX2imgの通知を許可するか，TeX2imgの設定で「結果を通知」を切ってください。";
 "sameInputOutputErrorMsg" = "出力ファイル %@ は入力ファイルです。別の出力ファイルを指定してください。";
 "cannotCreateDirectoryErrorMsg" = "%@ をフォルダとして作成できませんでした。";
 "compileErrorMsg" = "TeXのコンパイルエラーが生じています。\nソースコードにエラーがないか，確認してください。\nソースにエラーがない場合は，「設定」の文字コードも確認してください。";
