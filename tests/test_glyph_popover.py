@@ -3,7 +3,8 @@
 names from ICU (corrected names, control characters, private use and unassigned code points), variation sequences
 and emoji modifiers, the code points of a character made of several (scrolling, at most 64), what can be copied, glyphs
 whole in their box and long sequences by how they begin, the counts and first code points of several characters with
-their plural forms, the lines of a selection read only around it, and the layout in light and dark appearance.
+their plural forms, the lines of a selection read only around it, the credits of the first Character Info, and the layout
+in light and dark appearance.
 
 Usage: python3 tests/test_glyph_popover.py [--images DIR] [--mutation NAME | --all-mutations]
   --images DIR      also write the popovers, light and dark, as PNG files
@@ -112,6 +113,15 @@ MUTATIONS = {
 }
 
 
+def credits_name_the_origin():
+    """The credits name CEGlyphPopoverController by 1024jp, on which the first Character Info was based (TeXShop 8ffe38bee)."""
+    credits = open(os.path.join(ROOT, "Resources/Credits.rtf"), encoding="utf-8").read()
+    if "CEGlyphPopoverController" in credits and "1024jp" in credits:
+        return True
+    print("FAIL: the credits do not name CEGlyphPopoverController by 1024jp")
+    return False
+
+
 def build(work, mutation):
     sources = [os.path.join(ROOT, s) for s in SOURCES]
     if mutation:
@@ -178,6 +188,8 @@ def main():
     try:
         output = os.path.abspath(args.images) if args.images else os.path.join(work, "images")
         os.makedirs(output, exist_ok=True)
+        if not args.mutation and not credits_name_the_origin():
+            return 1
         name, binary = build(work, args.mutation)
         failed, lines = run(work, binary, output, bool(args.images))
         if defaults_guard.check_untouched(name):
