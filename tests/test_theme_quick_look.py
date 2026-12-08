@@ -91,6 +91,9 @@ MUTATIONS = [
      "ThemeRole.allCases.map(\\.key)", "a color the system's replaces is not drawn"),
     ("Sources/Settings/ThemeStore.swift", "ThemeRole.allCases.filter { !ThemeSystemColor.uses($0, in: colors) }.map(\\.key)",
      "ThemeRole.allCases.filter { $0 != .cursor && $0 != .selection }.map(\\.key)", "the cursor and the selection of the theme are drawn"),
+    ("Sources/Settings/ThemeStore.swift", "            let expected = reference?[key]\n",
+     "            if ThemeSystemColor.roles.contains(where: { $0.key == key && ThemeSystemColor.uses($0, in: colors) }) { continue }\n"
+     "            let expected = reference?[key]\n", "a color the system's replaces must still be a color"),
     ("Sources/Settings/ThemeSamplePreview.swift", "            let scroll = NSScrollView(frame: content.bounds)",
      "            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: size.width, height: min(size.height, full.height)))",
      "the scroll view fills the popover"),

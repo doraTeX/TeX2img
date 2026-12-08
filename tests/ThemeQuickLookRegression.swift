@@ -453,6 +453,14 @@ writePlist(["Title": "Extra System Cursor", "EditorText": [0.1, 0.2, 0.3, 1], "E
             "EditorInsertionPoint": [0, Double.nan, 0, 1]], "Extra System Cursor.plist")
 writePlist(["Title": "Extra Own Cursor NaN", "EditorText": [0.1, 0.2, 0.3, 1], "EditorInsertionPoint": [0, Double.nan, 0, 1]],
            "Extra Own Cursor NaN.plist")
+// Under the system's color the theme's own must still be a color: three numbers or more.
+let brokenColors: [(String, Any)] = [("Short", [0, 1]), ("Text", [0, 0, 0, 1, "x"] as [Any]), ("String", "color")]
+for (name, value) in brokenColors {
+    writePlist(["Title": "Extra System Selection \(name)", "EditorText": [0.1, 0.2, 0.3, 1], "EditorSelectionUsesSystemColor": true,
+                "EditorSelection": value], "Extra System Selection \(name).plist")
+    writePlist(["Title": "Extra System Cursor \(name)", "EditorText": [0.1, 0.2, 0.3, 1], "EditorInsertionPointUsesSystemColor": true,
+                "EditorInsertionPoint": value], "Extra System Cursor \(name).plist")
+}
 writePlist(["Title": "Extra Curly NaN", "EditorText": [0.1, 0.2, 0.3, 1], "SyntaxMarkerCurly": [0, Double.nan, 0, 1],
             "SyntaxMarker": [0, 0.5, 0, 1]], "Extra Curly NaN.plist")
 // A color TeX2img does not draw is only numbers, as in TeXShop: a NaN there does no harm.
@@ -467,6 +475,7 @@ setup(rename(folder.appendingPathComponent("Extra 1.plist").path, folder.appendi
 before = presented
 let rejected = ["Extra 4", "Extra 5", "Extra 6", "Extra Damaged", "Extra 1", "Extra Margins", "Extra Footnote", "Extra Five",
               "Extra Number Title", "Extra Private", "Extra Unknown Only", "Extra Alpha NaN", "Extra Marker NaN", "Extra Curly NaN", "Extra Own Selection NaN", "Extra Own Cursor NaN"]
+    + brokenColors.flatMap { ["Extra System Selection \($0.0)", "Extra System Cursor \($0.0)"] }
 // Each from the same start: no sample, Extra 3 selected, and the count of samples asked for taken just before.
 rejected.forEach { title in
     themes.preview.close()
