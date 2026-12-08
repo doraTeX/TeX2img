@@ -221,9 +221,9 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     check('Resolution level: 3.000000' in status('--res', '3'), 'an abbreviated option')
     result = run('--left-margin', '-5', 'two.pdf', 'o.png', cwd=root)
     check(result.returncode == 1 and 'Margins must not be negative' in result.stderr, 'a negative value is a value', result)
-    for help_arguments in (('--help',), ('--he',), ('--help', 'two.pdf', 'o.png')):
+    for help_arguments in (('--help',), ('--he',), ('--help', 'two.pdf', 'help.png')):
         result = run(*help_arguments, cwd=root)
-        check(result.returncode == 0 and 'Usage: tex2img' in result.stdout and result.stderr == '' and not (root / 'o.png').exists(),
+        check(result.returncode == 0 and 'Usage: tex2img' in result.stdout and result.stderr == '' and not (root / 'help.png').exists(),
               f'{" ".join(help_arguments)} prints the usage and ends with 0', result)
     result = run('--version', cwd=root)
     check(result.returncode == 0 and 'Usage: tex2img' not in result.stdout, '--version ends with 0', result)
