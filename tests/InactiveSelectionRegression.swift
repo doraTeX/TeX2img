@@ -222,5 +222,36 @@ do {
     }
 }
 
+// Only the selected ranges about the line are read: the ranges are looked for by halves, and not all turned into ranges
+// first (TeXShop's TSThemeDrawBySelection). The reads of the ranges of the values are counted.
+do {
+    let text = String(repeating: "ab\n", count: 2000)
+    let view = clusterView(text, font: NSFont(name: "Menlo", size: 12))
+    view.selectedRanges = (0..<2000).map { NSValue(range: NSRange(location: $0 * 3, length: 1)) }
+    let manager = view.layoutManager!
+    var reads = 0
+    let value = view.selectedRanges[0]
+    let valueClass: AnyClass = object_getClass(value)!
+    let selector = #selector(getter: NSValue.rangeValue)
+    let method = class_getInstanceMethod(valueClass, selector)!
+    typealias RangeGetter = @convention(c) (AnyObject, Selector) -> NSRange
+    let original = unsafeBitCast(method_getImplementation(method), to: RangeGetter.self)
+    let counting: @convention(block) (AnyObject) -> NSRange = { object in
+        reads += 1
+        return original(object, selector)
+    }
+    let previous = class_replaceMethod(valueClass, selector, imp_implementationWithBlock(counting), method_getTypeEncoding(method))
+    for line in [0, 1000, 1999] {
+        let glyphs = manager.glyphRange(forCharacterRange: NSRange(location: line * 3, length: 3), actualCharacterRange: nil)
+        let ranges = view.selectedRanges
+        reads = 0
+        var parts: [(NSRange, Bool)] = []
+        ThemeSystemColor.drawBySelection(manager, view: view, glyphs: glyphs) { parts.append(($0, $1)) }
+        check(reads <= 2 * Int(log2(Double(ranges.count)).rounded(.up)) + 4 && parts.count == 2 && parts[0].1,
+              "line \(line): \(reads) ranges read of \(ranges.count), \(parts)")
+    }
+    if let previous { class_replaceMethod(valueClass, selector, previous, method_getTypeEncoding(method)) }
+}
+
 if failures == 0 { print("PASS: the selection of a view not in use in a theme of the other kind") }
 exit(failures == 0 ? 0 : 1)

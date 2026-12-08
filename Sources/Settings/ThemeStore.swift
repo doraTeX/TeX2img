@@ -1621,12 +1621,12 @@ enum ThemeSystemColor {
     }
 
     /// The index of the first of the selected ranges (in order, apart from each other, as a text view keeps them) that ends
-    /// after a character, or the count of the ranges.
-    static func firstSelection(after location: Int, in ranges: [NSRange]) -> Int {
+    /// after a character, or the count of the ranges. Only the ranges looked at are read.
+    static func firstSelection(after location: Int, in ranges: [NSValue]) -> Int {
         var low = 0, high = ranges.count
         while low < high {
             let middle = (low + high) / 2
-            if NSMaxRange(ranges[middle]) <= location { low = middle + 1 } else { high = middle }
+            if NSMaxRange(ranges[middle].rangeValue) <= location { low = middle + 1 } else { high = middle }
         }
         return low
     }
@@ -1641,10 +1641,10 @@ enum ThemeSystemColor {
         var at = glyphs.location
         let end = NSMaxRange(glyphs)
         let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        let ranges = (view?.selectedRanges ?? []).map(\.rangeValue)
+        let ranges = view?.selectedRanges ?? []
         var index = firstSelection(after: characters.location, in: ranges)
         while index < ranges.count {
-            let selected = ranges[index]
+            let selected = ranges[index].rangeValue
             index += 1
             if selected.location >= NSMaxRange(characters) { break }
             if selected.length == 0 { continue }

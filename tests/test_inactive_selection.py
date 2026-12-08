@@ -27,6 +27,8 @@ MUTATIONS = [
      "            first = max(first, at)", "glyphs drawn as one split"),
     ("Sources/Settings/ThemeStore.swift", "        var index = firstSelection(after: characters.location, in: ranges)", "        var index = 0",
      "every selection looked at"),
+    ("Sources/Settings/ThemeStore.swift", "        let ranges = view?.selectedRanges ?? []\n", "        let ranges = (view?.selectedRanges ?? []).map { NSValue(range: $0.rangeValue) }\n",
+     "every selected range read first"),
     ("Sources/Editor/MyLayoutManager.swift", "        if let appearance { inactiveSelectionAppearance = appearance }\n", "",
      "the selected text not drawn as the other window"),
     ("Sources/Editor/MyLayoutManager.swift", "        if let color = inactiveSelectionTextColor { context.setFillColor(color.cgColor) }\n", "",
