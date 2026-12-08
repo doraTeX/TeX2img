@@ -90,13 +90,20 @@ let bundled = ThemeStore(directory: ThemeStore.bundledDirectory!)
 // MARK: The sample
 
 let sample = ThemeSamplePreview.sampleText as NSString
-func at(_ part: String, offset: Int = 0) -> Int { sample.range(of: part).location + offset }
+func at(_ part: String, offset: Int = 0) -> Int {
+    let found = sample.range(of: part).location
+    return found == NSNotFound ? NSNotFound : found + offset
+}
+// The colors at a character of the sample; none at a place outside it (a part the sample lacks), which the checks then
+// note as failed instead of stopping the test.
 func foreground(_ view: NSTextView, _ index: Int) -> NSColor? {
-    view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+    guard index >= 0, index < (view.string as NSString).length else { return nil }
+    return view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
         ?? view.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
 }
 func background(_ view: NSTextView, _ index: Int) -> NSColor? {
-    view.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+    guard index >= 0, index < (view.string as NSString).length else { return nil }
+    return view.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
 }
 let font17 = NSFont.userFixedPitchFont(ofSize: 17) ?? NSFont.monospacedSystemFont(ofSize: 17, weight: .regular)
 var settings = ThemeSampleSettings(font: font17, atIsLetter: false)
@@ -108,6 +115,10 @@ check(sample.hasPrefix("% The quadratic formula\n\\documentclass[11pt]{article}"
 // settings; a theme without them shows it as text. The plain plus after it is text.
 func checkFullwidth(_ view: NSTextView, _ theme: ThemeColors, _ dark: Bool, _ when: String, line: Int = #line) {
     let plus = at("\u{FF0B}"), ascii = at("bx + c", offset: 3)
+    guard plus != NSNotFound, ascii < sample.length else {
+        check(false, "\(when): the sample has the fullwidth plus and the plain one after it", line: line)
+        return
+    }
     let attributes = ThemeLibrary.fullwidthAttributes(of: theme)
     let expected = attributes?[.foregroundColor] as? NSColor ?? ThemePalette.drawnColor(.text, in: theme, dark: dark)
     check(same(foreground(view, plus), expected), "\(when): the fullwidth plus in its color: \(String(describing: foreground(view, plus)))", line: line)
