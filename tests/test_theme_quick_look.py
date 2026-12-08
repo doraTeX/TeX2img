@@ -157,6 +157,12 @@ MUTATIONS = [
      "the eye takes the name being edited before it looks the theme up"),
     (LIST, "if let new = renamedTo, renamedFrom == title { title = new }", "if let new = renamedTo { title = new }",
      "the eye of another row while a name is edited"),
+    (LIST, "    override func scrollRowToVisible(_ row: Int) {", "    func unusedScrollRowToVisible(_ row: Int) {",
+     "the list scrolls with the system's animation"),
+    (LIST, "            if selected >= 0 && selected != rowBeforeKey && !isEditingName { bringRowIntoView(selected) }\n", "",
+     "a row an arrow key selects without a sample stays hidden in the pane"),
+    (LIST, "            if selected >= 0 && selected != rowBeforeKey && !isEditingName { bringRowIntoView(selected) }",
+     "            if selected >= 0 && !isEditingName { bringRowIntoView(selected) }", "a key that leaves the selection scrolls the pane"),
 ]
 
 

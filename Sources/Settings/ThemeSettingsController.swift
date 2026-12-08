@@ -954,7 +954,13 @@ final class ThemeSettingsController: NSObject {
             if !event.isARepeat { toggleQuickLook(themeTable) }
             return
         }
-        guard preview.shownTitle != nil else { return }
+        guard preview.shownTitle != nil else {
+            // A key that selected another row brings it into view in the pane around the list too (Settings scrolls its
+            // pane), as the list itself does: a held arrow key would otherwise go on selecting rows the pane hides.
+            let selected = themeTable.selectedRow
+            if selected >= 0 && selected != rowBeforeKey && !isEditingName { bringRowIntoView(selected) }
+            return
+        }
         // The key scrolled the list and left the selection where it was (Page Down, End): the sample moves with its row,
         // as it is, and closes when the row has left the view. A key that moved the selection may have scrolled the list
         // for it: the sample follows the selection.
@@ -1333,6 +1339,28 @@ final class ThemeListTable: NSTableView {
         themes.tableWillHandleKey(event)
         super.keyDown(with: event)
         themes.tableDidHandleKey(event)
+    }
+
+    /// The list scrolls at once, as Finder's list view does. With the system's scroll animation, a held arrow key moved
+    /// the selection faster than the animated scroll followed it: the selected row went out of sight, and the list could
+    /// stop with it out of sight (TeXShop d9e3d7c0f).
+    override func scrollRowToVisible(_ row: Int) {
+        guard let scrollView = enclosingScrollView, row >= 0, row < numberOfRows else {
+            super.scrollRowToVisible(row)
+            return
+        }
+        let clip = scrollView.contentView
+        let rowRect = rect(ofRow: row)
+        var bounds = clip.bounds
+        let insets = clip.contentInsets
+        let top = bounds.minY + insets.top, bottom = bounds.maxY - insets.bottom
+        if rowRect.minY < top {
+            bounds.origin.y = rowRect.minY - insets.top
+        } else if rowRect.maxY > bottom {
+            bounds.origin.y = rowRect.maxY - bounds.height + insets.bottom
+        }
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scrollView.reflectScrolledClipView(clip)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {

@@ -928,8 +928,67 @@ for row in [2, 1, 0] {
     checkShown(themes.listTitles[row], "the up arrow to row \(row)")
 }
 themes.preview.close()
+
+// Without a sample, the pane hides the first rows of the list and part of the next: an up arrow held down brings each
+// row it selects into view in the pane too, at once, and shows no sample (TeXShop 2653392bb). NSTableView's own
+// scrollRowToVisible, which scrolls with an animation, is counted while the keys are held: the list never uses it
+// (TeXShop d9e3d7c0f).
+var systemRowScrolls = 0
+let systemScroll = class_getInstanceMethod(NSTableView.self, #selector(NSTableView.scrollRowToVisible(_:)))!
+let systemScrollIMP = method_getImplementation(systemScroll)
+typealias ScrollRow = @convention(c) (NSTableView, Selector, Int) -> Void
+let countedScroll: @convention(block) (NSTableView, Int) -> Void = { table, row in
+    systemRowScrolls += 1
+    unsafeBitCast(systemScrollIMP, to: ScrollRow.self)(table, #selector(NSTableView.scrollRowToVisible(_:)), row)
+}
+check(class_getMethodImplementation(ThemeListTable.self, #selector(NSTableView.scrollRowToVisible(_:)))
+      != class_getMethodImplementation(NSTableView.self, #selector(NSTableView.scrollRowToVisible(_:))),
+      "the theme list scrolls to a row at once, without the system's scroll animation")
+method_setImplementation(systemScroll, imp_implementationWithBlock(countedScroll))
+clip.scroll(to: .zero)
+table.enclosingScrollView!.reflectScrolledClipView(clip)
+cutPane(3, 10)
+select(themes.listTitles[3])
+check(themes.preview.shownTitle == nil && rowRect(themes.listTitles[2]).isEmpty, "rows 0 to 2 are hidden by the pane, with no sample")
+func heldArrow(down: Bool) {
+    let c = String(Character(UnicodeScalar(down ? NSDownArrowFunctionKey : NSUpArrowFunctionKey)!))
+    table.keyDown(with: key(c, code: down ? 125 : 126, repeat: true, flags: [.numericPad, .function]))
+}
+for row in [2, 1, 0] {
+    heldArrow(down: false)
+    check(table.selectedRow == row && abs(rowRect(themes.listTitles[row]).height - rowHeight) < 0.5,
+          "the up arrow held without a sample: row \(row) selected and in view in the pane at once: \(rowRect(themes.listTitles[row]))")
+    checkClosed("after the up arrow held to row \(row) without a sample")
+}
+// A key that leaves the selection where it is (the up arrow on row 0) does not scroll the pane, even where the pane
+// hides part of the row.
+cutPane(0, 10)
+let paneAtTop = outer.contentView.bounds.origin
+heldArrow(down: false)
+check(table.selectedRow == 0 && outer.contentView.bounds.origin == paneAtTop, "the up arrow on row 0 leaves the pane where it is")
 outer.contentView.scroll(to: .zero)
 outer.reflectScrolledClipView(outer.contentView)
+// An arrow key held down through the whole list: the selected row is in sight in the list after every repeat, before
+// the run loop runs again. The list is made shorter than its rows for this.
+let listFrame = table.enclosingScrollView!.frame
+table.enclosingScrollView!.setFrameSize(NSSize(width: listFrame.width, height: rowHeight * 3.5))
+check(table.visibleRect.height < table.bounds.height - rowHeight, "the list is longer than its view")
+for row in 1..<themes.listTitles.count {
+    heldArrow(down: true)
+    check(table.selectedRow == row && table.visibleRect.insetBy(dx: 0, dy: -0.5).contains(table.rect(ofRow: row)),
+          "the down arrow held: row \(row) selected and in sight at once: \(table.rect(ofRow: row)) in \(table.visibleRect)")
+}
+for row in stride(from: themes.listTitles.count - 2, through: 0, by: -1) {
+    heldArrow(down: false)
+    check(table.selectedRow == row && table.visibleRect.insetBy(dx: 0, dy: -0.5).contains(table.rect(ofRow: row)),
+          "the up arrow held: row \(row) selected and in sight at once: \(table.rect(ofRow: row)) in \(table.visibleRect)")
+}
+method_setImplementation(systemScroll, systemScrollIMP)
+check(systemRowScrolls == 0, "the held arrow keys never scrolled with NSTableView's own animated scroll (\(systemRowScrolls) times)")
+checkClosed("after arrow keys held with nothing shown")
+table.enclosingScrollView!.setFrameSize(listFrame.size)
+clip.scroll(to: .zero)
+table.enclosingScrollView!.reflectScrolledClipView(clip)
 
 // A large source font, shown at the largest size of the sample: the sample scrolls in a popover that fits the screen
 // beside its row, on the wider side of the row (a screen of 1100 × 320 points, then 1100 × 800, whatever the Mac running
