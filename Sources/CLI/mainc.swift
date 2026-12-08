@@ -266,9 +266,10 @@ struct Tex2imgCommand: ParsableCommand {
             throw ExitCode.success
         }
 
+        // The help the user asked for ends successfully, as --version does; only a usage error ends with status 1.
         if showHelp {
             printUsage()
-            throw ExitCode(1)
+            throw ExitCode.success
         }
 
         guard let inputFile, let outputFile else {
