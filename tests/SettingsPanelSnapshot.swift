@@ -833,6 +833,18 @@ check(near(updatedSolarizedLite["FootnoteColor"], [0.25, 0.5, 0.75]), "a footnot
 check(near(store.read(title: "SolarizedDark")?["SyntaxMarkerCurly"], [0.165, 0.63, 0.596])
       && near(store.read(title: "LiteTheme")?["EditorHighlightContent"], [1, 1, 0]), "SolarizedDark's braces and LiteTheme's content")
 check((store.read(title: "LiteTheme")?["EditorInvisibleChar"] as? [NSNumber])?.last?.doubleValue == 1, "the opacity stays")
+// The marks of invisible characters of copies of RC 6 (TeXShop fc5611fc2): they show on the background, and are told from
+// comments.
+for (theme, before, after) in [("DarkTheme", [0.5, 0.5, 0.5], [0.631373, 0.631373, 0.631373]), ("Dracula", [0.5, 0.5, 0.5], [0.6, 0.6, 0.6]),
+                               ("PreTeXt-Dark", [0.5, 0.5, 0.5], [0.694118, 0.576471, 0.470588]),
+                               ("TransparentTheme", [1.0, 0.2591806980749561, 0.08802808622434433], [0.458824, 0.517647, 0.529412])] {
+    var copy = bundledStore.read(title: theme)!
+    copy["EditorInvisibleChar"] = before.map { NSNumber(value: $0) } + [NSNumber(value: 1)]
+    try! store.write(copy, title: theme)
+    check(store.updateBundledThemeColors(after: 2) == 3 && near(store.read(title: theme)?["EditorInvisibleChar"], after)
+          && near(bundledStore.read(title: theme)?["EditorInvisibleChar"], after), "\(theme): the marks of invisible characters of RC 6 are updated")
+    try! store.write(bundledStore.read(title: theme)!, title: theme)
+}
 try! store.write(bundledStore.read(title: "SolarizedLite")!, title: "SolarizedLite")
 // Footnotes are told from commands (color difference CIE76 at least 20) in the bundled themes TeX2img shares with
 // TeXShop, which colors them; TeX2img's own themes are TeX2img's alone, and TeX2img does not color footnotes.

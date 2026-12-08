@@ -101,11 +101,19 @@ let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 let chosen = ["LiteTheme": "B3D7FF", "GLG-Lite": "B3D7FF", "Manteuffel": "B3D7FF", "TransparentTheme": "B3D7FF", "SolarizedLite": "B3D7FF",
               "DarkTheme": "3F638B", "PreTeXt-Dark": "3F638B", "Dracula": "44475A", "SolarizedDark": "274642",
               "TeX2img Lite": "B3D7FF", "TeX2img Dark": "264F78"]
+// The themes added in TeXShop 6.00 have a selection color of their own, with the switch for the system color off.
+let own = ["Blueprint": "245188", "Chalkboard": "335843", "Chapter Head (Dark)": "004876", "Chapter Head (Light)": "91BCE2",
+           "Galley Proof (Dark)": "274E7F", "Galley Proof (Light)": "D7C084", "Grove (Dark)": "5B362D", "Grove (Light)": "C2DF86",
+           "Handbill (Dark)": "5B2F61", "Handbill (Light)": "F2B0DC", "Lagoon (Dark)": "144764", "Lagoon (Light)": "78D8CC",
+           "Microscope (Dark)": "2A4060", "Microscope (Light)": "F1AD9D", "Prism (Dark)": "2B385A", "Prism (Light)": "C5C3FE",
+           "Readout (Dark)": "1A4330", "Readout (Light)": "98BB7F", "Signpost (Dark)": "1A4E7E", "Signpost (Light)": "9CCAFF",
+           "Thin Section (Dark)": "4C4D80", "Thin Section (Light)": "A5B2E1", "Tidepool (Dark)": "14584D", "Tidepool (Light)": "95DAB0",
+           "Washi": "FFB8A2"]
 let store = ThemeStore(directory: folder)
-check(Set(store.titles()) == Set(chosen.keys), "the bundled themes: \(store.titles())")
-for (title, hex) in chosen {
+check(Set(store.titles()) == Set(chosen.keys).union(own.keys), "the bundled themes: \(store.titles())")
+for (title, hex) in chosen.merging(own, uniquingKeysWith: { a, _ in a }) {
     guard let theme = store.read(title: title) else { check(false, "\(title) readable"); continue }
-    check(theme[cursorKey] as? Bool == false && theme[selectionKey] as? Bool == true, "\(title) switches")
+    check(theme[cursorKey] as? Bool == false && theme[selectionKey] as? Bool == (own[title] == nil), "\(title) switches")
     let c = ThemePalette.components(theme, key: "EditorSelection") ?? []
     check(c.count == 4 && c[3] == 1 && c.prefix(3).map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined() == hex, "\(title) selection \(c)")
 }

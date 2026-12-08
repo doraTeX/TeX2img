@@ -15,11 +15,31 @@ let themes = URL(fileURLWithPath: CommandLine.arguments[1])
 let work = URL(fileURLWithPath: CommandLine.arguments[2])
 let fm = FileManager.default
 let old = ThemeStore.themesBeforeDelivery
-check(Set(ThemeStore(directory: themes).titles()) == Set(old), "the bundled themes are those copied before: \(ThemeStore(directory: themes).titles())")
+// The themes TeXShop 6.00 added after RC 6, which TeX2img has too.
+let texShop600 = ["Blueprint", "Chalkboard", "Chapter Head (Dark)", "Chapter Head (Light)", "Galley Proof (Dark)", "Galley Proof (Light)",
+                  "Grove (Dark)", "Grove (Light)", "Handbill (Dark)", "Handbill (Light)", "Lagoon (Dark)", "Lagoon (Light)",
+                  "Microscope (Dark)", "Microscope (Light)", "Prism (Dark)", "Prism (Light)", "Readout (Dark)", "Readout (Light)",
+                  "Signpost (Dark)", "Signpost (Light)", "Thin Section (Dark)", "Thin Section (Light)", "Tidepool (Dark)",
+                  "Tidepool (Light)", "Washi"]
+check(Set(ThemeStore(directory: themes).titles()) == Set(old + texShop600),
+      "the bundled themes are those copied before and the 25 of TeXShop 6.00: \(ThemeStore(directory: themes).titles())")
+// The folder of an earlier version gets the 25 themes as TeX2img has them; its own themes stay.
+do {
+    let earlier = work.appendingPathComponent("earlier-real", isDirectory: true)
+    try! fm.createDirectory(at: earlier, withIntermediateDirectories: true)
+    for title in old { try! fm.copyItem(at: themes.appendingPathComponent(title + ".plist"), to: earlier.appendingPathComponent(title + ".plist")) }
+    let lists = ThemeStore(directory: earlier).deliverBundledThemes(from: themes)
+    check(lists.map { Set($0.delivered) == Set(old + texShop600) && $0.usersOwn.isEmpty } == true, "an earlier folder gets the 25 themes: \(String(describing: lists))")
+    for title in texShop600 {
+        check((try? Data(contentsOf: earlier.appendingPathComponent(title + ".plist"))) == (try? Data(contentsOf: themes.appendingPathComponent(title + ".plist"))),
+              "an earlier folder: \(title) is copied as it is")
+    }
+}
 // Themes that a new version adds, made up from the Lite and Dark themes.
 let added = ["Added": "LiteTheme", "Added (Dark)": "DarkTheme", "Extra": "LiteTheme"]
 let bundled = work.appendingPathComponent("bundled", isDirectory: true)
-try! fm.copyItem(at: themes, to: bundled)
+try! fm.createDirectory(at: bundled, withIntermediateDirectories: true)
+for title in old { try! fm.copyItem(at: themes.appendingPathComponent(title + ".plist"), to: bundled.appendingPathComponent(title + ".plist")) }
 for (title, base) in added {
     try! fm.copyItem(at: themes.appendingPathComponent(base + ".plist"), to: bundled.appendingPathComponent(title + ".plist"))
 }

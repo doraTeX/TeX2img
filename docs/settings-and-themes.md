@@ -28,7 +28,10 @@ Issue #105（カラーテーマ）と #106（設定ウインドウの再設計�
 
 TeXShop と同じ plist 形式のテーマを `~/Library/Application Support/TeX2img/Themes` に置く。
 
-- 初回に、同梱テーマ（TeXShop 同梱の9種と、従来の既定色の「TeX2img Lite」「TeX2img Dark」）を置く。
+- 初回に、同梱テーマ（TeXShop 同梱の34種と、従来の既定色の「TeX2img Lite」「TeX2img Dark」）を置く。
+  TeXShop 6.00 で足された25種（Blueprint，Chalkboard，Washi と，Chapter Head・Galley Proof・Grove・Handbill・Lagoon・
+  Microscope・Prism・Readout・Signpost・Thin Section・Tidepool の Light と Dark）は，以前の利用者のテーマのフォルダにも
+  起動時に配る（同名の自作テーマがあればそれを残す）。色は TeXShop と同じで，選択範囲はテーマ自身の色（システムカラーを使わない）。
   「TeX2img Lite」「TeX2img Dark」は、消えていれば起動時に戻す。
 - 同梱テーマの色はTeXShop 6.00と同じ（括弧内の背景，Draculaの括弧，Manteuffelのコマンドなどを読みやすくした）。
   文字として描く色（本文・コメント・コマンド・括弧・出力ウインドウの文字）は，どのテーマでも背景とのコントラストが4.5以上。
@@ -36,8 +39,11 @@ TeXShop と同じ plist 形式のテーマを `~/Library/Application Support/TeX
   更新3（TeXShop 6.00 RC 6 の後）：SolarizedDark の括弧類をマーカーの青緑にし，括弧内の背景を少し明るくした。
   LiteTheme は TeXShop の Old (Light) と同じ色（括弧類・強調表示の括弧・括弧内の背景・点滅の背景・不可視文字）にした。
   脚注の色は，どのテーマでもコマンドの色と見分けられる色にした（TeX2img は脚注を色分けしないが，TeXShop と同じに保つ）。
+  不可視文字の印は，DarkTheme・Dracula・PreTeXt-Dark で背景の上でよく見える色に，PreTeXt-Dark・TransparentTheme で
+  コメントと見分けられる色にした。
   テーマのフォルダの同梱テーマのコピーは，起動時に一度だけ，TeX2imgが入れたときの色のままのキーを新しい色にする
   （利用者が変えた色，名前を変えたコピー，利用者のテーマはそのまま。済んだ更新はdefaultsの`BundledThemeColorsUpdate`）。
+  色は更新の行ごとにその行の古い色と比べる（コピーは履歴を持たないので，途中の版の同梱の色は，その版の色として後の更新を受ける）。
   読めないテーマがあれば，次の起動で再び試す。テーマの保存とこの更新はファイルコーディネーションで調整する。
 - 同梱テーマのコピーが壊れていれば（プロパティリストの辞書として読めない，フォルダになっている），起動時に
   `~/Library/Application Support/TeX2img/Backups/Themes` へ移し，同梱のテーマで戻す（メッセージは出さない）。
