@@ -127,7 +127,11 @@ def mutate(work, index):
     return path, target
 
 
-def run(work, replaced=None, quiet=False):
+# Narrow screens, where the sample scrolls in its popover, with either kind of scrollers (as TeXShop 6.00 tests it).
+NARROW_SCREENS = [(800, 560, "overlay"), (640, 440, "legacy")]
+
+
+def run(work, replaced=None, quiet=False, screens=()):
     binary_dir = os.path.join(work, "bin")
     shutil.rmtree(binary_dir, ignore_errors=True)
     os.makedirs(binary_dir)
@@ -154,15 +158,29 @@ def run(work, replaced=None, quiet=False):
     shutil.copytree(os.path.join(ROOT, "Resources/Themes"), os.path.join(binary_dir, "Themes"))
     shutil.copytree(os.path.join(ROOT, "Resources/en.lproj"), os.path.join(binary_dir, "en.lproj"),
                     ignore=shutil.ignore_patterns("*.xib"))
-    home = os.path.join(work, "home")
+    for screen in [None, *screens]:
+        status = run_binary(work, binary, domain, quiet, screen)
+        if status != "pass":
+            return status if screen is None else "on a screen of %d x %d points with %s scrollers: " % screen + status
+        if screen is not None and not quiet:
+            print("PASS: the same on a screen of %d x %d points with %s scrollers, where the samples scroll" % screen)
+    return "pass"
+
+
+def run_binary(work, binary, domain, quiet, screen):
+    """Runs the test built, on the screen of the Mac, or on `screen` (width, height, scrollers) when given."""
+    name = "" if screen is None else "-%dx%d-%s" % screen
+    home = os.path.join(work, "home" + name)
     shutil.rmtree(home, ignore_errors=True)
     os.makedirs(os.path.join(home, "Library/Application Support"))
-    tmp = os.path.join(work, "tmp")
+    tmp = os.path.join(work, "tmp" + name)
     os.makedirs(tmp, exist_ok=True)
-    scratch = os.path.join(work, "scratch")
-    os.makedirs(scratch, exist_ok=True)
+    scratch = os.path.join(work, "scratch" + name)
+    shutil.rmtree(scratch, ignore_errors=True)
+    os.makedirs(scratch)
     env = dict(os.environ, CFFIXED_USER_HOME=home, HOME=home, TMPDIR=tmp + "/")
-    result = subprocess.run([binary, scratch, "-AppleLanguages", "(en)"], env=env, capture_output=True, text=True, timeout=300)
+    pinned = [] if screen is None else [str(screen[0]), str(screen[1]), screen[2]]
+    result = subprocess.run([binary, scratch, *pinned, "-AppleLanguages", "(en)"], env=env, capture_output=True, text=True, timeout=300)
     if not quiet:
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
@@ -183,7 +201,9 @@ def run(work, replaced=None, quiet=False):
 def main():
     work = tempfile.mkdtemp(prefix="tex2img-theme-quick-look-")
     try:
-        status = run(work)
+        # On the screen of the Mac, then on narrow screens, where the samples scroll in their popovers. The mutations
+        # run on the screen of the Mac.
+        status = run(work, screens=NARROW_SCREENS)
         if status != "pass":
             print(f"FAIL: theme quick look ({status})")
             return 1

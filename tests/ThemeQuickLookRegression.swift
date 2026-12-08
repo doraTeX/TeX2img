@@ -51,6 +51,15 @@ func same(_ a: NSColor?, _ b: NSColor?, _ tolerance: CGFloat = 0.002) -> Bool {
 }
 
 let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+// SCRATCH WIDTH HEIGHT legacy|overlay: the same test on a screen of that size with scrollers of that style, whatever the
+// Mac running the test has: on a narrow screen the sample scrolls in its popover.
+let pinnedScreen: (frame: NSRect, style: NSScroller.Style)? = {
+    let arguments = CommandLine.arguments
+    guard arguments.count > 4, let width = Double(arguments[2]), let height = Double(arguments[3]),
+          ["legacy", "overlay"].contains(arguments[4]) else { return nil }
+    return (NSRect(x: 0, y: 0, width: width, height: height), arguments[4] == "legacy" ? .legacy : .overlay)
+}()
+if let pinnedScreen { scrollerStyle = pinnedScreen.style }
 let bundled = ThemeStore(directory: ThemeStore.bundledDirectory!)
 
 // MARK: The sample
@@ -183,6 +192,7 @@ var messages: [String] = []
 themes.presentMessage = { messages.append($0) }
 themes.settingsShown = { true }
 themes.sampleSettings = { settings }
+if let pinnedScreen { themes.preview.visibleScreenFrame = { _ in pinnedScreen.frame } }
 
 // The list in a pane that scrolls, in a window that is never put on screen.
 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300), styleMask: [.titled, .closable, .miniaturizable],
@@ -242,10 +252,26 @@ func rowRect(_ title: String) -> NSRect {
     if #available(macOS 11.0, *), table.effectiveStyle == .inset { inset = 10 }
     return table.rect(ofRow: row).insetBy(dx: inset, dy: 0).intersection(table.visibleRect)
 }
+var scrolledSamples = 0
 func checkShown(_ title: String, _ when: String, line: Int = #line) {
     check(themes.preview.shownTitle == title && themes.preview.popover != nil && themes.preview.shownSample != nil, "\(when): the sample of \(title) is shown (\(String(describing: themes.preview.shownTitle)))", line: line)
     check(presentedView === table && presentedEdge == NSRectEdge.maxX.rawValue && presentedRect == rowRect(title),
           "\(when): beside the row of \(title) (\(presentedRect) / \(rowRect(title)))", line: line)
+    // The sample fills the popover, or, larger than the room beside its row, it scrolls in a scroll view that fills it.
+    let content = themes.preview.popover?.contentViewController?.view
+    let shown = themes.preview.shownSample
+    let scroll = content?.subviews.first as? NSScrollView
+    scroll?.tile()
+    let clip = scroll?.contentView.bounds.size ?? .zero
+    if let content, let shown {
+        let holder: NSView = scroll ?? shown
+        let scrolls = scroll.map { $0.documentView === shown && shown.frame.width >= clip.width - 1 && shown.frame.height >= clip.height - 1
+            && (shown.frame.width > clip.width || shown.frame.height > clip.height) }
+        check(content.subviews.count == 1 && holder.frame == content.bounds && (scrolls ?? (shown.superview === content))
+              && themes.preview.popover?.contentSize == content.bounds.size,
+              "\(when): the popover holds the sample at its size, or scrolling where it is larger: \(shown.frame.size) in \(content.bounds.size) (\(clip) in view)", line: line)
+        if scroll != nil { scrolledSamples += 1 }
+    }
     let shownText = themes.preview.shownSample?.backgroundColor
     check(same(shownText, ThemePalette.drawnColor(.background, in: store.read(title: title), dark: ThemeSamplePreview.isDark(store.read(title: title) ?? [:]))),
           "\(when): in the colors of \(title)", line: line)
@@ -672,12 +698,20 @@ do {
     }
     settings.font = font17
     themes.preview.close()
+    themes.preview.visibleScreenFrame = { window in pinnedScreen?.frame ?? (window.screen ?? NSScreen.main)?.visibleFrame }
+    scrollerStyle = pinnedScreen?.style ?? .overlay
 }
 
 // The sample closes when the list leaves its window.
 open("SolarizedDark")
 listView.removeFromSuperview()
 checkClosed("the list left the window")
+
+// On a narrow screen the samples shown scrolled in their popovers.
+if let pinnedScreen {
+    check(scrolledSamples > 0, "on a screen of \(pinnedScreen.frame.size) some samples shown scroll")
+    print("samples shown that scrolled on a screen of \(Int(pinnedScreen.frame.width)) x \(Int(pinnedScreen.frame.height)): \(scrolledSamples)")
+}
 
 print(failures == 0 ? "PASS: theme quick look" : "FAIL: \(failures) check(s)")
 exit(failures == 0 ? 0 : 1)
