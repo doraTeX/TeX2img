@@ -194,9 +194,9 @@ class ControllerC: NSObject, OutputController {
         let message: String
         switch permission {
         case .automation:
-            message = "tex2img is not allowed to control \(appName ?? "other applications").\nAllow it in System Settings > Privacy & Security > Automation"
+            message = "tex2img is not allowed to control \(appName ?? "other applications").\nAllow it in Automation"
         case .accessibility:
-            message = "tex2img is not allowed to send keystrokes.\nAllow it in System Settings > Privacy & Security > Accessibility"
+            message = "tex2img is not allowed to send keystrokes.\nAllow it in Accessibility"
         }
         UtilityC.printStdErr("tex2img: [Error] \(message): \(permission.settingsURL.absoluteString)\n")
     }

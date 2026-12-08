@@ -23,12 +23,12 @@
 "cannotOverwriteErrorMsg" = "%@ を上書きできませんでした。";
 "automationPermissionErrorMsg" = "TeX2imgには%@を操作する許可がありません。";
 "automationPermissionErrorMsgNoApp" = "TeX2imgにはほかのアプリケーションを操作する許可がありません。";
-"automationPermissionErrorInfo" = "システム設定の「プライバシーとセキュリティ」の「オートメーション」で許可してください。";
+"automationPermissionErrorInfo" = "「オートメーション」でTeX2imgによる操作を許可してください。";
 "accessibilityPermissionErrorMsg" = "TeX2imgには貼り付けのキー入力を送る許可がありません。";
-"accessibilityPermissionErrorInfo" = "システム設定の「プライバシーとセキュリティ」の「アクセシビリティ」でTeX2imgを許可してください。";
+"accessibilityPermissionErrorInfo" = "「アクセシビリティ」でTeX2imgを許可してください。";
 "Open System Settings" = "システム設定を開く";
 "notificationPermissionErrorMsg" = "TeX2imgには通知を送る許可がありません。";
-"notificationPermissionErrorInfo" = "システム設定の「通知」でTeX2imgの通知を許可するか，TeX2imgの設定で「結果を通知」を切ってください。";
+"notificationPermissionErrorInfo" = "「通知」でTeX2imgの通知を許可するか，TeX2imgの設定で「結果を通知」を切ってください。";
 "sameInputOutputErrorMsg" = "出力ファイル %@ は入力ファイルです。別の出力ファイルを指定してください。";
 "cannotCreateDirectoryErrorMsg" = "%@ をフォルダとして作成できませんでした。";
 "compileErrorMsg" = "TeXのコンパイルエラーが生じています。\nソースコードにエラーがないか，確認してください。\nソースにエラーがない場合は，「設定」の文字コードも確認してください。";

@@ -23,12 +23,12 @@
 "cannotOverwriteErrorMsg" = "%@ cannot be overwritten.";
 "automationPermissionErrorMsg" = "TeX2img is not allowed to control %@.";
 "automationPermissionErrorMsgNoApp" = "TeX2img is not allowed to control other applications.";
-"automationPermissionErrorInfo" = "Allow it in Automation of Privacy & Security in System Settings.";
+"automationPermissionErrorInfo" = "Allow this in Automation.";
 "accessibilityPermissionErrorMsg" = "TeX2img is not allowed to send keystrokes to paste.";
-"accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility of Privacy & Security in System Settings.";
+"accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility.";
 "Open System Settings" = "Open System Settings";
 "notificationPermissionErrorMsg" = "TeX2img is not allowed to send notifications.";
-"notificationPermissionErrorInfo" = "Allow notifications from TeX2img in Notifications in System Settings, or turn off “Send a notification” in the settings of TeX2img.";
+"notificationPermissionErrorInfo" = "Allow notifications from TeX2img in Notifications, or turn off “Send a notification” in the settings of TeX2img.";
 "sameInputOutputErrorMsg" = "The output file %@ is the input file. Specify another output file.";
 "cannotCreateDirectoryErrorMsg" = "%@ cannot be created as a folder.";
 "compileErrorMsg" = "A TeX compile error occurred.\nCheck errors in the source code.\nIf there are no errors in the source, check the encoding in Settings.";
