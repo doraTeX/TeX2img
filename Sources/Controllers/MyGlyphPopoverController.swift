@@ -347,31 +347,60 @@ enum SelectionCounting {
         c == 0x0A || c == 0x0D || c == 0x85 || c == 0x2028 || c == 0x2029
     }
 
-    /// The line (from 1) of a location; CR LF ends one line, and a location between them is on the line of the CR.
-    static func line(_ text: NSString, at location: Int) -> Int {
-        var line = 1
-        var index = 0
-        let end = min(location, text.length)
-        while index < end {
+    /// How many lines further `to` is than `from` (from <= to), reading only the characters between them. CR LF ends
+    /// one line, and a location between them is on the line of the CR: a CR before `from` whose LF is at `from` ends
+    /// its line once `to` is past the LF.
+    static func linesBetween(_ text: NSString, from: Int, to: Int) -> Int {
+        guard to > from else { return 0 }
+        var previous: unichar = from > 0 ? text.character(at: from - 1) : 0
+        var ends = previous == 0x0D && text.character(at: from) == 0x0A ? 1 : 0
+        for index in from..<to {
             let c = text.character(at: index)
-            if c == 0x0D, index + 1 < text.length, text.character(at: index + 1) == 0x0A {
-                if index + 1 < end { line += 1 }
-                index += 2
-                continue
+            if c == 0x0A && previous == 0x0D {
+                // CR LF was counted at its CR.
+            } else if c == 0x0D {
+                // A CR whose LF is at or after `to` does not end the line yet.
+                let followedByLF = index + 1 < text.length && text.character(at: index + 1) == 0x0A
+                if !followedByLF || index + 1 < to { ends += 1 }
+            } else if isLineEnd(c) {
+                ends += 1
             }
-            if isLineEnd(c) { line += 1 }
-            index += 1
+            previous = c
         }
-        return line
+        return ends
     }
 
-    /// The number of lines that hold characters of the non-empty ranges, each line counted once.
+    /// The number of lines that hold characters of the non-empty ranges, each line counted once. The lines are
+    /// numbered from the first selected character, so that only the text from the first range to the end of the last is
+    /// read: one character at the end of a long text does not count the text from its start (TeXShop 5bbf37cc4).
     static func selectedLines(_ text: NSString, _ ranges: [NSRange]) -> Int {
+        let sorted = ranges.compactMap { range -> NSRange? in
+            guard range.length > 0, range.location < text.length else { return nil }
+            return NSRange(location: range.location, length: min(NSMaxRange(range), text.length) - range.location)
+        }.sorted { $0.location < $1.location }
+        guard let firstRange = sorted.first else { return 0 }
         var lines = IndexSet()
-        for range in ranges where range.length > 0 && range.location < text.length {
-            let first = line(text, at: range.location)
-            let last = line(text, at: min(NSMaxRange(range), text.length) - 1)
-            lines.insert(integersIn: first...last)
+        // The line of `point`, counted from the line of the first selected character.
+        var point = firstRange.location
+        var line = 0
+        for range in sorted {
+            let first = range.location
+            let last = NSMaxRange(range) - 1
+            // Ranges may overlap: never step back.
+            let firstLine: Int
+            if first >= point {
+                firstLine = line + linesBetween(text, from: point, to: first)
+                point = first
+                line = firstLine
+            } else {
+                firstLine = line - linesBetween(text, from: first, to: point)
+            }
+            let lastLine = firstLine + linesBetween(text, from: first, to: last)
+            if last > point {
+                point = last
+                line = lastLine
+            }
+            lines.insert(integersIn: firstLine...lastLine)
         }
         return lines.count
     }

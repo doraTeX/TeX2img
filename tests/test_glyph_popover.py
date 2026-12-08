@@ -3,7 +3,7 @@
 names from ICU (corrected names, control characters, private use and unassigned code points), variation sequences
 and emoji modifiers, the code points of a character made of several (scrolling, at most 64), what can be copied, glyphs
 whole in their box and long sequences by how they begin, the counts and first code points of several characters with
-their plural forms, and the layout in light and dark appearance.
+their plural forms, the lines of a selection read only around it, and the layout in light and dark appearance.
 
 Usage: python3 tests/test_glyph_popover.py [--images DIR] [--mutation NAME | --all-mutations]
   --images DIR      also write the popovers, light and dark, as PNG files
@@ -101,6 +101,12 @@ MUTATIONS = {
     "several-unlimited": ("firstCodePoints(text, ranges, limit: Info.codePointsShown)", "firstCodePoints(text, ranges, limit: Int.max)"),
     # The code points of several characters break into lines anywhere.
     "break-anywhere": ("        codePointStarts.contains(charIndex)\n", "        true\n"),
+    # The lines of the selection forget a CR LF that ends just at a range: they differ from those numbered from the start.
+    "nearby-crlf": ("        var ends = previous == 0x0D && text.character(at: from) == 0x0A ? 1 : 0\n", "        var ends = 0\n"),
+    # The lines of the selection are numbered from the start of the text again, which reads the text before it.
+    "lines-from-start": ("        var point = firstRange.location\n", "        var point = 0\n"),
+    # A range that starts before the end of an earlier one is taken to start on the line where that one ends.
+    "overlap-steps-back": ("                firstLine = line - linesBetween(text, from: first, to: point)\n", "                firstLine = line\n"),
     # The plural rules of the language are not used.
     "no-plurals": ("    return String(format: countsFormat, locale: countsLocale(),", '    return String(format: "\\(countsFormat)", locale: countsLocale(),'),
 }
