@@ -1359,6 +1359,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
             loadDefaultFont()
             makeatletterEnabledCheckBox.state = .on
+            // What matched braces enclose is highlighted for new users (TeXShop 6.00). An earlier user's profile without
+            // the value keeps it off, as before (adoptProfile).
+            highlightContentCheckBox.state = .on
             UserDefaults.standard.set(true, forKey: "SUEnableAutomaticChecks")
             updateCheckSwitch.state = .on
         }
