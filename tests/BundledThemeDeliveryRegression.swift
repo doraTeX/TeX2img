@@ -6,6 +6,14 @@ import AppKit
 // and three made-up themes, standing for themes a new version adds, are put in a folder of the test. No window is shown,
 // and no setting is read or written.
 
+// A launch run by itself (the test runs it in a process of its own and stops it midway): the themes of a folder are
+// installed as TeX2img's launch installs them.
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--install" {
+    ThemeStore(directory: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+        .installBundledThemes(from: URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true))
+    exit(0)
+}
+
 var failures = 0
 func check(_ ok: Bool, _ message: String) {
     if !ok { failures += 1; FileHandle.standardError.write("FAIL: \(message)\n".data(using: .utf8)!) }
@@ -322,7 +330,37 @@ let copied = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn:
     planned = lists
     return newThemes.allSatisfy { data(store, $0) == nil }
 }
-check(planned.map { same($0.delivered, names) } == true && copied == planned, "the names are planned before copying: \(String(describing: planned))")
+check(planned.map { same($0.delivered + $0.delivering, names) && same($0.delivering, newThemes) } == true
+      && copied.map { same($0.delivered, names) && $0.delivering.isEmpty } == true, "the names are planned before copying: \(String(describing: planned))")
+// Each theme moves to the copied ones as soon as it is copied, and not before.
+store = folder("after-copying", with: old)
+var steps: [BundledThemesRecord] = []
+_ = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil, beforeCopying: { _ in true }) { step in
+    steps.append(step)
+    for title in newThemes {
+        let there = data(store, title) != nil
+        check(ThemeStore.names(step.delivered, contain: title) == there && ThemeStore.names(step.delivering, contain: title) == !there,
+              "step \(steps.count): \(title) is recorded as copied once it is there: \(step)")
+    }
+}
+check(steps.count == newThemes.count && steps.last.map { same($0.delivered, names) && $0.delivering.isEmpty } == true,
+      "each theme is recorded as copied once it is: \(steps.map(\.delivering))")
+// A launch that stopped: a theme it was copying that is there is the copy it made (changed since, too), and one that is
+// not is copied; one of the user's own made in Settings under such a name before it was copied is the user's.
+store = folder("stopped", with: old)
+try! store.write(ThemeStore(directory: bundled).read(title: "Added")!.merging(["EditorText": [0.4, 0.4, 0.4, 1]]) { $1 }, title: "Added")
+let changedCopy = data(store, "Added")
+writeRecord(store, ["Delivered": old, "UsersOwn": [String](), "Delivering": newThemes])
+check(store.isUsersOwn("Extra") && store.isUsersOwn("Added"), "a theme being copied is not taken as TeX2img's yet")
+_ = try! store.add(colorsOfMine, title: "Added (Dark)")
+check(store.isUsersOwn("Added (Dark)") && record(store).map { $0["UsersOwn"] == ["Added (Dark)"] && $0["Delivering"] == ["Added", "Extra"] } == true,
+      "a theme made under a name being copied is the user's: \(String(describing: record(store)))")
+let resumed = store.deliverBundledThemes(from: bundled)
+check(resumed.map { same($0.delivered, old + ["Added", "Extra"]) && same($0.usersOwn, ["Added (Dark)"]) && $0.delivering.isEmpty } == true
+      && record(store)?["Delivering"] == nil, "the next launch: \(String(describing: resumed))")
+check(data(store, "Added") == changedCopy && data(store, "Extra") == bundledData("Extra") && data(store, "Added (Dark)") != bundledData("Added (Dark)"),
+      "the copy made is kept, the one not made is made, and the user's theme stays")
+check(!store.isUsersOwn("Added") && store.isUsersOwn("Added (Dark)"), "the copy made is TeX2img's")
 store = folder("cannot-record", with: old)
 check(store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil, beforeCopying: { _ in false }) == nil
       && newThemes.allSatisfy { data(store, $0) == nil }, "nothing is copied when the record cannot be written")
@@ -341,6 +379,88 @@ try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path)
 let away = work.appendingPathComponent("away-link", isDirectory: true)
 try! fm.createSymbolicLink(at: away, withDestinationURL: work.appendingPathComponent("not-there", isDirectory: true))
 check(!ThemeStore.pathIsMissing(away.appendingPathComponent("theme.plist")), "a file behind a link whose target is away is not missing")
+
+// A launch stopped while it copies TeX2img's themes: the next launch copies those that did not arrive, and a theme the
+// user removed after it arrived is not brought back. Many made-up themes are added, so that the launch, run in a process
+// of its own, is stopped midway; in a folder of an earlier version, and in a new folder.
+do {
+    let many = work.appendingPathComponent("bundled-many", isDirectory: true)
+    try! fm.createDirectory(at: many, withIntermediateDirectories: true)
+    for title in old { try! fm.copyItem(at: themes.appendingPathComponent(title + ".plist"), to: many.appendingPathComponent(title + ".plist")) }
+    var liteColors = ThemeStore(directory: themes).read(title: "LiteTheme")!
+    let manyNew = (1...600).map { String(format: "Many %03d", $0) }
+    for (index, title) in manyNew.enumerated() {
+        liteColors["Title"] = title
+        liteColors["EditorText"] = [Double(index) / 600, 0, 0, 1]
+        try! PropertyListSerialization.data(fromPropertyList: liteColors, format: .xml, options: 0).write(to: many.appendingPathComponent(title + ".plist"))
+    }
+    let oldBundled = work.appendingPathComponent("bundled-old", isDirectory: true)
+    try! fm.createDirectory(at: oldBundled, withIntermediateDirectories: true)
+    for title in old { try! fm.copyItem(at: themes.appendingPathComponent(title + ".plist"), to: oldBundled.appendingPathComponent(title + ".plist")) }
+    let all = old + manyNew
+    func present(_ store: ThemeStore) -> Set<String> {
+        Set(((try? fm.contentsOfDirectory(atPath: store.directory.path)) ?? []).filter { $0.hasSuffix(".plist") && !$0.hasPrefix(".") }
+            .map { ($0 as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping })
+    }
+    func launch(_ store: ThemeStore, from bundled: URL) -> Process {
+        let process = Process()
+        process.executableURL = Bundle.main.executableURL!
+        process.arguments = ["--install", store.directory.path, bundled.path]
+        try! process.run()
+        return process
+    }
+    /// Launches and stops the launch while some of the themes are copied: true when it was stopped so.
+    func interruptedLaunch(_ store: ThemeStore, from bundled: URL) -> Bool {
+        let process = launch(store, from: bundled)
+        var stopped = false
+        while process.isRunning {
+            let count = present(store).intersection(manyNew).count
+            if count >= 5 && count < manyNew.count {
+                kill(process.processIdentifier, SIGKILL)
+                stopped = true
+                break
+            }
+        }
+        process.waitUntilExit()
+        return stopped && present(store).intersection(manyNew).count < manyNew.count
+    }
+    for kind in ["earlier", "new"] {
+        var interrupted = 0
+        for attempt in 0..<8 where interrupted < 2 {
+            let store = ThemeStore(directory: work.appendingPathComponent("interrupted-\(kind)-\(attempt)", isDirectory: true))
+            if kind == "earlier" {
+                try! fm.createDirectory(at: store.directory, withIntermediateDirectories: true)
+                for title in old { try! fm.copyItem(at: oldBundled.appendingPathComponent(title + ".plist"), to: store.url(forTitle: title)!) }
+                store.installBundledThemes(from: oldBundled)
+                check(present(store) == Set(old), "\(kind): the folder of an earlier version: \(present(store).count)")
+            }
+            guard interruptedLaunch(store, from: many) else { continue }
+            interrupted += 1
+            // Nothing is recorded as copied that is not there, and what is there is recorded as copied but for the one
+            // being copied when the launch stopped.
+            let recorded = Set((store.bundledRecord?.delivered ?? []).filter { manyNew.contains($0) })
+            let there = present(store).intersection(manyNew)
+            check(recorded.isSubset(of: there), "\(kind): themes recorded as copied are there: \(recorded.subtracting(there).count) are not")
+            check(there.subtracting(recorded).count <= 1, "\(kind): themes there are recorded as copied: \(there.subtracting(recorded).count) are not")
+            // A theme that arrived, as the record has it, is removed by the user.
+            let arrived = (store.bundledRecord?.delivered ?? []).filter { manyNew.contains($0) && present(store).contains($0) }
+            let removed = arrived.first
+            if let removed { try! fm.removeItem(at: store.url(forTitle: removed)!) }
+            for _ in 0..<2 {
+                let process = launch(store, from: many)
+                process.waitUntilExit()
+            }
+            let missing = Set(all).subtracting(present(store)).subtracting(removed.map { [$0] } ?? [])
+            check(missing.isEmpty, "\(kind): the themes a stopped launch did not copy arrive at the next launch: \(missing.count) missing, as \(missing.sorted().prefix(3))")
+            if let removed { check(!present(store).contains(removed), "\(kind): a theme the user removed after it arrived is not brought back: \(removed)") }
+            check(store.bundledRecord.map { Set($0.delivered) == Set(all) && $0.delivering.isEmpty } == true,
+                  "\(kind): the record has every theme as copied: \(String(describing: store.bundledRecord?.delivering.count))")
+            let hidden = ((try? fm.contentsOfDirectory(atPath: store.directory.path)) ?? []).filter { $0.hasPrefix(".") && $0 != ThemeStore.bundledRecordName }
+            check(hidden.isEmpty, "\(kind): nothing half copied is left: \(hidden)")
+        }
+        check(interrupted > 0, "\(kind): a launch was stopped while it copied the themes")
+    }
+}
 
 if failures == 0 { print("PASS: themes added to TeX2img reach earlier folders, and themes of the user's own with their names are kept") }
 exit(failures == 0 ? 0 : 1)
