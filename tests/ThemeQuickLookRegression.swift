@@ -55,11 +55,18 @@ let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 // Mac running the test has: on a narrow screen the sample scrolls in its popover.
 let pinnedScreen: (frame: NSRect, style: NSScroller.Style)? = {
     let arguments = CommandLine.arguments
-    guard arguments.count > 4, let width = Double(arguments[2]), let height = Double(arguments[3]),
-          ["legacy", "overlay"].contains(arguments[4]) else { return nil }
+    guard arguments.count > 2, !arguments[2].hasPrefix("-") else { return nil }
+    guard arguments.count > 4, let width = Double(arguments[2]), let height = Double(arguments[3]), width > 0, height > 0,
+          ["legacy", "overlay"].contains(arguments[4]) else {
+        setup(false, "a screen is WIDTH HEIGHT legacy|overlay: \(arguments.dropFirst(2))")
+        return nil
+    }
     return (NSRect(x: 0, y: 0, width: width, height: height), arguments[4] == "legacy" ? .legacy : .overlay)
 }()
-if let pinnedScreen { scrollerStyle = pinnedScreen.style }
+if let pinnedScreen {
+    scrollerStyle = pinnedScreen.style
+    setup(NSScroller.preferredScrollerStyle == pinnedScreen.style, "the scrollers are pinned")
+}
 let bundled = ThemeStore(directory: ThemeStore.bundledDirectory!)
 
 // MARK: The sample
@@ -163,6 +170,16 @@ do {
         fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 795, height: 2000), room: room, scrollerStyle: style)
         check(fit.down && fit.across == (style == .legacy) && fit.size.width <= 800, "a vertical scroller may need room across (\(style)): \(fit)")
     }
+    // A legacy horizontal scroller with room below makes the popover higher by it; without the room, the sample scrolls
+    // down too (as TeXShop 6.00 tests it). An overlay one takes no room.
+    let bar = NSScrollView.frameSize(forContentSize: NSSize(width: 438, height: 188), horizontalScrollerClass: NSScroller.self,
+                                     verticalScrollerClass: nil, borderType: .noBorder, controlSize: .regular, scrollerStyle: .legacy)
+    var fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 508, height: 188), room: NSSize(width: 438, height: 700), scrollerStyle: .legacy)
+    check(fit.across && !fit.down && bar.height > 188 && fit.size == NSSize(width: 438, height: bar.height), "a legacy scroller with room below: \(fit)")
+    fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 508, height: 188), room: NSSize(width: 438, height: 700), scrollerStyle: .overlay)
+    check(fit.across && !fit.down && fit.size == NSSize(width: 438, height: 188), "an overlay scroller takes no room: \(fit)")
+    fit = ThemeSamplePreview.popoverSize(forSample: NSSize(width: 508, height: 188), room: NSSize(width: 438, height: 190), scrollerStyle: .legacy)
+    check(fit.across && fit.down && fit.size == NSSize(width: 438, height: 190), "without room for the scroller below, the sample scrolls down too: \(fit)")
     let beside = ThemeSamplePreview.room(besideRect: NSRect(x: 400, y: 300, width: 300, height: 24), inScreenFrame: NSRect(x: 0, y: 0, width: 1280, height: 800))
     check(beside == NSSize(width: 1280 - 700 - 32, height: 800 - 32), "the room beside a row: \(beside)")
     let left = ThemeSamplePreview.room(besideRect: NSRect(x: 1000, y: 300, width: 200, height: 24), inScreenFrame: NSRect(x: 0, y: 0, width: 1280, height: 800))
@@ -235,7 +252,9 @@ func mouse(_ type: NSEvent.EventType, _ number: Int) {
     setup(current != nil && NSApp.currentEvent === current && current?.eventNumber == number, "the harness makes a mouse event current")
 }
 func popoverClosedItself() {
-    themes.preview.popoverWillClose(Notification(name: NSPopover.willCloseNotification, object: themes.preview.popover))
+    // As the popover tells its delegate.
+    let popover = themes.preview.popover
+    popover?.delegate?.popoverWillClose?(Notification(name: NSPopover.willCloseNotification, object: popover))
 }
 func space(repeat isARepeat: Bool = false) { table.keyDown(with: key(" ", code: 49, repeat: isARepeat)) }
 func escape() { table.keyDown(with: key("\u{1b}", code: 53)) }
@@ -253,6 +272,9 @@ func rowRect(_ title: String) -> NSRect {
     return table.rect(ofRow: row).insetBy(dx: inset, dy: 0).intersection(table.visibleRect)
 }
 var scrolledSamples = 0
+// The screen and the scrollers of the samples shown in the list, as the sample saw them.
+var screenSeen: NSRect?
+var scrollerStylesSeen = Set<Int>()
 func checkShown(_ title: String, _ when: String, line: Int = #line) {
     check(themes.preview.shownTitle == title && themes.preview.popover != nil && themes.preview.shownSample != nil, "\(when): the sample of \(title) is shown (\(String(describing: themes.preview.shownTitle)))", line: line)
     check(presentedView === table && presentedEdge == NSRectEdge.maxX.rawValue && presentedRect == rowRect(title),
@@ -270,8 +292,34 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
         check(content.subviews.count == 1 && holder.frame == content.bounds && (scrolls ?? (shown.superview === content))
               && themes.preview.popover?.contentSize == content.bounds.size,
               "\(when): the popover holds the sample at its size, or scrolling where it is larger: \(shown.frame.size) in \(content.bounds.size) (\(clip) in view)", line: line)
-        if scroll != nil { scrolledSamples += 1 }
+        // The size and the scrollers the room beside the row on the screen asks for: the sample scrolls in the directions
+        // it is larger than its room, with those scrollers only, and shows whole in the others.
+        let full = shown.frame.size
+        let screen = themes.preview.visibleScreenFrame(window)
+        let anchor = window.convertToScreen(table.convert(rowRect(title), to: nil))
+        let room = screen.map { ThemeSamplePreview.room(besideRect: anchor, inScreenFrame: $0) } ?? full
+        let expected = ThemeSamplePreview.popoverSize(forSample: full, room: room, scrollerStyle: NSScroller.preferredScrollerStyle)
+        check(content.bounds.size == expected.size && expected.size.width <= room.width && expected.size.height <= room.height
+              && (scroll != nil) == (expected.across || expected.down),
+              "\(when): the popover fits the room beside the row: \(content.bounds.size) of \(full) in \(room)", line: line)
+        if let scroll {
+            check(scroll.hasHorizontalScroller == expected.across && scroll.hasVerticalScroller == expected.down && !scroll.drawsBackground
+                  && scroll.scrollerStyle == NSScroller.preferredScrollerStyle
+                  && (expected.across ? clip.width < full.width : clip.width >= full.width)
+                  && (expected.down ? clip.height < full.height : clip.height >= full.height),
+                  "\(when): the scrollers of the directions the sample is larger, and whole in the others: \(clip) of \(full)", line: line)
+            scrolledSamples += 1
+            scrollerStylesSeen.insert(scroll.scrollerStyle.rawValue)
+        } else {
+            check(full.width <= room.width && full.height <= room.height, "\(when): a sample shown as it is fits its room: \(full) in \(room)", line: line)
+        }
+        if screenSeen == nil { screenSeen = screen }
+    } else {
+        check(false, "\(when): a popover with a sample", line: line)
     }
+    // A click elsewhere closes the popover, and its closing is told to the sample.
+    check(themes.preview.popover.map { $0.behavior == .transient && $0.delegate === themes.preview } == true,
+          "\(when): the popover closes at a click elsewhere and tells the sample", line: line)
     let shownText = themes.preview.shownSample?.backgroundColor
     check(same(shownText, ThemePalette.drawnColor(.background, in: store.read(title: title), dark: ThemeSamplePreview.isDark(store.read(title: title) ?? [:]))),
           "\(when): in the colors of \(title)", line: line)
@@ -595,6 +643,64 @@ check(themes.preview.shownTitle == nil || !rowRect(themes.preview.shownTitle!).i
 select(last)
 check(themes.preview.shownTitle == nil || themes.preview.shownTitle == last, "the selection of the last row")
 
+// A key that scrolls the list and leaves the selection where it is (End) moves the sample with its row while the row
+// stays in view, and closes it when the row leaves the view (Home). The list stands 60 points above its end, so that
+// a row is in view before and after End.
+themes.preview.close()
+do {
+    let listScroll = table.enclosingScrollView!
+    let listClip = listScroll.contentView
+    let end = table.bounds.height - listClip.bounds.height
+    listClip.scroll(to: NSPoint(x: 0, y: end - 60))
+    listScroll.reflectScrolledClipView(listClip)
+    let staying = table.row(at: NSPoint(x: table.bounds.midX, y: end + 40))
+    setup(staying >= 0 && end > 100 && table.visibleRect.contains(table.rect(ofRow: staying)),
+          "a row in view now and at the end of the list: \(staying), \(end), \(table.visibleRect)")
+    let title = themes.listTitles[staying]
+    select(title)
+    space()
+    checkShown(title, "before End")
+    check(listClip.bounds.origin.y == end - 60, "the row was in view: the list has not scrolled for its sample")
+    let beforeEnd = themes.preview.shownSample
+    let shownBefore = presented
+    table.keyDown(with: key(String(Character(UnicodeScalar(NSEndFunctionKey)!)), code: 119, flags: [.function]))
+    check(listClip.bounds.origin.y == end && table.selectedRow == staying && abs(rowRect(title).height - table.rect(ofRow: staying).height) < 0.5,
+          "End scrolls the list, keeps the selection and leaves its row in view: \(listClip.bounds.origin) \(rowRect(title))")
+    checkShown(title, "after End")
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+    checkShown(title, "a moment after End")
+    check(themes.preview.shownSample === beforeEnd && presented > shownBefore, "End moved the sample as it is")
+    table.keyDown(with: key(String(Character(UnicodeScalar(NSHomeFunctionKey)!)), code: 115, flags: [.function]))
+    check(listClip.bounds.origin.y == 0 && table.selectedRow == staying && rowRect(title).isEmpty,
+          "Home scrolls the list to its top and keeps the selection out of view: \(listClip.bounds.origin)")
+    checkClosed("after Home")
+}
+
+// The sample shows the braces matched and what they enclose as the source does: Settings hands the list its choices.
+do {
+    let theme = store.read(title: "SolarizedDark")!
+    let dark = ThemeSamplePreview.isDark(theme)
+    let enclosed = ThemeSamplePreview.sampleEnclosedRange
+    let highlighted = ThemePalette.drawnColor(.highlightedBrace, in: theme, dark: dark), plain = ThemePalette.drawnColor(.marker, in: theme, dark: dark)
+    setup(!same(highlighted, plain), "SolarizedDark tells matched braces from others")
+    for (braces, content) in [(true, true), (true, false), (false, true), (false, false)] {
+        settings.matchedBraces = braces
+        settings.enclosedContent = content
+        open("SolarizedDark")
+        checkShown("SolarizedDark", "braces \(braces), what they enclose \(content)")
+        guard let shown = themes.preview.shownSample else { continue }
+        let brace = braces ? highlighted : plain
+        check(same(foreground(shown, enclosed.location), brace) && same(foreground(shown, NSMaxRange(enclosed) - 1), brace),
+              "braces \(braces), what they enclose \(content): the braces")
+        let inside = background(shown, enclosed.location + 1)
+        check(braces && content ? same(inside, ThemePalette.drawnColor(.enclosedContent, in: theme, dark: dark)) : inside == nil,
+              "braces \(braces), what they enclose \(content): what they enclose")
+    }
+    settings.matchedBraces = true
+    settings.enclosedContent = true
+    themes.preview.close()
+}
+
 // The pane around the list hides the first rows and part of the next: the Space bar and the up arrow bring each row
 // wholly into view in the pane, and the sample follows.
 themes.preview.close()
@@ -711,6 +817,9 @@ checkClosed("the list left the window")
 if let pinnedScreen {
     check(scrolledSamples > 0, "on a screen of \(pinnedScreen.frame.size) some samples shown scroll")
     print("samples shown that scrolled on a screen of \(Int(pinnedScreen.frame.width)) x \(Int(pinnedScreen.frame.height)): \(scrolledSamples)")
+    // What the samples saw, for the runner to compare with the screen it asked for.
+    let style = scrollerStylesSeen.count == 1 ? (scrollerStylesSeen.first == NSScroller.Style.legacy.rawValue ? "legacy" : "overlay") : "mixed"
+    print("SCREEN SEEN \(Int(screenSeen?.width ?? 0)) \(Int(screenSeen?.height ?? 0)) \(style)")
 }
 
 print(failures == 0 ? "PASS: theme quick look" : "FAIL: \(failures) check(s)")

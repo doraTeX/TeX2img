@@ -111,6 +111,17 @@ MUTATIONS = [
     (LIST, " || preview.closed(title: title, atPressOf: NSApp.currentEvent)", "", "the click whose press closed the sample"),
     (LIST, "            document.scrollToVisible(document.convert(rect, from: themeTable))\n", "",
      "the pane brings the row into view"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "            down = down || frame.height > room.height\n", "            _ = room\n",
+     "a legacy scroller without room below makes the sample scroll down"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "            scroll.hasHorizontalScroller = across\n",
+     "            scroll.hasHorizontalScroller = across && scrollerStyle == .legacy\n", "the horizontal scroller with overlay scrollers"),
+    (LIST, "        preview.show(title: title, colors: colors, settings: settings, relativeTo: rect, of: themeTable)",
+     "        var forced = settings\n        forced.matchedBraces = true\n        forced.enclosedContent = true\n"
+     "        preview.show(title: title, colors: colors, settings: forced, relativeTo: rect, of: themeTable)", "the braces Settings hands the list"),
+    (LIST, "        if themeTable.selectedRow == rowBeforeKey && origin != scrollOriginBeforeKey {\n            previewMovesWithRow()",
+     "        if themeTable.selectedRow == rowBeforeKey && origin != scrollOriginBeforeKey {\n            preview.close()",
+     "End moves the sample with its row"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "        popover.delegate = self\n", "        popover.delegate = nil\n", "the popover tells the sample it closes"),
 ]
 
 
@@ -181,6 +192,13 @@ def run_binary(work, binary, domain, quiet, screen):
     env = dict(os.environ, CFFIXED_USER_HOME=home, HOME=home, TMPDIR=tmp + "/")
     pinned = [] if screen is None else [str(screen[0]), str(screen[1]), screen[2]]
     result = subprocess.run([binary, scratch, *pinned, "-AppleLanguages", "(en)"], env=env, capture_output=True, text=True, timeout=300)
+    if screen is not None and result.returncode == 0:
+        # The run counts for the screen asked for only if the samples saw that screen and those scrollers.
+        seen = re.search(r"^SCREEN SEEN (\d+) (\d+) (\w+)$", result.stdout, re.M)
+        if not seen or (int(seen.group(1)), int(seen.group(2)), seen.group(3)) != tuple(screen):
+            if not quiet:
+                sys.stdout.write(result.stdout)
+            return "the samples saw another screen: " + (seen.group(0) if seen else "none")
     if not quiet:
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
