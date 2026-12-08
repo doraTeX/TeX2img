@@ -122,6 +122,11 @@ MUTATIONS = [
      "        if themeTable.selectedRow == rowBeforeKey && origin != scrollOriginBeforeKey {\n            preview.close()",
      "End moves the sample with its row"),
     ("Sources/Settings/ThemeSamplePreview.swift", "        popover.delegate = self\n", "        popover.delegate = nil\n", "the popover tells the sample it closes"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "            scroll.documentView = sample\n",
+     "            if across { sample.setFrameSize(NSSize(width: sample.frame.width - 64, height: sample.frame.height)) }\n"
+     "            scroll.documentView = sample\n", "the sample that scrolls is whole"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "shownTitle = title\n        popover.show(relativeTo: rect, of: view, preferredEdge: .maxX)",
+     "shownTitle = title\n        NSPopover().show(relativeTo: rect, of: view, preferredEdge: .maxX)", "the popover that holds the sample is shown"),
 ]
 
 
@@ -192,19 +197,18 @@ def run_binary(work, binary, domain, quiet, screen):
     env = dict(os.environ, CFFIXED_USER_HOME=home, HOME=home, TMPDIR=tmp + "/")
     pinned = [] if screen is None else [str(screen[0]), str(screen[1]), screen[2]]
     result = subprocess.run([binary, scratch, *pinned, "-AppleLanguages", "(en)"], env=env, capture_output=True, text=True, timeout=300)
-    if screen is not None and result.returncode == 0:
-        # The run counts for the screen asked for only if the samples saw that screen and those scrollers.
-        seen = re.search(r"^SCREEN SEEN (\d+) (\d+) (\w+)$", result.stdout, re.M)
-        if not seen or (int(seen.group(1)), int(seen.group(2)), seen.group(3)) != tuple(screen):
-            if not quiet:
-                sys.stdout.write(result.stdout)
-            return "the samples saw another screen: " + (seen.group(0) if seen else "none")
     if not quiet:
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
         if result.returncode != 0:
             print(f"exit status {result.returncode}")
-    if defaults_guard.check_untouched(domain):
+    wrote = defaults_guard.check_untouched(domain)
+    if screen is not None and result.returncode == 0:
+        # The run counts for the screen asked for only if the samples saw that screen and those scrollers.
+        seen = re.search(r"^SCREEN SEEN (\d+) (\d+) (\w+)$", result.stdout, re.M)
+        if not seen or (int(seen.group(1)), int(seen.group(2)), seen.group(3)) != tuple(screen):
+            return ("wrote user defaults, and " if wrote else "") + "the samples saw another screen: " + (seen.group(0) if seen else "none")
+    if wrote:
         return "wrote user defaults"
     # Only checks that ran to the end and failed count; a crash or another exit is the harness's failure.
     if result.returncode == 0 and "PASS: theme quick look" in result.stdout:

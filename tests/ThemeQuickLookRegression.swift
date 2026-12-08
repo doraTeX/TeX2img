@@ -31,9 +31,11 @@ var presented = 0
 var presentedRect = NSRect.zero
 var presentedView: NSView?
 var presentedEdge: UInt = 99
+var presentedPopover: NSPopover?
 let showSelector = #selector(NSPopover.show(relativeTo:of:preferredEdge:))
-let noteShow: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { _, rect, view, edge in
+let noteShow: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { popover, rect, view, edge in
     presented += 1
+    presentedPopover = popover
     presentedRect = rect
     presentedView = view
     presentedEdge = edge
@@ -56,12 +58,12 @@ let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let pinnedScreen: (frame: NSRect, style: NSScroller.Style)? = {
     let arguments = CommandLine.arguments
     guard arguments.count > 2, !arguments[2].hasPrefix("-") else { return nil }
-    guard arguments.count > 4, let width = Double(arguments[2]), let height = Double(arguments[3]), width > 0, height > 0,
+    guard arguments.count > 4, let width = Int(arguments[2]), let height = Int(arguments[3]), width > 0, height > 0,
           ["legacy", "overlay"].contains(arguments[4]) else {
         setup(false, "a screen is WIDTH HEIGHT legacy|overlay: \(arguments.dropFirst(2))")
         return nil
     }
-    return (NSRect(x: 0, y: 0, width: width, height: height), arguments[4] == "legacy" ? .legacy : .overlay)
+    return (NSRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)), arguments[4] == "legacy" ? .legacy : .overlay)
 }()
 if let pinnedScreen {
     scrollerStyle = pinnedScreen.style
@@ -294,8 +296,14 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
               "\(when): the popover holds the sample at its size, or scrolling where it is larger: \(shown.frame.size) in \(content.bounds.size) (\(clip) in view)", line: line)
         // The size and the scrollers the room beside the row on the screen asks for: the sample scrolls in the directions
         // it is larger than its room, with those scrollers only, and shows whole in the others.
-        let full = shown.frame.size
+        // The size of the sample made apart from the one shown, with the same font: the one shown is whole.
+        let full = ThemeSamplePreview.sampleView(colors: store.read(title: title) ?? [:], settings: settings).frame.size
+        check(shown.frame.size == full, "\(when): the sample shown is whole: \(shown.frame.size) of \(full)", line: line)
         let screen = themes.preview.visibleScreenFrame(window)
+        if let pinnedScreen {
+            check(screen == pinnedScreen.frame && NSScroller.preferredScrollerStyle == pinnedScreen.style,
+                  "\(when): the sample sees the pinned screen: \(String(describing: screen))", line: line)
+        }
         let anchor = window.convertToScreen(table.convert(rowRect(title), to: nil))
         let room = screen.map { ThemeSamplePreview.room(besideRect: anchor, inScreenFrame: $0) } ?? full
         let expected = ThemeSamplePreview.popoverSize(forSample: full, room: room, scrollerStyle: NSScroller.preferredScrollerStyle)
@@ -318,8 +326,8 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
         check(false, "\(when): a popover with a sample", line: line)
     }
     // A click elsewhere closes the popover, and its closing is told to the sample.
-    check(themes.preview.popover.map { $0.behavior == .transient && $0.delegate === themes.preview } == true,
-          "\(when): the popover closes at a click elsewhere and tells the sample", line: line)
+    check(themes.preview.popover.map { $0.behavior == .transient && $0.delegate === themes.preview && $0 === presentedPopover } == true,
+          "\(when): the popover asked to show is the one that holds the sample, closes at a click elsewhere and tells the sample", line: line)
     let shownText = themes.preview.shownSample?.backgroundColor
     check(same(shownText, ThemePalette.drawnColor(.background, in: store.read(title: title), dark: ThemeSamplePreview.isDark(store.read(title: title) ?? [:]))),
           "\(when): in the colors of \(title)", line: line)
@@ -749,6 +757,8 @@ do {
               "a sample at 96 points is larger than the screen: \(sampleSize)")
         check(scroll != nil && scroll?.documentView === themes.preview.shownSample && scroll?.hasHorizontalScroller == true
               && scroll?.hasVerticalScroller == true, "it scrolls both ways (window at \(x))")
+        check(sampleSize == ThemeSamplePreview.sampleView(colors: store.read(title: "SolarizedDark")!, settings: settings).frame.size,
+              "the sample that scrolls is whole (window at \(x)): \(sampleSize)")
         // The room on the wider side of the row on the screen, from where the row is.
         let anchor = window.convertToScreen(table.convert(rowRect("SolarizedDark"), to: nil))
         let room = max(pinned.maxX - anchor.maxX, anchor.minX - pinned.minX) - 32
@@ -763,6 +773,8 @@ do {
     scrollerStyle = .overlay
     open("SolarizedDark")
     let height36 = themes.preview.shownSample?.frame.height ?? 0
+    check(themes.preview.shownSample?.frame.size == ThemeSamplePreview.sampleView(colors: store.read(title: "SolarizedDark")!, settings: settings).frame.size,
+          "the sample that scrolls across is whole")
     scrollView()?.tile()
     check(scrollView()?.contentSize.height == height36, "with overlay scrollers the sample is seen whole down: \(String(describing: scrollView()?.contentSize))")
     check(height36 > 0 && height36 < 800 - 32 && scrollView()?.scrollerStyle == .overlay && scrollView()?.hasHorizontalScroller == true
@@ -808,8 +820,10 @@ do {
     scrollerStyle = pinnedScreen?.style ?? .overlay
 }
 
-// The sample closes when the list leaves its window.
+// The sample closes when the list leaves its window. Shown before, it is that of the screen and the scrollers of the run
+// again, after the part that changed them.
 open("SolarizedDark")
+checkShown("SolarizedDark", "after the screens and the scrollers changed for the large fonts")
 listView.removeFromSuperview()
 checkClosed("the list left the window")
 
