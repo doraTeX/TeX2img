@@ -648,6 +648,23 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    func showPermissionError(_ permission: PrivacyPermission, appName: String?) {
+        performOnMainThread(waitUntilDone: false) {
+            let message: String
+            let information: String
+            switch permission {
+            case .automation:
+                message = appName.map { String(format: NSLocalizedString("automationPermissionErrorMsg", comment: ""), $0) }
+                    ?? NSLocalizedString("automationPermissionErrorMsgNoApp", comment: "")
+                information = NSLocalizedString("automationPermissionErrorInfo", comment: "")
+            case .accessibility:
+                message = NSLocalizedString("accessibilityPermissionErrorMsg", comment: "")
+                information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
+            }
+            UtilityG.runPermissionPanel(message: message, information: information, settingsURL: permission.settingsURL)
+        }
+    }
+
     func showErrorsIgnoredWarning() {
         if generationWasAborted() { return }
         performOnMainThread {
@@ -2364,9 +2381,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     @IBAction func openSystemPreferencePane(_ sender: Any) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-            NSWorkspace.shared.open(url)
-        }
+        NSWorkspace.shared.open(PrivacyPermission.automation.settingsURL)
     }
 
     @IBAction func installCUITool(_ sender: Any) {

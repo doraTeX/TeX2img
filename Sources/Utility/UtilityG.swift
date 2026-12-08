@@ -29,6 +29,19 @@ class UtilityG: NSObject {
         alert.runModal()
     }
 
+    /// Says that a permission is missing, with a button that opens its page of System Settings.
+    static func runPermissionPanel(message: String, information: String, settingsURL: URL) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = information
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: NSLocalizedString("Open System Settings", comment: ""))
+        alert.addButton(withTitle: "OK")
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(settingsURL)
+        }
+    }
+
     static func runConfirmPanel(message: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("Confirm", comment: "")

@@ -190,6 +190,17 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Error] An image format error occurred.\nThe image size may be too large.\nTry lower the resolution level.\n")
     }
 
+    func showPermissionError(_ permission: PrivacyPermission, appName: String?) {
+        let message: String
+        switch permission {
+        case .automation:
+            message = "tex2img is not allowed to control \(appName ?? "other applications").\nAllow it in System Settings > Privacy & Security > Automation"
+        case .accessibility:
+            message = "tex2img is not allowed to send keystrokes.\nAllow it in System Settings > Privacy & Security > Accessibility"
+        }
+        UtilityC.printStdErr("tex2img: [Error] \(message): \(permission.settingsURL.absoluteString)\n")
+    }
+
     func appendOutputAndScroll(_ str: String, quiet: Bool) {
         if !quiet {
             print(str, terminator: "")

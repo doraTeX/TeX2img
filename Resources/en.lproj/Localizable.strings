@@ -21,6 +21,12 @@
 "execErrorMsg" = "%@ cannot be executed.\nCheck errors in the source code.";
 "formatErrorMsg" = "The value of \"%@\" in Settings is invalid.";
 "cannotOverwriteErrorMsg" = "%@ cannot be overwritten.";
+"automationPermissionErrorMsg" = "TeX2img is not allowed to control %@.";
+"automationPermissionErrorMsgNoApp" = "TeX2img is not allowed to control other applications.";
+"automationPermissionErrorInfo" = "Allow it in Automation of Privacy & Security in System Settings.";
+"accessibilityPermissionErrorMsg" = "TeX2img is not allowed to send keystrokes to paste.";
+"accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility of Privacy & Security in System Settings.";
+"Open System Settings" = "Open System Settings";
 "sameInputOutputErrorMsg" = "The output file %@ is the input file. Specify another output file.";
 "cannotCreateDirectoryErrorMsg" = "%@ cannot be created as a folder.";
 "compileErrorMsg" = "A TeX compile error occurred.\nCheck errors in the source code.\nIf there are no errors in the source, check the encoding in Settings.";

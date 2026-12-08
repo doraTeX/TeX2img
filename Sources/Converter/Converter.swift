@@ -26,6 +26,7 @@ protocol OutputController: AnyObject {
     func showCannotCreateDirectoryError(_ dir: String)
     func showCompileError()
     func showImageSizeError()
+    func showPermissionError(_ permission: PrivacyPermission, appName: String?)
     func appendOutputAndScroll(_ str: String, quiet: Bool)
     func prepareOutputTextView()
     func releaseOutputTextView()
@@ -1770,7 +1771,10 @@ class Converter: NSObject {
         return true
     }
     private func runAppleScript(_ script: String) {
-        NSAppleScript(source: script)?.executeAndReturnError(nil)
+        var errorInfo: NSDictionary?
+        guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil,
+              let missing = PrivacyPermission.from(appleScriptError: errorInfo) else { return }
+        controller?.showPermissionError(missing.permission, appName: missing.appName)
     }
 
     private func compileAndConvertWithCheck() -> Bool {
