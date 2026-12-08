@@ -792,7 +792,7 @@ oldDracula["SyntaxMarkerParen"] = [0.5, 0.25, 0.125, 1.0]
 try! store.write(oldDracula, title: "Dracula")
 try! store.write(earlierCopy("Dracula"), title: "My Dracula")
 try! store.write(earlierCopy("Manteuffel"), title: "Manteuffel")
-check(store.updateBundledThemeColors(after: 0) == 3, "the updates are done")
+check(store.updateBundledThemeColors(after: 0) == 4, "the updates are done")
 let updatedDracula = store.read(title: "Dracula")!
 check(near(updatedDracula["SyntaxMarkerCurly"], [0.9725490196078431, 0.9725490196078431, 0.9490196078431372])
       && near(updatedDracula["EditorHighlightContent"], [0.25098, 0.243137, 0.172549]), "a copy gets the new colors")
@@ -800,13 +800,13 @@ check(near(updatedDracula["SyntaxMarkerParen"], [0.5, 0.25, 0.125]), "a color th
 check(near(store.read(title: "My Dracula")?["SyntaxMarkerCurly"], [0, 0, 0]), "a renamed copy stays")
 check(near(store.read(title: "Manteuffel")?["SyntaxCommand"], [0.039216, 0.466667, 0.623529]), "Manteuffel's commands: both updates in turn")
 check(near(store.read(title: "Manteuffel")?["SyntaxComment"], [0.243137, 0.490196, 0.243137]), "Manteuffel's comments are readable")
-check(ThemeStore.applyBundledColorChanges(to: &oldDracula, theme: "Dracula", after: 3) == false, "nothing after the last update")
+check(ThemeStore.applyBundledColorChanges(to: &oldDracula, theme: "Dracula", after: 4) == false, "nothing after the last update")
 // Copies that the first update (TeX2img 3.0.x of 11-16) left: the second update gives them the readable colors once.
 var afterFirst = earlierCopy("SolarizedLite", before: 2)
 afterFirst["SyntaxCommand"] = [0.25, 0.5, 0.75, 1.0]
 try! store.write(afterFirst, title: "SolarizedLite")
 try! store.write(earlierCopy(ThemeStore.defaultLightTitle, before: 2), title: ThemeStore.defaultLightTitle)
-check(store.updateBundledThemeColors(after: 1) == 3, "the second update is done")
+check(store.updateBundledThemeColors(after: 1) == 4, "the second update is done")
 let updatedSolarized = store.read(title: "SolarizedLite")!
 check(near(updatedSolarized["EditorText"], [0.372549, 0.447059, 0.478431]) && near(updatedSolarized["SyntaxComment"], [0.376471, 0.396078, 0.74902]),
       "a copy of the first update gets the second")
@@ -817,14 +817,14 @@ check(near(updatedLite["SyntaxComment"], [0.921569, 0, 0]) && near(updatedLite["
 check(ThemePalette.sameColors(updatedLite, bundledStore.read(title: ThemeStore.defaultLightTitle)!), "the updated TeX2img Lite is the bundled one")
 // Copies that the second update left (TeXShop 6.00 RC 6): the third gives them the colors chosen after RC 6 once, and they
 // are the bundled themes again, not marked as customized; a color the user chose stays.
-for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update == 3 }.map(\.theme)).sorted() {
+for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update >= 3 }.map(\.theme)).sorted() {
     try! store.write(earlierCopy(theme, before: 3), title: theme)
 }
 var chosenFootnote = earlierCopy("SolarizedLite", before: 3)
 chosenFootnote["FootnoteColor"] = [0.25, 0.5, 0.75, 1.0]
 try! store.write(chosenFootnote, title: "SolarizedLite")
-check(store.updateBundledThemeColors(after: 2) == 3, "the third update is done")
-for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update == 3 }.map(\.theme)).sorted() where theme != "SolarizedLite" {
+check(store.updateBundledThemeColors(after: 2) == 4, "the third and fourth updates are done")
+for theme in Set(ThemeStore.bundledColorChanges.filter { $0.update >= 3 }.map(\.theme)).sorted() where theme != "SolarizedLite" {
     check(ThemePalette.sameColors(store.read(title: theme)!, bundledStore.read(title: theme)!) && !themes.isChanged(theme),
           "the third update makes \(theme) the bundled one")
 }
@@ -834,14 +834,14 @@ check(near(store.read(title: "SolarizedDark")?["SyntaxMarkerCurly"], [0.165, 0.6
       && near(store.read(title: "LiteTheme")?["EditorHighlightContent"], [1, 1, 0]), "SolarizedDark's braces and LiteTheme's content")
 check((store.read(title: "LiteTheme")?["EditorInvisibleChar"] as? [NSNumber])?.last?.doubleValue == 1, "the opacity stays")
 // The marks of invisible characters of copies of RC 6 (TeXShop fc5611fc2): they show on the background, and are told from
-// comments.
+// comments. The fourth update gives them also to a folder whose third update a TeX2img before them has done.
 for (theme, before, after) in [("DarkTheme", [0.5, 0.5, 0.5], [0.631373, 0.631373, 0.631373]), ("Dracula", [0.5, 0.5, 0.5], [0.6, 0.6, 0.6]),
                                ("PreTeXt-Dark", [0.5, 0.5, 0.5], [0.694118, 0.576471, 0.470588]),
                                ("TransparentTheme", [1.0, 0.2591806980749561, 0.08802808622434433], [0.458824, 0.517647, 0.529412])] {
     var copy = bundledStore.read(title: theme)!
     copy["EditorInvisibleChar"] = before.map { NSNumber(value: $0) } + [NSNumber(value: 1)]
     try! store.write(copy, title: theme)
-    check(store.updateBundledThemeColors(after: 2) == 3 && near(store.read(title: theme)?["EditorInvisibleChar"], after)
+    check(store.updateBundledThemeColors(after: 3) == 4 && near(store.read(title: theme)?["EditorInvisibleChar"], after)
           && near(bundledStore.read(title: theme)?["EditorInvisibleChar"], after), "\(theme): the marks of invisible characters of RC 6 are updated")
     try! store.write(bundledStore.read(title: theme)!, title: theme)
 }
@@ -918,7 +918,7 @@ let themeDefaults = MemoryDefaults()
 themeDefaults.removeObject(forKey: ThemeStore.bundledColorsUpdateKey)
 try! store.write(earlierCopy("SolarizedDark"), title: "SolarizedDark")
 ThemeLibrary.shared.prepare(defaults: themeDefaults)
-check(themeDefaults.integer(forKey: ThemeStore.bundledColorsUpdateKey) == 3
+check(themeDefaults.integer(forKey: ThemeStore.bundledColorsUpdateKey) == 4
       && near(store.read(title: "SolarizedDark")?["EditorHighlightContent"], [0.227451, 0.219608, 0.039216]), "launch updates the copies once")
 themeDefaults.removeObject(forKey: ThemeStore.bundledColorsUpdateKey)
 
