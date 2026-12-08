@@ -227,14 +227,30 @@ var messages: [String] = []
 themes.presentMessage = { messages.append($0) }
 themes.settingsShown = { true }
 themes.sampleSettings = { settings }
-if let pinnedScreen { themes.preview.visibleScreenFrame = { _ in pinnedScreen.frame } }
+// The screen of the run, given to the sample each time it asks: on a pinned screen, noted as it is given.
+var screensGiven: [NSRect] = []
+let screenOfRun: (NSWindow) -> NSRect? = { window in
+    guard let pinnedScreen else { return (window.screen ?? NSScreen.main)?.visibleFrame }
+    screensGiven.append(pinnedScreen.frame)
+    return pinnedScreen.frame
+}
+themes.preview.visibleScreenFrame = screenOfRun
 // On a pinned screen, each popover asked to show in the list (out of the part on large fonts, which changes the screen)
 // fits the room beside its row on that screen, with the scrollers of the run.
 var pinnedRegion = pinnedScreen != nil
 var pinnedShows = 0
+// A new sample asks for the screen before it is shown; one moved with its row is shown as it was made.
+var sampleAtLastShow: NSTextView?
+var screensAtLastShow = 0
 onShow = { popover, rect, view in
     guard pinnedRegion, let pinnedScreen, let window = view.window else { return }
     pinnedShows += 1
+    if themes.preview.shownSample !== sampleAtLastShow {
+        check(screensGiven.count > screensAtLastShow && screensGiven.last == pinnedScreen.frame,
+              "a new sample was made for the pinned screen: \(screensGiven.count - screensAtLastShow) given, \(String(describing: screensGiven.last))")
+        sampleAtLastShow = themes.preview.shownSample
+    }
+    screensAtLastShow = screensGiven.count
     // The size the sample of that theme, made apart, takes beside the row on the pinned screen: the popover moved with its
     // row keeps the size it was given there.
     let room = ThemeSamplePreview.room(besideRect: window.convertToScreen(view.convert(rect, to: nil)), inScreenFrame: pinnedScreen.frame)
@@ -307,7 +323,6 @@ func rowRect(_ title: String) -> NSRect {
 }
 var scrolledSamples = 0
 // The screen and the scrollers of the samples shown in the list, as the sample saw them.
-var screenSeen: NSRect?
 var scrollerStylesSeen = Set<Int>()
 func checkShown(_ title: String, _ when: String, line: Int = #line) {
     check(themes.preview.shownTitle == title && themes.preview.popover != nil && themes.preview.shownSample != nil, "\(when): the sample of \(title) is shown (\(String(describing: themes.preview.shownTitle)))", line: line)
@@ -331,7 +346,8 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
         // The size of the sample made apart from the one shown, with the same font: the one shown is whole.
         let full = ThemeSamplePreview.sampleView(colors: store.read(title: title) ?? [:], settings: settings).frame.size
         check(shown.frame.size == full, "\(when): the sample shown is whole: \(shown.frame.size) of \(full)", line: line)
-        let screen = themes.preview.visibleScreenFrame(window)
+        // On a pinned screen, the one the sample was given (read here without asking the sample's source again).
+        let screen = pinnedScreen.map { _ in screensGiven.last } ?? themes.preview.visibleScreenFrame(window)
         if let pinnedScreen {
             check(screen == pinnedScreen.frame && NSScroller.preferredScrollerStyle == pinnedScreen.style,
                   "\(when): the sample sees the pinned screen: \(String(describing: screen))", line: line)
@@ -353,7 +369,6 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
         } else {
             check(full.width <= room.width && full.height <= room.height, "\(when): a sample shown as it is fits its room: \(full) in \(room)", line: line)
         }
-        if screenSeen == nil { screenSeen = screen }
     } else {
         check(false, "\(when): a popover with a sample", line: line)
     }
@@ -509,6 +524,20 @@ if let editor = window.firstResponder as? NSTextView {
     checkShown("Extra Renamed", "the eye of the theme being renamed")
 } else {
     check(false, "the name of Extra 2 is edited")
+}
+themes.preview.close()
+window.makeFirstResponder(table)
+// The eye of another row while a name is edited: the name is taken, and the sample is that of the other row.
+select("Extra Renamed")
+themes.renameTheme(nil)
+if let editor = window.firstResponder as? NSTextView {
+    editor.string = "Extra Renamed Again"
+    eye("Extra 3")!.performClick(nil)
+    check(themes.listTitles.contains("Extra Renamed Again") && !themes.listTitles.contains("Extra Renamed"), "the name was taken before the other eye")
+    check(themes.listTitles[table.selectedRow] == "Extra 3" && window.firstResponder === table, "the eye of another row selects it and the list has the keyboard")
+    checkShown("Extra 3", "the eye of another row while a name was edited")
+} else {
+    check(false, "the name of Extra Renamed is edited")
 }
 themes.preview.close()
 window.makeFirstResponder(table)
@@ -854,7 +883,7 @@ do {
     }
     settings.font = font17
     themes.preview.close()
-    themes.preview.visibleScreenFrame = { window in pinnedScreen?.frame ?? (window.screen ?? NSScreen.main)?.visibleFrame }
+    themes.preview.visibleScreenFrame = screenOfRun
     scrollerStyle = pinnedScreen?.style ?? .overlay
     pinnedRegion = pinnedScreen != nil
 }
@@ -872,6 +901,8 @@ if let pinnedScreen {
     print("samples shown that scrolled on a screen of \(Int(pinnedScreen.frame.width)) x \(Int(pinnedScreen.frame.height)): \(scrolledSamples); popovers asked to show there: \(pinnedShows)")
     // What the samples saw, for the runner to compare with the screen it asked for.
     let style = scrollerStylesSeen.count == 1 ? (scrollerStylesSeen.first == NSScroller.Style.legacy.rawValue ? "legacy" : "overlay") : "mixed"
+    // The screens given to the samples, all the same, and the scrollers they had.
+    let screenSeen = Set(screensGiven.map { "\($0)" }).count == 1 ? screensGiven.first : nil
     print("SCREEN SEEN \(Int(screenSeen?.width ?? 0)) \(Int(screenSeen?.height ?? 0)) \(style)")
 }
 

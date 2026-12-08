@@ -132,6 +132,8 @@ MUTATIONS = [
     ("Sources/Settings/ThemeSamplePreview.swift", "        popover.appearance = sample.appearance\n", "        popover.appearance = NSAppearance(named: .aqua)\n",
      "the popover has the appearance of the theme"),
     (LIST, "makeFirstResponder(themeTable)", "makeFirstResponder(nil)", "the list has the keyboard again after a name was taken by the eye"),
+    (LIST, "if let new = renamedTo, renamedFrom == title { title = new }", "if let new = renamedTo { title = new }",
+     "the eye of another row while a name is edited"),
 ]
 
 
