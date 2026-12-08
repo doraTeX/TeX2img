@@ -1747,7 +1747,7 @@ final class ThemeLibrary {
     static let shared = ThemeLibrary(store: ThemeStore(directory: ThemeStore.userDirectory))
 
     let store: ThemeStore
-    private let bundledDirectory: URL?
+    let bundledDirectory: URL?
     private var cache: [String: ThemeColors] = [:]
     /// The themes asked for that could not be read: what was drawn for them is the default theme's.
     private var missing: Set<String> = []

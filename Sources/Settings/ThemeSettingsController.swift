@@ -71,8 +71,11 @@ final class ThemeSettingsController: NSObject {
     var themeRenamed: ((_ old: String, _ new: String) -> Void)?
     weak var window: NSWindow?
 
-    var lightTitle: String { lightPopup.titleOfSelectedItem ?? ThemeStore.defaultLightTitle }
-    var darkTitle: String { darkPopup.titleOfSelectedItem ?? ThemeStore.defaultDarkTitle }
+    var lightTitle: String { heldLight ?? lightPopup.titleOfSelectedItem ?? ThemeStore.defaultLightTitle }
+    var darkTitle: String { heldDark ?? darkPopup.titleOfSelectedItem ?? ThemeStore.defaultDarkTitle }
+    /// The theme of Light or Dark Mode that stays chosen while it is not in the menu, since whether it is gone cannot be
+    /// told now (select(light:dark:)); TeX2img's default of the mode is drawn meanwhile.
+    private var heldLight: String?, heldDark: String?
 
     init(library: ThemeLibrary) {
         self.library = library
@@ -199,8 +202,7 @@ final class ThemeSettingsController: NSObject {
         savePendingColors()
         library.invalidate()
         let titles = library.store.titles()
-        let light = lightPopup.titleOfSelectedItem ?? ThemeStore.defaultLightTitle
-        let dark = darkPopup.titleOfSelectedItem ?? ThemeStore.defaultDarkTitle
+        let light = lightTitle, dark = darkTitle
         for popup in [lightPopup, darkPopup] {
             popup.removeAllItems()
             popup.addItems(withTitles: titles)
@@ -210,20 +212,63 @@ final class ThemeSettingsController: NSObject {
         reloadList()
     }
 
-    /// Selects the themes of a profile. Missing themes fall back to TeX2img's defaults.
+    /// Selects the themes of a profile, as TeXShop chooses them (TSPreferences-Color, TSColorSupport): a theme renamed
+    /// elsewhere only in case is chosen under the name it has now, and a missing theme of TeX2img's is put back first.
+    /// A theme that is not there gives way to TeX2img's default of the mode, but stays chosen while whose it is cannot
+    /// be told (the record of the folder cannot be read), while it cannot be looked at, and while a theme of TeX2img's
+    /// cannot be put back: the default is drawn meanwhile, and the name is saved with the profile.
     func select(light: String, dark: String) {
-        lightPopup.selectItem(withTitle: lightPopup.item(withTitle: light) != nil ? light : ThemeStore.defaultLightTitle)
-        darkPopup.selectItem(withTitle: darkPopup.item(withTitle: dark) != nil ? dark : ThemeStore.defaultDarkTitle)
+        heldLight = choose(light, in: lightPopup, otherwise: ThemeStore.defaultLightTitle)
+        heldDark = choose(dark, in: darkPopup, otherwise: ThemeStore.defaultDarkTitle)
         reloadListMarks()
+    }
+
+    /// Selects a theme in a menu, or the default; returns the name to hold when the theme stays chosen.
+    private func choose(_ title: String, in popup: NSPopUpButton, otherwise fallback: String) -> String? {
+        let store = library.store
+        if popup.item(withTitle: title) != nil {
+            popup.selectItem(withTitle: title)
+            return nil
+        }
+        if let existing = store.existingTitle(for: title)?.precomposedStringWithCanonicalMapping, popup.item(withTitle: existing) != nil {
+            popup.selectItem(withTitle: existing)
+            return nil
+        }
+        let bundled = library.bundledDirectory.map { ThemeStore(directory: $0).titles().contains(title) } ?? false
+        if bundled && store.restoreMissingBundledTheme(title, from: library.bundledDirectory) {
+            library.invalidate(title: title)
+            refillThemeMenus()
+            if popup.item(withTitle: title) != nil {
+                popup.selectItem(withTitle: title)
+                return nil
+            }
+        }
+        popup.selectItem(withTitle: fallback)
+        guard !title.isEmpty, let url = store.url(forTitle: title) else { return nil }
+        let held = store.bundledRecordIsUnreadable || !ThemeStore.pathIsMissing(url) || (bundled && !store.isUsersOwn(title))
+        return held ? title : nil
+    }
+
+    /// The menus with the themes of the folder, each keeping the theme it has selected.
+    private func refillThemeMenus() {
+        let titles = library.store.titles()
+        for popup in [lightPopup, darkPopup] {
+            let selected = popup.titleOfSelectedItem
+            popup.removeAllItems()
+            popup.addItems(withTitles: titles)
+            if let selected { popup.selectItem(withTitle: selected) }
+        }
     }
 
     /// Shows the theme of the current appearance in the editor, as TeXShop does when Settings opens.
     func prepareForDisplay(dark: Bool) {
         reloadThemeMenus()
-        chooseTheme(dark ? darkTitle : lightTitle)
+        let title = dark ? darkTitle : lightTitle
+        chooseTheme(listTitles.contains(title) ? title : (dark ? darkPopup : lightPopup).titleOfSelectedItem)
     }
 
     @objc private func themeSelectionChanged(_ sender: NSPopUpButton) {
+        if sender === lightPopup { heldLight = nil } else { heldDark = nil }
         reloadListMarks()
         colorsChanged?()
     }
@@ -298,6 +343,11 @@ final class ThemeSettingsController: NSObject {
     @objc func themesMayHaveChangedOutside() {
         savePendingColors()
         let changed = library.refreshAfterActivation(using: [lightTitle, darkTitle])
+        if !settingsAreOpen && (heldLight != nil || heldDark != nil) {
+            // A theme that stayed chosen is looked for again.
+            refillThemeMenus()
+            select(light: lightTitle, dark: darkTitle)
+        }
         if settingsAreOpen {
             let titles = library.store.titles()
             if titles != listTitles || lightPopup.itemTitles != titles || darkPopup.itemTitles != titles {
@@ -825,17 +875,24 @@ final class ThemeSettingsController: NSObject {
             }
             return
         }
+        // A theme there is written over; a new one is made as an imported theme is (ThemeStore.add): recorded as the
+        // user's under the name of a theme of TeX2img's that was removed, and not made while the record cannot be read.
         let write = { [weak self] in
             guard let self else { return }
+            var saved = title
             do {
-                try self.library.store.write(colors, title: title)
+                do {
+                    try self.library.store.write(colors, title: title, existing: true)
+                } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                    saved = try self.library.store.add(colors, title: title)
+                }
             } catch {
                 self.showError(NSLocalizedString("The new theme could not be saved. The original theme is unchanged.", comment: ""))
                 return
             }
-            self.library.invalidate(title: title)
-            self.themeListChanged(from: nil, to: title, choose: title)
-            if title == self.lightTitle || title == self.darkTitle { self.colorsChanged?() }
+            self.library.invalidate(title: saved)
+            self.themeListChanged(from: nil, to: saved, choose: saved)
+            if saved == self.lightTitle || saved == self.darkTitle { self.colorsChanged?() }
         }
         guard library.store.contains(title: title), let window else { write(); return }
         DispatchQueue.main.async {

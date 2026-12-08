@@ -1542,6 +1542,93 @@ check(systemSettingsShown() == [true, true, true] && systemSettingsField("")?.su
 SystemShortcuts.entriesProvider = nil
 SystemShortcuts.layoutProvider = nil
 
+// The themes of Light and Dark Mode in a folder of their own, with a Settings of its own that shows no window.
+do {
+    let fm = FileManager.default
+    let bundled = ThemeStore.bundledDirectory!
+    let folder = store.directory.deletingLastPathComponent().appendingPathComponent("selection-\(UUID().uuidString)", isDirectory: true)
+    check(folder.path.contains("/settings-home/"), "the folder of the selection checks is in the test home")
+    let own = ThemeStore(directory: folder.appendingPathComponent("Themes", isDirectory: true))
+    own.installBundledThemes(from: bundled)
+    func settings() -> ThemeSettingsController {
+        let made = ThemeSettingsController(library: ThemeLibrary(store: own, bundledDirectory: bundled))
+        made.presentMessage = { _ in }
+        made.settingsShown = { false }
+        return made
+    }
+    // A theme renamed elsewhere only in case stays chosen under the name it has now, as TeXShop takes it
+    // (TSPreferences-Color's PrepareColorPane).
+    let ink = try! own.add(own.read(title: "Dracula")!, title: "My Ink")
+    var ui = settings()
+    ui.select(light: ink, dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == "My Ink", "a theme of the user's own chosen")
+    try! fm.moveItem(at: own.url(forTitle: "My Ink")!, to: own.url(forTitle: "MY INK")!)
+    ui.prepareForDisplay(dark: false)
+    check(ui.lightTitle == "MY INK", "a theme renamed elsewhere only in case stays chosen: \(ui.lightTitle)")
+    ui = settings()
+    ui.select(light: "my ink", dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == "MY INK", "a profile naming the theme in another case chooses it: \(ui.lightTitle)")
+    // A theme of the user's own that cannot be seen at launch, while the record cannot be read: whose it is cannot be
+    // told, and the name stays chosen (TeXShop's initializeColors); the default theme is drawn meanwhile. Once the file
+    // and the record are back, the list chooses it again.
+    let away = folder.appendingPathComponent("away.plist")
+    try! fm.moveItem(at: own.url(forTitle: "MY INK")!, to: away)
+    let savedRecord = try! Data(contentsOf: own.bundledRecordURL)
+    try! Data("damaged record".utf8).write(to: own.bundledRecordURL)
+    own.installBundledThemes(from: bundled)
+    ui = settings()
+    ui.select(light: "MY INK", dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == "MY INK", "a theme not seen while the record cannot be read stays chosen: \(ui.lightTitle)")
+    let drawn = ui.library.color(.background, lightTitle: ui.lightTitle, darkTitle: ui.darkTitle, dark: false)
+    check(drawn == ui.library.color(.background, lightTitle: ThemeStore.defaultLightTitle, darkTitle: nil, dark: false), "the default theme is drawn meanwhile")
+    ui.reloadThemeMenus()
+    check(ui.lightTitle == "MY INK", "the name stays chosen when the menus are read again")
+    try! fm.moveItem(at: away, to: own.url(forTitle: "MY INK")!)
+    try! savedRecord.write(to: own.bundledRecordURL)
+    ui.reloadThemeMenus()
+    check(ui.lightTitle == "MY INK" && ui.lightPopup.titleOfSelectedItem == "MY INK", "the theme is chosen in the menu once it is back: \(ui.lightTitle)")
+    // One that is gone, with a record that can be read, gives way to TeX2img's default, as in TeXShop.
+    try! fm.moveItem(at: own.url(forTitle: "MY INK")!, to: away)
+    ui = settings()
+    ui.select(light: "MY INK", dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == ThemeStore.defaultLightTitle, "a theme of the user's own that is gone gives way: \(ui.lightTitle)")
+    try! fm.moveItem(at: away, to: own.url(forTitle: "MY INK")!)
+    // A theme of TeX2img's chosen and missing at launch is put back before it is chosen, as TeXShop puts it back first.
+    try! fm.removeItem(at: own.url(forTitle: "Blueprint")!)
+    own.installBundledThemes(from: bundled)
+    ui = settings()
+    ui.select(light: "Blueprint", dark: ThemeStore.defaultDarkTitle)
+    check(ui.lightTitle == "Blueprint" && own.contains(title: "Blueprint"), "a missing theme of TeX2img's chosen at launch is put back: \(ui.lightTitle)")
+    // "Import from TeXShop" records the theme as "Import" does: a theme imported under the name of a theme of TeX2img's
+    // that was removed is the user's, and with a record that cannot be read nothing is made.
+    let texShop = ThemeStore(directory: ThemeStore.texShopDirectory)
+    check(texShop.directory.path.contains("/settings-home/"), "the TeXShop theme folder is in the test home")
+    var custom = own.read(title: "Dracula")!
+    custom["SyntaxComment"] = [0.7, 0.1, 0.3, 1]
+    try! texShop.write(custom, title: "Dracula")
+    try! texShop.write(custom, title: "My Custom Theme")
+    try! fm.removeItem(at: own.url(forTitle: "Dracula")!)
+    ui = settings()
+    func importFromTeXShop(_ title: String) -> Bool {
+        let menu = NSMenu()
+        menu.identifier = NSUserInterfaceItemIdentifier("settings.theme-list.texshop")
+        ui.menuNeedsUpdate(menu)
+        guard let item = menu.item(withTitle: title), let action = item.action else { return false }
+        return NSApp.sendAction(action, to: item.target, from: item)
+    }
+    check(importFromTeXShop("Dracula"), "Dracula is offered from TeXShop")
+    ui.chooseTheme("Dracula")
+    check(ThemePalette.sameColors(own.read(title: "Dracula") ?? [:], custom) && own.isUsersOwn("Dracula") && !ui.isBundled("Dracula")
+          && ui.removeButton.isEnabled, "a theme imported from TeXShop under a removed name is the user's: \(String(describing: own.bundledRecord))")
+    try! Data("damaged record".utf8).write(to: own.bundledRecordURL)
+    _ = importFromTeXShop("My Custom Theme")
+    check(!own.contains(title: "My Custom Theme"), "nothing is imported from TeXShop while the record cannot be read")
+    try! savedRecord.write(to: own.bundledRecordURL)
+    try? fm.removeItem(at: texShop.url(forTitle: "Dracula")!)
+    try? fm.removeItem(at: texShop.url(forTitle: "My Custom Theme")!)
+    try? fm.removeItem(at: folder)
+}
+
 // Nothing is written to the standard user defaults: the settings code and the themes are given MemoryDefaults, and the
 // window does not save its frame. test_settings_panel.py checks that the domain of this tool was never made.
 
