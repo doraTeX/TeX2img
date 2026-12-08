@@ -1599,6 +1599,37 @@ do {
     ui = settings()
     ui.select(light: "Blueprint", dark: ThemeStore.defaultDarkTitle)
     check(ui.lightTitle == "Blueprint" && own.contains(title: "Blueprint"), "a missing theme of TeX2img's chosen at launch is put back: \(ui.lightTitle)")
+    // One that cannot be put back now (the folder cannot be written) stays chosen, and is drawn from TeX2img's copy, as
+    // TeXShop reads its own copy.
+    try! fm.removeItem(at: own.url(forTitle: "Blueprint")!)
+    try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: own.directory.path)
+    ui = settings()
+    ui.select(light: "Blueprint", dark: ThemeStore.defaultDarkTitle)
+    let blueprint = ThemePalette.color(.background, in: ThemeStore(directory: bundled).read(title: "Blueprint"), dark: false)
+    check(ui.lightTitle == "Blueprint" && !own.contains(title: "Blueprint")
+          && ui.library.color(.background, lightTitle: ui.lightTitle, darkTitle: ui.darkTitle, dark: false) == blueprint,
+          "a theme of TeX2img's that cannot be put back is drawn from TeX2img's copy: \(ui.lightTitle)")
+    try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.directory.path)
+    own.installBundledThemes(from: bundled)
+    _ = own.restoreMissingBundledTheme("Blueprint", from: bundled)
+    // With Settings open, a theme held while the record could not be read gives way once the record is back and the
+    // theme is still gone, in the menu and in the name saved, as with Settings closed.
+    try! fm.moveItem(at: own.url(forTitle: "MY INK")!, to: away)
+    let goodRecord = try! Data(contentsOf: own.bundledRecordURL)
+    try! Data("damaged record".utf8).write(to: own.bundledRecordURL)
+    for open in [true, false] {
+        ui = settings()
+        ui.settingsShown = { open }
+        ui.select(light: "MY INK", dark: ThemeStore.defaultDarkTitle)
+        check(ui.lightTitle == "MY INK", "held with Settings open \(open)")
+        try! goodRecord.write(to: own.bundledRecordURL)
+        ui.themesMayHaveChangedOutside()
+        check(ui.lightTitle == ThemeStore.defaultLightTitle && ui.lightPopup.titleOfSelectedItem == ThemeStore.defaultLightTitle,
+              "Settings open \(open): the name saved and the menu agree once the record is back: \(ui.lightTitle) / \(ui.lightPopup.titleOfSelectedItem ?? "-")")
+        try! Data("damaged record".utf8).write(to: own.bundledRecordURL)
+    }
+    try! goodRecord.write(to: own.bundledRecordURL)
+    try! fm.moveItem(at: away, to: own.url(forTitle: "MY INK")!)
     // "Import from TeXShop" records the theme as "Import" does: a theme imported under the name of a theme of TeX2img's
     // that was removed is the user's, and with a record that cannot be read nothing is made.
     let texShop = ThemeStore(directory: ThemeStore.texShopDirectory)

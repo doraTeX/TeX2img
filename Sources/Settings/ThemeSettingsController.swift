@@ -343,8 +343,8 @@ final class ThemeSettingsController: NSObject {
     @objc func themesMayHaveChangedOutside() {
         savePendingColors()
         let changed = library.refreshAfterActivation(using: [lightTitle, darkTitle])
-        if !settingsAreOpen && (heldLight != nil || heldDark != nil) {
-            // A theme that stayed chosen is looked for again.
+        if heldLight != nil || heldDark != nil {
+            // A theme that stayed chosen is looked for again, with Settings open or not.
             refillThemeMenus()
             select(light: lightTitle, dark: darkTitle)
         }

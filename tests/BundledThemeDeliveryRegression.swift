@@ -345,10 +345,13 @@ _ = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil, bef
 }
 check(steps.count == newThemes.count && steps.last.map { same($0.delivered, names) && $0.delivering.isEmpty } == true,
       "each theme is recorded as copied once it is: \(steps.map(\.delivering))")
-// A launch that stopped: a theme it was copying that is there is the copy it made (changed since, too), and one that is
-// not is copied; one of the user's own made in Settings under such a name before it was copied is the user's.
+// A launch that stopped: a theme it was copying that is there is TeX2img's when it is the same (the copy it made), and
+// the user's when it is not (put there meanwhile, as in the Finder); one that is not there is copied; one of the user's
+// own made in Settings under such a name before it was copied is the user's.
 store = folder("stopped", with: old)
-try! store.write(ThemeStore(directory: bundled).read(title: "Added")!.merging(["EditorText": [0.4, 0.4, 0.4, 1]]) { $1 }, title: "Added")
+let placed = try! PropertyListSerialization.data(fromPropertyList: ThemeStore(directory: bundled).read(title: "Added")!.merging(["SyntaxComment": [0.7, 0.1, 0.3, 1]]) { $1 },
+                                                 format: .xml, options: 0)
+try! placed.write(to: store.directory.appendingPathComponent("Added.plist"))
 let changedCopy = data(store, "Added")
 writeRecord(store, ["Delivered": old, "UsersOwn": [String](), "Delivering": newThemes])
 check(store.isUsersOwn("Extra") && store.isUsersOwn("Added"), "a theme being copied is not taken as TeX2img's yet")
@@ -356,11 +359,17 @@ _ = try! store.add(colorsOfMine, title: "Added (Dark)")
 check(store.isUsersOwn("Added (Dark)") && record(store).map { $0["UsersOwn"] == ["Added (Dark)"] && $0["Delivering"] == ["Added", "Extra"] } == true,
       "a theme made under a name being copied is the user's: \(String(describing: record(store)))")
 let resumed = store.deliverBundledThemes(from: bundled)
-check(resumed.map { same($0.delivered, old + ["Added", "Extra"]) && same($0.usersOwn, ["Added (Dark)"]) && $0.delivering.isEmpty } == true
+check(resumed.map { same($0.delivered, old + ["Extra"]) && same($0.usersOwn, ["Added (Dark)", "Added"]) && $0.delivering.isEmpty } == true
       && record(store)?["Delivering"] == nil, "the next launch: \(String(describing: resumed))")
 check(data(store, "Added") == changedCopy && data(store, "Extra") == bundledData("Extra") && data(store, "Added (Dark)") != bundledData("Added (Dark)"),
-      "the copy made is kept, the one not made is made, and the user's theme stays")
-check(!store.isUsersOwn("Added") && store.isUsersOwn("Added (Dark)"), "the copy made is TeX2img's")
+      "the theme put there is kept, the one not made is made, and the user's theme stays")
+check(store.isUsersOwn("Added") && store.isUsersOwn("Added (Dark)") && !store.isUsersOwn("Extra"), "a theme put there with other colors is the user's")
+// The copy that a stopped launch made, the same as TeX2img's, is TeX2img's.
+store = folder("stopped-copied", with: old + ["Added"])
+writeRecord(store, ["Delivered": old, "UsersOwn": [String](), "Delivering": ["Added", "Extra"]])
+let resumedCopy = store.deliverBundledThemes(from: bundled)
+check(resumedCopy.map { same($0.delivered, names) && $0.usersOwn.isEmpty && $0.delivering.isEmpty } == true && !store.isUsersOwn("Added"),
+      "the copy a stopped launch made is TeX2img's: \(String(describing: resumedCopy))")
 store = folder("cannot-record", with: old)
 check(store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil, beforeCopying: { _ in false }) == nil
       && newThemes.allSatisfy { data(store, $0) == nil }, "nothing is copied when the record cannot be written")

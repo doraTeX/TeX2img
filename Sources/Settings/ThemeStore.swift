@@ -659,9 +659,9 @@ extension ThemeStore {
     /// Each theme is copied whole, and `afterCopying` is then given the lists with its name moved to the copied ones; a
     /// theme that could not be copied is taken out of the lists again (TeXShop 505321cbe, 5b15c2e9a). So a theme that a
     /// launch stopped before copying is still being copied for the next launch, which copies it where there is certainly
-    /// no file of its name; a theme of that name that is there is the copy that launch made (Settings records a theme
-    /// made under such a name as the user's, changeRecord). One that arrived and was then removed is a copied one, and
-    /// is not brought back.
+    /// no file of its name; a theme of that name that is there is looked at as one never looked at: TeX2img's when it is
+    /// the same (the copy that launch made), else the user's (put there meanwhile; one made in Settings is recorded so,
+    /// changeRecord). One that arrived and was then removed is a copied one, and is not brought back.
     func deliverBundledThemes(from bundled: URL, delivered: [String]?, usersOwn: [String]?, delivering: [String] = [],
                               beforeCopying: ((BundledThemesRecord) -> Bool)? = nil,
                               afterCopying: ((BundledThemesRecord) -> Void)? = nil) -> BundledThemesRecord? {
@@ -685,11 +685,6 @@ extension ThemeStore {
                 // The user's theme keeps the name while it is there, or may be.
                 if existing != nil || !Self.pathIsMissing(target) { continue }
                 own = Self.removing(name, from: own)
-            }
-            if existing != nil && Self.names(started, contain: name) {
-                // Copied by a launch that stopped before it wrote so: TeX2img's, perhaps changed since.
-                sent.append(name)
-                continue
             }
             guard let existing else {
                 // Only into a place where there is certainly no file: a theme of the user's that cannot be looked at now
@@ -1775,9 +1770,11 @@ final class ThemeLibrary {
     }
 
     /// The colors of a theme as they are now. A damaged copy of a bundled theme is read from the bundled one until the
-    /// next launch repairs it; a damaged theme of the user's own with the name of one of TeX2img's is not.
+    /// next launch repairs it, and so is a missing one until it is put back; a theme of the user's own with the name of
+    /// one of TeX2img's is not.
     private func load(title: String) -> ThemeColors? {
-        let bundled = store.isDamaged(title: title) && !store.isUsersOwn(title)
+        // A missing one too, while it cannot be put back (TeXShop's initializeColors).
+        let bundled = (store.isDamaged(title: title) || store.existingTitle(for: title) == nil) && !store.isUsersOwn(title)
             ? bundledDirectory.flatMap { ThemeStore(directory: $0).read(title: title) } : nil
         return store.read(title: title) ?? bundled
     }

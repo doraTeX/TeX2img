@@ -69,11 +69,11 @@ def main():
                                                           "BundledThemesRecord(delivered: sent + copying.map(\\.name), usersOwn: own, delivering: waiting)"),
             "the copies are recorded only at the end": ("            afterCopying?(lists)\n", ""),
             "a new folder is made without a record": ("        if isNew { makeDirectoryWithRecord() }", "        if isNew { try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true) }"),
-            "a copy a stopped launch made is looked at as a new one": ("            if existing != nil && Self.names(started, contain: name) {", "            if false {"),
+            "a theme put under a name being copied is TeX2img's": ("            if theirs == data || Self.isReservedName(name)", "            if theirs == data || Self.isReservedName(name) || Self.names(started, contain: name)"),
             "a theme made under a name being copied is TeX2img's": ("                stillDelivering = Self.removing(added, from: delivering)\n                if !Self.names(updated, contain: added) { updated.append(added) }\n", ""),
             "the repair takes the user's theme for TeX2img's": ("isDamaged(title: title) && !isUsersOwn(title) {", "isDamaged(title: title) {"),
             "the color update changes a theme of the user's own": ("            if isUsersOwn(theme) { done = true; return }\n", ""),
-            "a damaged theme of the user's own read from TeX2img's": ("store.isDamaged(title: title) && !store.isUsersOwn(title)", "store.isDamaged(title: title)"),
+            "a damaged theme of the user's own read from TeX2img's": ("(store.isDamaged(title: title) || store.existingTitle(for: title) == nil) && !store.isUsersOwn(title)", "(store.isDamaged(title: title) || store.existingTitle(for: title) == nil)"),
             "the record is not kept": ("            if !unchanged { _ = write(lists) }\n", ""),
             "the copy runs only for a new folder": ("        deliverBundledThemes(from: bundled)\n        for name in names {", "        for name in names {"),
             "a theme made in Settings under a removed name is TeX2img's":
