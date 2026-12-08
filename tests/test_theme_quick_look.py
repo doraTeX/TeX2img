@@ -131,6 +131,7 @@ MUTATIONS = [
      "the popover is told to close"),
     ("Sources/Settings/ThemeSamplePreview.swift", "        popover.appearance = sample.appearance\n", "        popover.appearance = NSAppearance(named: .aqua)\n",
      "the popover has the appearance of the theme"),
+    (LIST, "makeFirstResponder(themeTable)", "makeFirstResponder(nil)", "the list has the keyboard again after a name was taken by the eye"),
 ]
 
 

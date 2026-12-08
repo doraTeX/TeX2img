@@ -73,7 +73,7 @@ let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let pinnedScreen: (frame: NSRect, style: NSScroller.Style)? = {
     let arguments = CommandLine.arguments
     // Without a screen, the arguments after the scratch folder are the defaults (-AppleLanguages ...), if any.
-    guard arguments.count > 2, !(arguments[2].hasPrefix("-") && Int(arguments[2]) == nil) else { return nil }
+    guard arguments.count > 2, arguments[2] != "-AppleLanguages" else { return nil }
     guard arguments.count > 4, let width = Int(arguments[2]), let height = Int(arguments[3]), width > 0, height > 0,
           ["legacy", "overlay"].contains(arguments[4]) else {
         setup(false, "a screen is WIDTH HEIGHT legacy|overlay: \(arguments.dropFirst(2))")
@@ -235,10 +235,13 @@ var pinnedShows = 0
 onShow = { popover, rect, view in
     guard pinnedRegion, let pinnedScreen, let window = view.window else { return }
     pinnedShows += 1
+    // The size the sample of that theme, made apart, takes beside the row on the pinned screen: the popover moved with its
+    // row keeps the size it was given there.
     let room = ThemeSamplePreview.room(besideRect: window.convertToScreen(view.convert(rect, to: nil)), inScreenFrame: pinnedScreen.frame)
-    check(popover.contentSize.width <= room.width && popover.contentSize.height <= room.height
-          && NSScroller.preferredScrollerStyle == pinnedScreen.style,
-          "a popover asked to show fits the pinned screen: \(popover.contentSize) in \(room)")
+    let full = ThemeSamplePreview.sampleView(colors: themes.preview.shownTitle.flatMap { store.read(title: $0) } ?? [:], settings: settings).frame.size
+    let expected = ThemeSamplePreview.popoverSize(forSample: full, room: room, scrollerStyle: pinnedScreen.style)
+    check(popover.contentSize == expected.size && NSScroller.preferredScrollerStyle == pinnedScreen.style,
+          "a popover asked to show has the size of the pinned screen: \(popover.contentSize) for \(expected.size) of \(full) in \(room)")
 }
 
 // The list in a pane that scrolls, in a window that is never put on screen.
@@ -502,6 +505,7 @@ if let editor = window.firstResponder as? NSTextView {
     editor.string = "Extra Renamed"
     eye("Extra 2")!.performClick(nil)
     check(themes.listTitles.contains("Extra Renamed") && !themes.listTitles.contains("Extra 2"), "the name was taken")
+    check(window.firstResponder === table, "the list has the keyboard again after the name was taken: \(String(describing: window.firstResponder))")
     checkShown("Extra Renamed", "the eye of the theme being renamed")
 } else {
     check(false, "the name of Extra 2 is edited")
