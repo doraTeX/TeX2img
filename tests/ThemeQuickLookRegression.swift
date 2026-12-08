@@ -33,14 +33,29 @@ var presentedView: NSView?
 var presentedEdge: UInt = 99
 var presentedPopover: NSPopover?
 let showSelector = #selector(NSPopover.show(relativeTo:of:preferredEdge:))
+// Each request to show, as it comes (set where the test can check it); whether the popover last asked to show was told
+// to close since, or closed by itself.
+var onShow: ((NSPopover, NSRect, NSView) -> Void)?
+var closedSinceShown = true
 let noteShow: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { popover, rect, view, edge in
     presented += 1
     presentedPopover = popover
+    closedSinceShown = false
+    onShow?(popover, rect, view)
     presentedRect = rect
     presentedView = view
     presentedEdge = edge
 }
 method_setImplementation(class_getInstanceMethod(NSPopover.self, showSelector)!, imp_implementationWithBlock(noteShow))
+// NSPopover.close does what it does, and is noted for the popover last asked to show.
+let closeMethod = class_getInstanceMethod(NSPopover.self, #selector(NSPopover.close))!
+typealias CloseFunction = @convention(c) (NSPopover, Selector) -> Void
+let originalClose = unsafeBitCast(method_getImplementation(closeMethod), to: CloseFunction.self)
+let noteClose: @convention(block) (NSPopover) -> Void = { popover in
+    if popover === presentedPopover { closedSinceShown = true }
+    originalClose(popover, #selector(NSPopover.close))
+}
+method_setImplementation(closeMethod, imp_implementationWithBlock(noteClose))
 // The scrollers the system prefers, as the test sets them (a mouse plugged in or not).
 var scrollerStyle = NSScroller.Style.overlay
 let preferredStyle: @convention(block) (AnyClass) -> Int = { _ in scrollerStyle.rawValue }
@@ -57,7 +72,8 @@ let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 // Mac running the test has: on a narrow screen the sample scrolls in its popover.
 let pinnedScreen: (frame: NSRect, style: NSScroller.Style)? = {
     let arguments = CommandLine.arguments
-    guard arguments.count > 2, !arguments[2].hasPrefix("-") else { return nil }
+    // Without a screen, the arguments after the scratch folder are the defaults (-AppleLanguages ...), if any.
+    guard arguments.count > 2, !(arguments[2].hasPrefix("-") && Int(arguments[2]) == nil) else { return nil }
     guard arguments.count > 4, let width = Int(arguments[2]), let height = Int(arguments[3]), width > 0, height > 0,
           ["legacy", "overlay"].contains(arguments[4]) else {
         setup(false, "a screen is WIDTH HEIGHT legacy|overlay: \(arguments.dropFirst(2))")
@@ -212,6 +228,18 @@ themes.presentMessage = { messages.append($0) }
 themes.settingsShown = { true }
 themes.sampleSettings = { settings }
 if let pinnedScreen { themes.preview.visibleScreenFrame = { _ in pinnedScreen.frame } }
+// On a pinned screen, each popover asked to show in the list (out of the part on large fonts, which changes the screen)
+// fits the room beside its row on that screen, with the scrollers of the run.
+var pinnedRegion = pinnedScreen != nil
+var pinnedShows = 0
+onShow = { popover, rect, view in
+    guard pinnedRegion, let pinnedScreen, let window = view.window else { return }
+    pinnedShows += 1
+    let room = ThemeSamplePreview.room(besideRect: window.convertToScreen(view.convert(rect, to: nil)), inScreenFrame: pinnedScreen.frame)
+    check(popover.contentSize.width <= room.width && popover.contentSize.height <= room.height
+          && NSScroller.preferredScrollerStyle == pinnedScreen.style,
+          "a popover asked to show fits the pinned screen: \(popover.contentSize) in \(room)")
+}
 
 // The list in a pane that scrolls, in a window that is never put on screen.
 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300), styleMask: [.titled, .closable, .miniaturizable],
@@ -256,6 +284,7 @@ func mouse(_ type: NSEvent.EventType, _ number: Int) {
 func popoverClosedItself() {
     // As the popover tells its delegate.
     let popover = themes.preview.popover
+    if popover === presentedPopover { closedSinceShown = true }
     popover?.delegate?.popoverWillClose?(Notification(name: NSPopover.willCloseNotification, object: popover))
 }
 func space(repeat isARepeat: Bool = false) { table.keyDown(with: key(" ", code: 49, repeat: isARepeat)) }
@@ -326,6 +355,9 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
         check(false, "\(when): a popover with a sample", line: line)
     }
     // A click elsewhere closes the popover, and its closing is told to the sample.
+    let dark = ThemeSamplePreview.isDark(store.read(title: title) ?? [:])
+    check(presentedPopover?.appearance?.bestMatch(from: [.aqua, .darkAqua]) == (dark ? .darkAqua : .aqua),
+          "\(when): the popover has the light or dark appearance of \(title): \(String(describing: presentedPopover?.appearance?.name))", line: line)
     check(themes.preview.popover.map { $0.behavior == .transient && $0.delegate === themes.preview && $0 === presentedPopover } == true,
           "\(when): the popover asked to show is the one that holds the sample, closes at a click elsewhere and tells the sample", line: line)
     let shownText = themes.preview.shownSample?.backgroundColor
@@ -334,6 +366,7 @@ func checkShown(_ title: String, _ when: String, line: Int = #line) {
 }
 func checkClosed(_ when: String, line: Int = #line) {
     check(themes.preview.shownTitle == nil && themes.preview.popover == nil, "\(when): no sample", line: line)
+    check(closedSinceShown, "\(when): the popover last shown was told to close, or closed by itself", line: line)
 }
 
 // Each row has an eye at its end; without what Settings gives the sample, none.
@@ -744,6 +777,7 @@ outer.reflectScrolledClipView(outer.contentView)
 // A large source font: the sample scrolls in a popover that fits the screen beside its row, on the wider side of the
 // row (a screen of 1280 × 800 points, whatever the Mac running the test has, or none).
 do {
+    pinnedRegion = false
     let pinned = NSRect(x: 0, y: 0, width: 1280, height: 800)
     themes.preview.visibleScreenFrame = { _ in pinned }
     settings.font = NSFont.userFixedPitchFont(ofSize: 96) ?? NSFont.monospacedSystemFont(ofSize: 96, weight: .regular)
@@ -818,6 +852,7 @@ do {
     themes.preview.close()
     themes.preview.visibleScreenFrame = { window in pinnedScreen?.frame ?? (window.screen ?? NSScreen.main)?.visibleFrame }
     scrollerStyle = pinnedScreen?.style ?? .overlay
+    pinnedRegion = pinnedScreen != nil
 }
 
 // The sample closes when the list leaves its window. Shown before, it is that of the screen and the scrollers of the run
@@ -830,7 +865,7 @@ checkClosed("the list left the window")
 // On a narrow screen the samples shown scrolled in their popovers.
 if let pinnedScreen {
     check(scrolledSamples > 0, "on a screen of \(pinnedScreen.frame.size) some samples shown scroll")
-    print("samples shown that scrolled on a screen of \(Int(pinnedScreen.frame.width)) x \(Int(pinnedScreen.frame.height)): \(scrolledSamples)")
+    print("samples shown that scrolled on a screen of \(Int(pinnedScreen.frame.width)) x \(Int(pinnedScreen.frame.height)): \(scrolledSamples); popovers asked to show there: \(pinnedShows)")
     // What the samples saw, for the runner to compare with the screen it asked for.
     let style = scrollerStylesSeen.count == 1 ? (scrollerStylesSeen.first == NSScroller.Style.legacy.rawValue ? "legacy" : "overlay") : "mixed"
     print("SCREEN SEEN \(Int(screenSeen?.width ?? 0)) \(Int(screenSeen?.height ?? 0)) \(style)")

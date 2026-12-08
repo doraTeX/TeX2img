@@ -127,6 +127,10 @@ MUTATIONS = [
      "            scroll.documentView = sample\n", "the sample that scrolls is whole"),
     ("Sources/Settings/ThemeSamplePreview.swift", "shownTitle = title\n        popover.show(relativeTo: rect, of: view, preferredEdge: .maxX)",
      "shownTitle = title\n        NSPopover().show(relativeTo: rect, of: view, preferredEdge: .maxX)", "the popover that holds the sample is shown"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "        forgetSample()\n        popover?.close()\n", "        forgetSample()\n        _ = popover\n",
+     "the popover is told to close"),
+    ("Sources/Settings/ThemeSamplePreview.swift", "        popover.appearance = sample.appearance\n", "        popover.appearance = NSAppearance(named: .aqua)\n",
+     "the popover has the appearance of the theme"),
 ]
 
 
