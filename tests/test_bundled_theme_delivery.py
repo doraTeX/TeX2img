@@ -58,18 +58,38 @@ def main():
         return 1
     if "--mutations" in sys.argv:
         mutations = {
-            "a theme of the user's own counts as TeX2img's": ("            if theirs == data || (colors(theirs)", "            if true || (colors(theirs)"),
+            "a theme of the user's own counts as TeX2img's": ("            if theirs == data || Self.isReservedName(name)", "            if true || Self.isReservedName(name)"),
             "the themes of earlier versions are looked at again": ("Self.uniqueNames(delivered ?? Self.themesBeforeDelivery)", "Self.uniqueNames(delivered ?? [])"),
-            "a name the user's theme left stays the user's": ("                own.removeAll { Self.nameKey($0) == Self.nameKey(name) }\n", ""),
-            "names are compared in their case": ("    static func nameKey(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }",
-                                                 "    static func nameKey(_ name: String) -> String { name.precomposedStringWithCanonicalMapping }"),
-            "a theme that was not written counts as copied": ("if (try? data.write(to: target, options: .withoutOverwriting)) != nil { sent.append(name) }",
-                                                              "try? data.write(to: target, options: .withoutOverwriting); sent.append(name)"),
-            "the repair takes the user's theme for TeX2img's": (" && !Self.names(usersOwn, contain: title) {", " {"),
-            "the color update changes a theme of the user's own": ("for theme in themes where !Self.names(usersOwn, contain: theme) {", "for theme in themes {"),
+            "a name the user's theme left stays the user's": ("                own = Self.removing(name, from: own)\n", ""),
+            "names are compared in their case": (".folding(options: .caseInsensitive, locale: nil)", ""),
+            "names are compared by lowercasing": (".folding(options: .caseInsensitive, locale: nil)", ".lowercased()"),
+            "a theme that was not written counts as copied": ("            sent = Self.removing(theme.name, from: sent)\n", ""),
+            "the repair takes the user's theme for TeX2img's": ("isDamaged(title: title) && !isUsersOwn(title) {", "isDamaged(title: title) {"),
+            "the color update changes a theme of the user's own": ("            if isUsersOwn(theme) { done = true; return }\n", ""),
             "a damaged theme of the user's own read from TeX2img's": ("store.isDamaged(title: title) && !store.isUsersOwn(title)", "store.isDamaged(title: title)"),
-            "the record is not kept": ("        try? data.write(to: directory.appendingPathComponent(Self.bundledRecordName), options: .atomic)\n", ""),
-            "the copy runs only for a new folder": ("        let usersOwn = deliverBundledThemes(from: bundled)?.usersOwn ?? []\n", "        let usersOwn: [String] = []\n"),
+            "the record is not kept": ("            if !unchanged { _ = write(lists) }\n", ""),
+            "the copy runs only for a new folder": ("        deliverBundledThemes(from: bundled)\n        for name in names {", "        for name in names {"),
+            "a theme made in Settings under a removed name is TeX2img's":
+                ("            if let added, !Self.names(updated, contain: added), Self.names(delivered, contain: added) { updated.append(added) }\n", ""),
+            "every name made in Settings is recorded":
+                ("!Self.names(updated, contain: added), Self.names(delivered, contain: added) {", "!Self.names(updated, contain: added) {"),
+            "the old name is kept after a rename": ("            if let removed {\n                let kept", "            if false, let removed {\n                let kept"),
+            "a change of case gives the name up": ("        if let added, let old = removed, Self.nameKey(added) == Self.nameKey(old) { removed = nil }\n", ""),
+            "a failed action leaves the record changed": ("                    if let original { try? original.write(to: url, options: .atomic) } else { try? FileManager.default.removeItem(at: url) }\n", ""),
+            "a theme of TeX2img's is renamed": ("            if let leaving, let keeps, keeps(leaving) {", "            if let leaving, let keeps, keeps(leaving) && false {"),
+            "a record that is not understood is taken as missing": ("        guard let record = Self.understoodRecord(data) else { return .unreadable }", "        guard let record = Self.understoodRecord(data) else { return .missing }"),
+            "a key given twice is read": ("              recordKeyCount(data) == record.count else { return nil }", "              true else { return nil }"),
+            "a record followed by more is read": ("              XMLParser(data: data).parse(),\n", ""),
+            "a record with another key is read": ("              record.keys.allSatisfy({ $0 == deliveredKey || $0 == usersOwnKey }),\n", ""),
+            "a record that is a link is read": ("if (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink { return .unreadable }",
+                                                "if (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink && false { return .unreadable }"),
+            "names a file cannot have are read": ("        return items.allSatisfy { ($0 as? String).map(isThemeFileName) == true }", "        return items.allSatisfy { $0 is String }"),
+            "unsorted names are TeX2img's": (" || (delivered.map { !Self.names($0, contain: title) } ?? false)", ""),
+            "the Lite and Dark themes may be the user's": ("        guard !title.isEmpty, !Self.isReservedName(title) else { return false }\n        switch", "        guard !title.isEmpty else { return false }\n        switch"),
+            "the color updates go on with a record that cannot be read": ("              !bundledRecordIsUnreadable else { return update }", "              true else { return update }"),
+            "nothing is planned before copying": ("        if !copying.isEmpty, let beforeCopying, !beforeCopying(BundledThemesRecord(delivered: sent, usersOwn: own)) { return nil }\n", ""),
+            "a file behind a link whose target is away is missing": ("            if lstat(current, &info) == 0 || errno != ENOENT { return false }\n", ""),
+            "a file that cannot be looked at is missing": ("        return errorIsMissingFile(error) && folderIsReached(url.deletingLastPathComponent().path)", "        return true"),
         }
         for label, (old, new) in mutations.items():
             assert source.count(old) == 1, label

@@ -702,7 +702,7 @@ final class ThemeSettingsController: NSObject {
     func renameTheme(_ old: String, to new: String) -> Bool {
         savePendingColors()
         do {
-            try library.store.rename(old, to: new)
+            try library.store.rename(old, to: new, keeps: { [weak self] in self?.isBundled($0) ?? false })
         } catch {
             showListError(error, title: new)
             return false
@@ -756,7 +756,7 @@ final class ThemeSettingsController: NSObject {
         savePendingColors()
         let row = listTitles.firstIndex(of: title)
         do {
-            try library.store.trash(title)
+            try library.store.trash(title, keeps: { [weak self] in self?.isBundled($0) ?? false })
         } catch {
             showListError(error, title: title)
             return

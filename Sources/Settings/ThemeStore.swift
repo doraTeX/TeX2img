@@ -202,28 +202,44 @@ struct ThemeStore {
             var copy = colors
             copy["Title"] = candidate
             let data = try PropertyListSerialization.data(fromPropertyList: copy, format: .xml, options: 0)
-            var coordinationError: NSError?, writeError: Error?, written = false
-            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
-                do { try data.write(to: url, options: .withoutOverwriting); written = true } catch { writeError = error }
+            do {
+                // The name joins the names of the user's own first when it is one of TeX2img's themes (changeRecord).
+                try changeRecord(adding: candidate, removing: nil) { coordinator in
+                    var coordinationError: NSError?, writeError: Error?, written = false
+                    coordinator.coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
+                        do { try data.write(to: url, options: .withoutOverwriting); written = true } catch { writeError = error }
+                    }
+                    if !written { throw writeError ?? coordinationError ?? CocoaError(.fileWriteUnknown) }
+                }
+                return candidate
+            } catch {
+                let failure = error as NSError
+                let exists = (failure.domain == NSCocoaErrorDomain && failure.code == CocoaError.fileWriteFileExists.rawValue)
+                    || (failure.domain == NSPOSIXErrorDomain && failure.code == Int(EEXIST))
+                if !exists { throw error }
             }
-            if written { return candidate }
-            let failure = (writeError ?? coordinationError) as NSError?
-            let exists = (failure?.domain == NSCocoaErrorDomain && failure?.code == CocoaError.fileWriteFileExists.rawValue)
-                || (failure?.domain == NSPOSIXErrorDomain && failure?.code == Int(EEXIST))
-            if !exists { throw failure ?? CocoaError(.fileWriteUnknown) }
         }
         throw Self.error(.fileWriteFileExists, title: title)
     }
 
     /// Renames a theme: the file is read, moved and given its new title inside it in one coordinated write, so that a color
-    /// saved meanwhile waits for it.
-    func rename(_ title: String, to proposed: String) throws {
+    /// saved meanwhile waits for it. The new name joins the names of the user's own when it is one of TeX2img's themes,
+    /// and the old name leaves them once the theme is renamed (changeRecord); a theme that `keeps` says is TeX2img's is
+    /// not renamed.
+    func rename(_ title: String, to proposed: String, keeps: ((String) -> Bool)? = nil) throws {
         let newTitle = proposed.precomposedStringWithCanonicalMapping
         guard title != newTitle else { return }
         guard let from = url(forTitle: title), let to = url(forTitle: newTitle) else { throw Self.error(.fileWriteInvalidFileName, title: newTitle) }
+        if hasTitle(newTitle, except: title) { throw Self.error(.fileWriteFileExists, title: newTitle) }
+        try changeRecord(adding: newTitle, removing: title, keeps: keeps) { coordinator in
+            try move(title, to: newTitle, from: from, to: to, coordinator: coordinator)
+        }
+    }
+
+    private func move(_ title: String, to newTitle: String, from: URL, to: URL, coordinator: NSFileCoordinator) throws {
         var coordinationError: NSError?, renameError: Error?, renamed = false
-        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: from, options: .forMoving, writingItemAt: to, options: .forReplacing,
-                                                          error: &coordinationError) { oldURL, newURL in
+        coordinator.coordinate(writingItemAt: from, options: .forMoving, writingItemAt: to, options: .forReplacing,
+                               error: &coordinationError) { oldURL, newURL in
             if hasTitle(newTitle, except: title) { renameError = Self.error(.fileWriteFileExists, title: newTitle); return }
             guard Self.isRegularFile(oldURL), var colors = read(title: title) else {
                 renameError = Self.error(.fileReadCorruptFile, title: title)
@@ -247,10 +263,13 @@ struct ThemeStore {
         if !renamed { throw renameError ?? coordinationError ?? CocoaError(.fileWriteUnknown) }
     }
 
-    /// Moves a theme's file to the Trash; never a folder that has a theme's name.
-    func trash(_ title: String) throws {
+    /// Moves a theme's file to the Trash; never a folder that has a theme's name. The name leaves the names of the user's
+    /// own once the theme is in the Trash (changeRecord); a theme that `keeps` says is TeX2img's is not moved.
+    func trash(_ title: String, keeps: ((String) -> Bool)? = nil) throws {
         guard let url = url(forTitle: title), Self.isRegularFile(url) else { throw Self.error(.fileNoSuchFile, title: title) }
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        try changeRecord(adding: nil, removing: title, keeps: keeps) { _ in
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
     }
 
     /// Writes a theme's file where it is to go, when it can be imported again. Nothing is made where it was to go
@@ -331,11 +350,11 @@ struct ThemeStore {
                 try? fileManager.copyItem(at: bundled.appendingPathComponent(name), to: destination)
             }
         }
-        let usersOwn = deliverBundledThemes(from: bundled)?.usersOwn ?? []
+        deliverBundledThemes(from: bundled)
         for name in names {
             let title = (name as NSString).deletingPathExtension
             guard let destination = url(forTitle: title) else { continue }
-            if !isNew && isDamaged(title: title) && !Self.names(usersOwn, contain: title) {
+            if !isNew && isDamaged(title: title) && !isUsersOwn(title) {
                 repair(title: title, at: destination, from: bundled.appendingPathComponent(name))
             } else if (title == Self.defaultLightTitle || title == Self.defaultDarkTitle) && !fileManager.fileExists(atPath: destination.path) {
                 try? fileManager.copyItem(at: bundled.appendingPathComponent(name), to: destination)
@@ -406,6 +425,17 @@ struct BundledThemesRecord: Equatable {
     var usersOwn: [String]
 }
 
+/// The record of a folder as it is read (TeXShop's TSBundledThemesRecordIsUnreadable and TSBundledThemesRecord).
+enum BundledThemesRecordReading: Equatable {
+    /// There is certainly no record.
+    case missing
+    /// There is one that cannot be read, nor even looked at, or is a link, or is not as TeX2img writes it: whose the
+    /// names are is not known, and it is never written over.
+    case unreadable
+    /// The lists. A record without a Delivered list (not written by TeX2img) has nil.
+    case lists(delivered: [String]?, usersOwn: [String])
+}
+
 extension ThemeStore {
     /// The record is kept in the folder itself, so that it goes with the folder when it is moved to another Mac.
     static let bundledRecordName = ".BundledThemes.plist"
@@ -416,8 +446,14 @@ extension ThemeStore {
     static let themesBeforeDelivery = ["DarkTheme", "Dracula", "GLG-Lite", "LiteTheme", "Manteuffel", "PreTeXt-Dark",
                                        "SolarizedDark", "SolarizedLite", "TeX2img Dark", "TeX2img Lite", "TransparentTheme"]
 
-    /// Theme names are compared as the theme folder compares them: in any case and Unicode form.
-    static func nameKey(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+    /// The themes that stay TeX2img's whatever the record says: TeX2img makes them again whenever they are missing.
+    static func isReservedName(_ name: String) -> Bool { names([defaultLightTitle, defaultDarkTitle], contain: name) }
+
+    /// Theme names are compared as the theme folder compares them (APFS): by Unicode case folding of the decomposed name,
+    /// so that the long s and s, or ß and ss, are one name (TeXShop 6.00).
+    static func nameKey(_ name: String) -> String {
+        name.decomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    }
 
     static func names(_ names: [String], contain name: String) -> Bool {
         let key = nameKey(name)
@@ -430,18 +466,157 @@ extension ThemeStore {
         return result
     }
 
-    /// The record of the folder, or nil when it has none (or one that cannot be read).
+    private static func removing(_ name: String, from names: [String]) -> [String] {
+        let key = nameKey(name)
+        return names.filter { nameKey($0) != key }
+    }
+
+    /// The noncharacters of Unicode (U+FDD0 to U+FDEF, and the last two of each plane), which APFS does not take in a name.
+    private static let noncharacters: CharacterSet = {
+        var set = CharacterSet(charactersIn: Unicode.Scalar(0xFDD0)!...Unicode.Scalar(0xFDEF)!)
+        for plane in 0...0x10 {
+            set.insert(charactersIn: Unicode.Scalar(plane * 0x10000 + 0xFFFE)!...Unicode.Scalar(plane * 0x10000 + 0xFFFF)!)
+        }
+        return set
+    }()
+
+    /// Whether a name can be the name of a theme's file, as Settings handles it (url(forTitle:)): also without a
+    /// noncharacter, and not too long for a file's name with the extension (counted as APFS counts it, in UTF-16 units
+    /// of the composed form). The record holds only such names, and no theme of TeX2img's is copied under another.
+    static func isThemeFileName(_ name: String) -> Bool {
+        guard !name.isEmpty, !name.hasPrefix("."), name.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:")) == nil,
+              name.rangeOfCharacter(from: .controlCharacters) == nil, name.rangeOfCharacter(from: noncharacters) == nil else { return false }
+        return (name + ".plist").precomposedStringWithCanonicalMapping.utf16.count <= Int(NAME_MAX)
+    }
+
+    var bundledRecordURL: URL { directory.appendingPathComponent(Self.bundledRecordName) }
+
+    /// Whether an error of reading a file says that it is not there. A folder on the way that is not one (ENOTDIR) is not:
+    /// the folder is not what it should be.
+    static func errorIsMissingFile(_ error: Error?) -> Bool {
+        var missing = false
+        var current = error.map { $0 as NSError }
+        while let checked = current {
+            if checked.domain == NSPOSIXErrorDomain && checked.code == Int(ENOTDIR) { return false }
+            if checked.domain == NSCocoaErrorDomain
+                && (checked.code == CocoaError.fileReadNoSuchFile.rawValue || checked.code == CocoaError.fileNoSuchFile.rawValue) { missing = true }
+            if checked.domain == NSPOSIXErrorDomain && checked.code == Int(ENOENT) { missing = true }
+            current = checked.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return missing
+    }
+
+    /// Whether a file looked up in a folder and not found is not there: not when the folder is a link whose target is
+    /// away now, or is reached through one. A folder whose attributes cannot be read is there (the lookup got through
+    /// it), and so is one taken away from a folder that is there (its files are gone with it).
+    private static func folderIsReached(_ folder: String) -> Bool {
+        var current = folder
+        while !current.isEmpty {
+            var info = stat()
+            if stat(current, &info) == 0 { return (info.st_mode & S_IFMT) == S_IFDIR }
+            if errno == EACCES { return true }
+            if errno != ENOENT { return false }
+            // Not found: a link whose target is away, or nothing there (then the folder it was in tells).
+            if lstat(current, &info) == 0 || errno != ENOENT { return false }
+            let up = (current as NSString).deletingLastPathComponent
+            if up == current { return false }
+            current = up
+        }
+        return false
+    }
+
+    /// Whether there is certainly nothing at a path (TeXShop's TSLibraryPathIsMissing): a file that cannot be looked at
+    /// now, or that a link to a folder that is away hides, is not taken as gone.
+    static func pathIsMissing(_ url: URL) -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return false
+        } catch {
+            return errorIsMissingFile(error) && folderIsReached(url.deletingLastPathComponent().path)
+        }
+    }
+
+    private static func namesAreList(_ value: Any?) -> Bool {
+        guard let items = value as? [Any] else { return false }
+        return items.allSatisfy { ($0 as? String).map(isThemeFileName) == true }
+    }
+
+    /// The number of keys in a record's XML: each <key> element, also one whose start tag has white space before its end
+    /// (in a name, '<' is written as an entity).
+    private static func recordKeyCount(_ data: Data) -> Int {
+        let bytes = [UInt8](data), mark = Array("<key".utf8)
+        var count = 0, index = 0
+        while index + mark.count <= bytes.count {
+            if Array(bytes[index..<(index + mark.count)]) == mark {
+                let next = index + mark.count
+                let after: UInt8 = next < bytes.count ? bytes[next] : 0
+                if [UInt8(ascii: ">"), UInt8(ascii: "/"), UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\r"), UInt8(ascii: "\n")].contains(after) {
+                    count += 1
+                }
+                index = next
+            } else {
+                index += 1
+            }
+        }
+        return count
+    }
+
+    /// The record in the bytes of its file, when it is one TeX2img writes: in XML, one whole document, with each key once,
+    /// no other key than the two lists, a list of the user's own names of themes' files, and a Delivered list of them if
+    /// it has one (TeXShop 6.00). Anything else says nothing sure about whose the names are.
+    static func understoodRecord(_ data: Data) -> [String: Any]? {
+        guard let record = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+              record.keys.allSatisfy({ $0 == deliveredKey || $0 == usersOwnKey }),
+              namesAreList(record[usersOwnKey]), record[deliveredKey] == nil || namesAreList(record[deliveredKey]),
+              // Foundation reads a property list that is followed by more, and one in another format.
+              XMLParser(data: data).parse(),
+              // One with a key given twice is read with the key once.
+              recordKeyCount(data) == record.count else { return nil }
+        return record
+    }
+
+    /// The record of the folder as it is now. One that is a link is taken as one that cannot be read, even when its target
+    /// can: TeX2img does not keep it (writing it would put a file in place of the link). One that cannot be read is told
+    /// from a missing one by the error of reading it: one whose attributes cannot be read either is not missing, nor is a
+    /// link to a record that is not there now.
+    func readBundledRecord() -> BundledThemesRecordReading {
+        let url = bundledRecordURL
+        if (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink { return .unreadable }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return Self.errorIsMissingFile(error) && Self.pathIsMissing(url) ? .missing : .unreadable
+        }
+        guard let record = Self.understoodRecord(data) else { return .unreadable }
+        // The Lite and Dark themes are TeX2img's, whatever the record says.
+        let own = (record[Self.usersOwnKey] as? [String] ?? []).filter { !Self.isReservedName($0) }
+        return .lists(delivered: record[Self.deliveredKey] as? [String], usersOwn: own)
+    }
+
+    /// Whether the record is there but cannot be read (readBundledRecord): no name but the Lite and Dark themes is
+    /// TeX2img's then; nothing is copied or recorded, and the color updates wait.
+    var bundledRecordIsUnreadable: Bool { readBundledRecord() == .unreadable }
+
+    /// The lists of the record as a launch reads them (a record without a Delivered list has the themes copied before
+    /// there was a record), or nil when there is none or it cannot be read.
     var bundledRecord: BundledThemesRecord? {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(Self.bundledRecordName)),
-              let record = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { return nil }
-        let list = { (key: String) in ((record[key] as? [Any]) ?? []).compactMap { $0 as? String } }
-        return BundledThemesRecord(delivered: list(Self.deliveredKey), usersOwn: list(Self.usersOwnKey))
+        guard case let .lists(delivered, own) = readBundledRecord() else { return nil }
+        return BundledThemesRecord(delivered: delivered ?? Self.themesBeforeDelivery, usersOwn: own)
     }
 
     /// Whether the name of one of TeX2img's themes stands for a theme of the user's own in this folder: such a theme is
     /// not taken for TeX2img's (it is not repaired, updated, restored or read from TeX2img's copy, and can be renamed).
+    /// While the record cannot be read, every name but those of the Lite and Dark themes may be the user's. A name that a
+    /// launch has not sorted yet (one not in the Delivered list either, as when the record could not be written then) may
+    /// be the user's too: it is not taken as TeX2img's until a launch has written it down (TeXShop 6.00).
     func isUsersOwn(_ title: String) -> Bool {
-        !title.isEmpty && bundledRecord.map { Self.names($0.usersOwn, contain: title) } == true
+        guard !title.isEmpty, !Self.isReservedName(title) else { return false }
+        switch readBundledRecord() {
+        case .missing: return false
+        case .unreadable: return true
+        case let .lists(delivered, own): return Self.names(own, contain: title) || (delivered.map { !Self.names($0, contain: title) } ?? false)
+        }
     }
 
     /// The title of the item of the folder whose name is the title in any case and Unicode form, whatever the item is.
@@ -455,59 +630,195 @@ extension ThemeStore {
     /// Copies the bundled themes that the folder has not had yet, never replacing a file, and returns the lists as they
     /// are now. Lists that are nil are those of a folder without a record, where the themes of earlier versions were
     /// copied when it was made. A theme of the user's own with the name of a new one (in any case) is kept, and the name
-    /// then stands for it until it is gone; a theme the user removed is not brought back. A theme there already counts as
-    /// TeX2img's when it has the same colors (a copy imported from TeXShop, too).
-    func deliverBundledThemes(from bundled: URL, delivered: [String]?, usersOwn: [String]?) -> BundledThemesRecord {
+    /// then stands for it while it is there, or may be (it cannot be looked at now); a theme the user removed is not
+    /// brought back. A theme there already counts as TeX2img's when it has the same colors (a copy imported from TeXShop,
+    /// too), and so do the Lite and Dark themes. A name that a theme's file cannot have is not copied (nor put into the
+    /// record, which would then not be read). Before anything is copied, `beforeCopying` is given the lists with the names
+    /// of the themes to copy, which it writes into the record; when it cannot, nothing is copied and nil is returned, as
+    /// for a folder whose themes cannot be listed (nothing is decided then). A theme that could not be copied is taken
+    /// out of the lists again (TeXShop 505321cbe, 5b15c2e9a).
+    func deliverBundledThemes(from bundled: URL, delivered: [String]?, usersOwn: [String]?,
+                              beforeCopying: ((BundledThemesRecord) -> Bool)? = nil) -> BundledThemesRecord? {
         var sent = Self.uniqueNames(delivered ?? Self.themesBeforeDelivery)
         var own = Self.uniqueNames(usersOwn ?? [])
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            return BundledThemesRecord(delivered: sent, usersOwn: own)
-        }
-        let items = ((try? FileManager.default.contentsOfDirectory(atPath: bundled.path)) ?? []).sorted()
+        let folder = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        if folder && (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) == nil { return nil }
+        let items = folder ? ((try? FileManager.default.contentsOfDirectory(atPath: bundled.path)) ?? []).sorted() : []
+        var copying: [(name: String, data: Data, target: URL)] = []
         for item in items where item.hasSuffix(".plist") && !item.hasPrefix(".") {
             let name = (item as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping
-            guard !name.isEmpty, !Self.names(sent, contain: name),
+            guard Self.isThemeFileName(name), !Self.names(sent, contain: name),
                   let data = try? Data(contentsOf: bundled.appendingPathComponent(item)) else { continue }
             let existing = existingTitle(for: name)
+            let target = directory.appendingPathComponent(name).appendingPathExtension("plist")
             if Self.names(own, contain: name) {
-                // The user's theme keeps the name while it is there.
-                if existing != nil { continue }
-                own.removeAll { Self.nameKey($0) == Self.nameKey(name) }
+                // The user's theme keeps the name while it is there, or may be.
+                if existing != nil || !Self.pathIsMissing(target) { continue }
+                own = Self.removing(name, from: own)
             }
             guard let existing else {
-                // Never replaces a file: one written meanwhile (by another TeX2img) is looked at again at the next launch,
-                // and so is a theme that could not be written now.
-                guard let target = url(forTitle: name) else { continue }
-                if (try? data.write(to: target, options: .withoutOverwriting)) != nil { sent.append(name) }
+                // Only into a place where there is certainly no file: a theme of the user's that cannot be looked at now
+                // is not taken as gone. Looked at again at the next launch.
+                guard Self.pathIsMissing(target), url(forTitle: name) != nil else { continue }
+                copying.append((name, data, target))
+                sent.append(name)
                 continue
             }
             // A theme of that name that has never been looked at: TeX2img's if it is the same, else the user's own.
             let theirs = url(forTitle: existing).flatMap { Self.isRegularFile($0) ? try? Data(contentsOf: $0) : nil }
             let colors = { (data: Data?) in data.flatMap { (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? ThemeColors } }
-            if theirs == data || (colors(theirs).flatMap { mine in colors(data).map { ThemePalette.sameColors(mine, $0) } } ?? false) {
+            if theirs == data || Self.isReservedName(name)
+                || (colors(theirs).flatMap { mine in colors(data).map { ThemePalette.sameColors(mine, $0) } } ?? false) {
                 sent.append(name)
             } else {
                 own.append(name)
             }
         }
+        if !copying.isEmpty, let beforeCopying, !beforeCopying(BundledThemesRecord(delivered: sent, usersOwn: own)) { return nil }
+        // Never replaces a file: one written meanwhile (by another TeX2img) is looked at again at the next launch, and so
+        // is a theme that could not be written now.
+        for theme in copying where (try? theme.data.write(to: theme.target, options: .withoutOverwriting)) == nil {
+            sent = Self.removing(theme.name, from: sent)
+        }
         return BundledThemesRecord(delivered: sent, usersOwn: own)
     }
 
-    /// The same with the record of the folder, which is written when the lists changed; nil when there is nothing to copy
-    /// from. A folder that is not there, or cannot be written, keeps no record: the next launch looks again.
+    /// The same with the record of the folder. The record is read, the themes copied and the record written in one
+    /// coordinated write: a name that Settings in another TeX2img records meanwhile waits for it, and is not lost. The
+    /// names of the themes to copy are written into the record before they are copied, so that a theme TeX2img copied is
+    /// never in the folder without its name in the record; a folder whose record cannot be written gets no theme. A
+    /// record that cannot be read (or is a link) is left alone, and so is a folder that is not there: nil, and the next
+    /// launch looks again. The Lite or Dark theme recorded as the user's is written out.
     @discardableResult
     func deliverBundledThemes(from bundled: URL?) -> BundledThemesRecord? {
         guard let bundled else { return nil }
-        let record = bundledRecord
-        let lists = deliverBundledThemes(from: bundled, delivered: record?.delivered, usersOwn: record?.usersOwn)
-        guard lists != record else { return lists }
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
-              let data = try? PropertyListSerialization.data(fromPropertyList: [Self.deliveredKey: lists.delivered, Self.usersOwnKey: lists.usersOwn],
-                                                             format: .xml, options: 0) else { return lists }
-        try? data.write(to: directory.appendingPathComponent(Self.bundledRecordName), options: .atomic)
-        return lists
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
+        var result: BundledThemesRecord?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: bundledRecordURL, options: .forReplacing, error: &coordinationError) { url in
+            let reading = readBundledRecord()
+            guard reading != .unreadable else { return }
+            var record: BundledThemesRecord?
+            var reserved = false
+            if case let .lists(delivered, own) = reading {
+                record = BundledThemesRecord(delivered: delivered ?? Self.themesBeforeDelivery, usersOwn: own)
+                // readBundledRecord reads past the Lite and Dark themes recorded as the user's.
+                let written = (try? Data(contentsOf: url)).flatMap(Self.understoodRecord)?[Self.usersOwnKey] as? [String] ?? []
+                reserved = written.contains(where: Self.isReservedName)
+            }
+            func write(_ lists: BundledThemesRecord) -> Bool {
+                guard let data = try? PropertyListSerialization.data(fromPropertyList: [Self.deliveredKey: lists.delivered, Self.usersOwnKey: lists.usersOwn],
+                                                                     format: .xml, options: 0) else { return false }
+                return (try? data.write(to: url, options: .atomic)) != nil
+            }
+            var beforehand: BundledThemesRecord?
+            guard let lists = deliverBundledThemes(from: bundled, delivered: record?.delivered, usersOwn: record?.usersOwn, beforeCopying: { planned in
+                guard write(planned) else { return false }
+                beforehand = planned
+                return true
+            }) else { return }
+            result = lists
+            // Once the record was written before the themes were copied, it is written again unless it has the lists now
+            // (a theme that could not be copied is taken out of it).
+            let unchanged = beforehand.map { $0 == lists } ?? (lists == record && !reserved)
+            if !unchanged { _ = write(lists) }
+        }
+        return result
+    }
+
+    /// Changes the record and makes, renames or moves to the Trash a theme (`action`, given the coordinator of the record)
+    /// in one coordinated write of the record, as the launch of another TeX2img writes it and Settings in another TeX2img
+    /// changes it: no one else changes the record or makes a theme under the name in between (TeXShop 6.00).
+    ///
+    /// A name the folder has had of TeX2img's themes is free again once TeX2img's theme was removed. The theme made under
+    /// it in Settings (added, imported or renamed to it, `added`) is the user's, so the name joins the names of the user's
+    /// own before the theme is made: the list and every later launch then take it as the user's. The name stays the user's
+    /// until the theme is renamed (not only in case) or moved to the Trash in Settings (`removed`), and is taken out once
+    /// that is done; a theme removed elsewhere leaves it the user's, so that TeX2img's is never put in its place. A
+    /// folder without a record has had the themes copied before there was a record. A record that is there but cannot be
+    /// read, or is a link, or is not as TeX2img writes it, is left alone, and nothing is done; nor when the record cannot
+    /// be written (also when it only has an old name to give up afterwards). The record is put back when the action fails.
+    /// The Lite and Dark themes stay TeX2img's. `keeps` says whether a theme is TeX2img's as the record now has it: such a
+    /// theme is neither renamed nor moved to the Trash.
+    func changeRecord(adding added: String?, removing removed: String?, keeps: ((String) -> Bool)? = nil,
+                      during action: (NSFileCoordinator) throws -> Void) throws {
+        let added = added.flatMap { Self.isReservedName($0) ? nil : $0 }
+        let leaving = removed
+        // A change of case only keeps the name the user's.
+        var removed = removed
+        if let added, let old = removed, Self.nameKey(added) == Self.nameKey(old) { removed = nil }
+        let title = added ?? leaving ?? ""
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var recorded = false
+        var recordError: Error?, actionError: Error?, coordinationError: NSError?
+        coordinator.coordinate(writingItemAt: bundledRecordURL, options: .forReplacing, error: &coordinationError) { url in
+            if (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink {
+                recordError = Self.error(.fileWriteNoPermission, title: title)
+                return
+            }
+            // Only a record that is not there is taken as missing: one that cannot be read (nor even looked at) stops it.
+            var original: Data?
+            do {
+                original = try Data(contentsOf: url)
+            } catch {
+                guard Self.errorIsMissingFile(error), Self.pathIsMissing(url) else { recordError = error; return }
+            }
+            var record: [String: Any] = [:]
+            if let original {
+                guard let understood = Self.understoodRecord(original) else {
+                    recordError = Self.error(.fileReadCorruptFile, title: title)
+                    return
+                }
+                record = understood
+            }
+            if let leaving, let keeps, keeps(leaving) {
+                recordError = Self.error(.fileWriteNoPermission, title: leaving)
+                return
+            }
+            if record[Self.deliveredKey] == nil { record[Self.deliveredKey] = Self.themesBeforeDelivery }
+            let delivered = record[Self.deliveredKey] as? [String] ?? []
+            let names = record[Self.usersOwnKey] as? [String] ?? []
+            var updated = names
+            if let added, !Self.names(updated, contain: added), Self.names(delivered, contain: added) { updated.append(added) }
+            func write(_ own: [String]) throws {
+                var changed = record
+                changed[Self.usersOwnKey] = own
+                try PropertyListSerialization.data(fromPropertyList: changed, format: .xml, options: 0).write(to: url, options: .atomic)
+            }
+            // An old name to give up afterwards needs a record that can be written: it is written now, before the action.
+            var wrote = false
+            if updated != names || removed.map({ Self.names(names, contain: $0) }) == true {
+                do { try write(updated) } catch { recordError = error; return }
+                wrote = true
+            }
+            recorded = true
+            do {
+                try action(coordinator)
+            } catch {
+                actionError = error
+                if wrote {
+                    if let original { try? original.write(to: url, options: .atomic) } else { try? FileManager.default.removeItem(at: url) }
+                }
+                return
+            }
+            // The old name is taken out once the theme is renamed or in the Trash: until then it is still the user's.
+            if let removed {
+                let kept = Self.removing(removed, from: updated)
+                if kept != updated { try? write(kept) }
+            }
+        }
+        if recorded {
+            if let actionError { throw actionError }
+            return
+        }
+        // Told as a failure to save the theme: the record is a hidden file of the folder.
+        let cause = (recordError ?? coordinationError) as NSError?
+        let code = cause.map { $0.domain == NSCocoaErrorDomain ? CocoaError.Code(rawValue: $0.code) : .fileWriteUnknown } ?? .fileWriteUnknown
+        var info: [String: Any] = [NSFilePathErrorKey: title]
+        if let cause { info[NSUnderlyingErrorKey] = cause }
+        throw CocoaError(code, userInfo: info)
     }
 }
 
@@ -729,6 +1040,11 @@ extension ThemeStore {
         var done = false
         var coordinationError: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { url in
+            // Whose the theme is, is read from the record now, before the theme: Settings records the name before it
+            // writes a theme under it, which waits for this. A theme of the user's own is not read at all. A record that
+            // cannot be read leaves the update for the next launch.
+            if bundledRecordIsUnreadable { return }
+            if isUsersOwn(theme) { done = true; return }
             for _ in 0..<5 {
                 guard let data = try? Data(contentsOf: url),
                       var colors = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? ThemeColors else { return }
@@ -745,7 +1061,9 @@ extension ThemeStore {
     /// Returns the last update done: every update after the given one, or the given one if a theme that is there could
     /// not be read or written, so that the update is tried again at the next launch. A theme that is not there, or is
     /// reached through a symbolic link, is left alone; so are renamed copies and the user's own themes, those with the
-    /// name of one of TeX2img's included.
+    /// name of one of TeX2img's included (told from the record as each theme is updated). Nothing is counted as done while
+    /// the folder cannot be reached or its record cannot be read; a theme that cannot be looked at is tried again at the
+    /// next launch, unless it is the user's (TeXShop 6.00).
     func updateBundledThemeColors(after update: Int) -> Int {
         let last = Self.bundledColorChanges.map(\.update).max() ?? update
         guard last > update else { return update }
@@ -753,10 +1071,18 @@ extension ThemeStore {
         for change in Self.bundledColorChanges where change.update > update && !themes.contains(change.theme) {
             themes.append(change.theme)
         }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              !bundledRecordIsUnreadable else { return update }
         var written = true
-        let usersOwn = bundledRecord?.usersOwn ?? []
-        for theme in themes where !Self.names(usersOwn, contain: theme) {
-            guard let url = url(forTitle: theme), FileManager.default.fileExists(atPath: url.path) else { continue }
+        for theme in themes {
+            guard let url = url(forTitle: theme) else { continue }
+            do {
+                _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            } catch {
+                if !Self.pathIsMissing(url) && !isUsersOwn(theme) { written = false }
+                continue
+            }
             if !updateBundledThemeFile(url, theme: theme, after: update) { written = false }
         }
         return written ? last : update

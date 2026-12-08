@@ -422,7 +422,7 @@ do {
     let savedRecord = try? Data(contentsOf: record)
     let savedOwn = try! Data(contentsOf: store.url(forTitle: "TransparentTheme")!)
     check(savedRecord != nil && themes.isBundled("TransparentTheme") && !themes.isChanged("TransparentTheme"), "TeX2img's TransparentTheme is TeX2img's, with a record of the folder")
-    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": ["transparenttheme"]], format: .xml, options: 0).write(to: record)
+    try! PropertyListSerialization.data(fromPropertyList: ["Delivered": ThemeStore.themesBeforeDelivery, "UsersOwn": ["transparenttheme"]], format: .xml, options: 0).write(to: record)
     var own = store.read(title: "TransparentTheme")!
     own["EditorText"] = [0.5, 0.5, 0.5, 1]
     try! store.write(own, title: "TransparentTheme")

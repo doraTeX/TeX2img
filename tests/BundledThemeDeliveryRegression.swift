@@ -73,7 +73,7 @@ let mine = try! PropertyListSerialization.data(fromPropertyList: ["Title": "mine
 // A folder made with all of TeX2img's themes: every theme counts as copied, nothing is written, nothing is the user's.
 var store = folder("new", with: names)
 var before = files(store)
-var lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
+var lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)!
 check(same(lists.delivered, names) && lists.usersOwn.isEmpty && files(store) == before, "a folder with all themes: \(lists)")
 
 // A folder of an earlier version: changed and removed themes stay so; the new ones are copied as they are.
@@ -82,7 +82,7 @@ var lite = store.read(title: "LiteTheme")!
 lite["EditorText"] = [0.1, 0.2, 0.3, 1]
 try! store.write(lite, title: "LiteTheme")
 let changed = data(store, "LiteTheme")
-lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
+lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)!
 check(same(lists.delivered, names) && lists.usersOwn.isEmpty, "an earlier folder: \(lists)")
 check(data(store, "Dracula") == nil, "an earlier folder: a removed theme is not brought back")
 check(data(store, "LiteTheme") == changed, "an earlier folder: a changed theme is not replaced")
@@ -96,7 +96,7 @@ try! mine.write(to: store.directory.appendingPathComponent("Extra.plist"))
 try! store.write(ThemeStore(directory: bundled).read(title: "Added (Dark)")!, title: "Added (Dark)")
 check(data(store, "Added (Dark)") != bundledData("Added (Dark)"), "the imported Added (Dark) is another file")
 let imported = data(store, "Added (Dark)")
-lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
+lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)!
 check(same(lists.usersOwn, ["Added", "Extra"]) && !ThemeStore.names(lists.delivered, contain: "Added")
       && !ThemeStore.names(lists.delivered, contain: "Extra") && ThemeStore.names(lists.delivered, contain: "Added (Dark)"),
       "themes of the user's own: \(lists)")
@@ -106,13 +106,13 @@ check(store.titles().count == names.count, "themes of the user's own: \(store.ti
 
 // A second run changes nothing.
 before = files(store)
-let again = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)
+let again = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)!
 check(again == lists && files(store) == before, "a second run changes something: \(again)")
 
 // A copied theme the user removed stays removed; a name the user's theme left is TeX2img's again.
 try! fm.removeItem(at: store.url(forTitle: "Added (Dark)")!)
 try! fm.removeItem(at: store.url(forTitle: "Extra")!)
-let third = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)
+let third = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)!
 check(data(store, "Added (Dark)") == nil, "a removed copy is not brought back")
 check(data(store, "Extra") == bundledData("Extra"), "TeX2img's theme is copied when the user's theme of that name is gone")
 check(same(third.usersOwn, ["Added"]) && ThemeStore.names(third.delivered, contain: "Extra"), "a name the user's theme left: \(third)")
@@ -120,15 +120,15 @@ check(same(third.usersOwn, ["Added"]) && ThemeStore.names(third.delivered, conta
 // A folder that cannot be written, then can.
 store = folder("locked", with: old)
 try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: store.directory.path)
-lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
+lists = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)!
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: store.directory.path)
 check(!newThemes.contains { ThemeStore.names(lists.delivered, contain: $0) } && lists.usersOwn.isEmpty, "a folder that cannot be written: \(lists)")
-lists = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)
+lists = store.deliverBundledThemes(from: bundled, delivered: lists.delivered, usersOwn: lists.usersOwn)!
 check(same(lists.delivered, names) && newThemes.allSatisfy { data(store, $0) != nil }, "the themes are copied once the folder can be written")
 
 // A folder that is not there is not made.
 store = ThemeStore(directory: work.appendingPathComponent("missing", isDirectory: true))
-_ = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)
+_ = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil)!
 _ = store.deliverBundledThemes(from: bundled)
 check(!fm.fileExists(atPath: store.directory.path), "a missing folder is made")
 
@@ -171,12 +171,176 @@ for (skip, kept) in [(["litetheme"], true), ([], false)] {
     var earlier = ThemeStore(directory: bundled).read(title: "LiteTheme")!
     earlier["SyntaxComment"] = [1.0, 0.0, 0.0, 1]
     try! store.write(earlier, title: "LiteTheme")
-    let record = try! PropertyListSerialization.data(fromPropertyList: ["Delivered": [String](), "UsersOwn": skip], format: .xml, options: 0)
+    let record = try! PropertyListSerialization.data(fromPropertyList: ["Delivered": ["LiteTheme"], "UsersOwn": skip], format: .xml, options: 0)
     try! record.write(to: store.directory.appendingPathComponent(ThemeStore.bundledRecordName))
     let written = data(store, "LiteTheme")
     _ = store.updateBundledThemeColors(after: 1)
     check((data(store, "LiteTheme") == written) == kept, "the color update with \(skip) as the user's: kept \(!kept)")
 }
+
+// A theme made in Settings under the name of a theme of TeX2img's that was removed is the user's: the name joins the
+// names of the user's own before the theme is made, until the theme is renamed or moved to the Trash in Settings. A theme
+// removed elsewhere leaves the name the user's, so that TeX2img's is never put in its place (TeXShop f92df0031 to
+// 562aa6f6b).
+func record(_ store: ThemeStore) -> [String: [String]]? {
+    (try? Data(contentsOf: store.bundledRecordURL)).flatMap { (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: [String]] }
+}
+func writeRecord(_ store: ThemeStore, _ lists: [String: Any]) {
+    try! PropertyListSerialization.data(fromPropertyList: lists, format: .xml, options: 0).write(to: store.bundledRecordURL)
+}
+let colorsOfMine: ThemeColors = ["EditorText": [0.1, 0.2, 0.3, 1]]
+store = folder("settings", with: old.filter { $0 != "Dracula" })
+_ = store.deliverBundledThemes(from: bundled)
+check(record(store)?["UsersOwn"] == [], "settings: no names of the user's own at first")
+let made = try! store.add(colorsOfMine, title: "dracula")
+check(made == "dracula" && store.isUsersOwn("Dracula") && record(store)?["UsersOwn"] == ["dracula"], "a theme added under a removed name is the user's: \(String(describing: record(store)))")
+_ = store.deliverBundledThemes(from: bundled)
+check(store.existingTitle(for: "Dracula") == "dracula" && data(store, "dracula") != bundledData("Dracula") && store.isUsersOwn("DRACULA"),
+      "a launch keeps the theme the user's")
+// Removed elsewhere: the name stays the user's, and TeX2img's theme is not copied again.
+try! fm.removeItem(at: store.url(forTitle: "dracula")!)
+_ = store.deliverBundledThemes(from: bundled)
+check(store.isUsersOwn("Dracula") && store.existingTitle(for: "Dracula") == nil, "a theme removed elsewhere leaves its name the user's")
+// Imported and then renamed: the name is the user's until the rename is done; a change of case only keeps it.
+let importFile = work.appendingPathComponent("Dracula.plist")
+try! PropertyListSerialization.data(fromPropertyList: colorsOfMine, format: .xml, options: 0).write(to: importFile)
+check(try! store.importFile(at: importFile) == "Dracula" && store.isUsersOwn("Dracula"), "an imported theme under a removed name is the user's")
+try! store.rename("Dracula", to: "DRACULA")
+check(store.isUsersOwn("Dracula") && data(store, "DRACULA") != nil, "a change of case keeps the name the user's: \(String(describing: record(store)))")
+try! store.rename("DRACULA", to: "My Colors")
+check(!store.isUsersOwn("Dracula") && record(store)?["UsersOwn"] == [], "a rename gives the old name up: \(String(describing: record(store)))")
+try! store.rename("My Colors", to: "Dracula")
+check(store.isUsersOwn("Dracula"), "a theme renamed to a removed name is the user's")
+// The move to the Trash, as trash(_:keeps:) makes it, without putting a file into the Trash of the user.
+let trashURL = store.url(forTitle: "Dracula")!
+try! store.changeRecord(adding: nil, removing: "Dracula") { _ in try fm.removeItem(at: trashURL) }
+check(!store.isUsersOwn("Dracula") && data(store, "Dracula") == nil, "a theme moved to the Trash gives its name up")
+_ = store.deliverBundledThemes(from: bundled)
+check(data(store, "Dracula") == nil, "TeX2img's theme is not copied again after the Trash")
+// Another name, and a theme of TeX2img's that is there, are not recorded; the Lite and Dark themes stay TeX2img's.
+_ = try! store.add(colorsOfMine, title: "Something Else")
+check(record(store)?["UsersOwn"] == [], "a name TeX2img never had is not recorded")
+try! fm.removeItem(at: store.url(forTitle: ThemeStore.defaultLightTitle)!)
+_ = try! store.add(colorsOfMine, title: ThemeStore.defaultLightTitle)
+check(record(store)?["UsersOwn"] == [] && !store.isUsersOwn(ThemeStore.defaultLightTitle), "the Lite theme stays TeX2img's")
+// A theme of TeX2img's, as the record has it at that moment, is neither renamed nor moved to the Trash.
+let isTeX2imgs = { (title: String) in ThemeStore.names(old, contain: title) && !store.isUsersOwn(title) }
+check((try? store.rename("LiteTheme", to: "Other", keeps: isTeX2imgs)) == nil && data(store, "LiteTheme") != nil, "TeX2img's theme is not renamed")
+check((try? store.changeRecord(adding: nil, removing: "LiteTheme", keeps: isTeX2imgs) { _ in try fm.removeItem(at: store.url(forTitle: "LiteTheme")!) }) == nil
+      && data(store, "LiteTheme") != nil, "TeX2img's theme is not moved to the Trash")
+// A move to the Trash that fails keeps the name the user's.
+_ = try! store.add(colorsOfMine, title: "Dracula")
+check((try? store.changeRecord(adding: nil, removing: "Dracula") { _ in throw CocoaError(.fileWriteNoPermission) }) == nil && store.isUsersOwn("Dracula"),
+      "a move to the Trash that fails keeps the name the user's")
+try! fm.removeItem(at: store.url(forTitle: "Dracula")!)
+try! store.changeRecord(adding: nil, removing: "Dracula") { _ in }
+// An action that fails puts the record back as it was.
+let before6 = try? Data(contentsOf: store.bundledRecordURL)
+check((try? store.rename("Gone", to: "Dracula")) == nil && (try? Data(contentsOf: store.bundledRecordURL)) == before6 && !store.isUsersOwn("Dracula"),
+      "a rename that fails leaves the record as it was")
+// A folder without a record: the record written has the themes copied before as copied.
+store = folder("settings-norecord", with: old.filter { $0 != "Manteuffel" })
+_ = try! store.add(colorsOfMine, title: "Manteuffel")
+check(record(store).map { Set($0["Delivered"] ?? []) == Set(old) && $0["UsersOwn"] == ["Manteuffel"] } == true,
+      "a folder without a record: \(String(describing: record(store)))")
+try! fm.removeItem(at: store.bundledRecordURL)
+try! fm.removeItem(at: store.url(forTitle: "Manteuffel")!)
+check((try? store.rename("Ghost", to: "Manteuffel")) == nil && !fm.fileExists(atPath: store.bundledRecordURL.path),
+      "a rename that fails in a folder without a record leaves none")
+
+// A record that cannot be read, or is not as TeX2img writes it, is held: no name but the Lite and Dark themes is
+// TeX2img's, nothing is copied or recorded, Settings makes no theme, and the color updates wait (TeXShop 45ebf20c7 to
+// 74a24c625).
+let goodRecord = try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": [String]()], format: .xml, options: 0)
+var held: [(String, Data)] = [
+    ("not a property list", Data("garbage".utf8)),
+    ("binary", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": [String]()], format: .binary, options: 0)),
+    ("another key", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": [String](), "Other": 1], format: .xml, options: 0)),
+    ("no list of the user's own", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names], format: .xml, options: 0)),
+    ("a name a file cannot have", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": ["a/b"]], format: .xml, options: 0)),
+    ("a noncharacter", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": ["a" + String(Unicode.Scalar(0xFDD0)!)]], format: .xml, options: 0)),
+    ("a name too long", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": names, "UsersOwn": [String(repeating: "あ", count: 250)]], format: .xml, options: 0)),
+    ("not a list", try! PropertyListSerialization.data(fromPropertyList: ["Delivered": "LiteTheme", "UsersOwn": [String]()], format: .xml, options: 0)),
+    ("followed by more", goodRecord + Data("<plist/>".utf8)),
+]
+let goodText = String(data: goodRecord, encoding: .utf8)!
+held.append(("a key given twice", Data(goodText.replacingOccurrences(of: "<key>UsersOwn</key>", with: "<key>UsersOwn</key>\n\t<array/>\n\t<key >UsersOwn</key>").utf8)))
+check(ThemeStore.understoodRecord(goodRecord) != nil, "a record as TeX2img writes it is understood")
+check(ThemeStore.understoodRecord(try! PropertyListSerialization.data(fromPropertyList: ["UsersOwn": ["X"]], format: .xml, options: 0)) != nil,
+      "a record without a Delivered list is understood")
+for (label, bytes) in held {
+    store = folder("held-\(label)", with: old.filter { $0 != "Dracula" })
+    var lite = store.read(title: "LiteTheme")!
+    lite["SyntaxComment"] = [1.0, 0.0, 0.0, 1]
+    try! store.write(lite, title: "LiteTheme")
+    try! bytes.write(to: store.bundledRecordURL)
+    let files0 = files(store)
+    check(store.bundledRecordIsUnreadable && store.isUsersOwn("LiteTheme") && store.isUsersOwn("Added")
+          && !store.isUsersOwn(ThemeStore.defaultLightTitle) && !store.isUsersOwn(ThemeStore.defaultDarkTitle), "\(label): every name may be the user's")
+    check(store.deliverBundledThemes(from: bundled) == nil && files(store) == files0, "\(label): nothing is copied or written")
+    check(store.updateBundledThemeColors(after: 1) == 1 && files(store) == files0, "\(label): the color updates wait")
+    check((try? store.add(colorsOfMine, title: "Dracula")) == nil && files(store) == files0, "\(label): Settings makes no theme")
+}
+// Nothing is counted as done while the record cannot be read, even with no theme to update in the folder; nor while the
+// folder is not there.
+store = folder("held-empty", with: [])
+try! Data("garbage".utf8).write(to: store.bundledRecordURL)
+check(store.updateBundledThemeColors(after: 1) == 1, "the color updates wait for a record that can be read")
+check(ThemeStore(directory: work.appendingPathComponent("no-folder", isDirectory: true)).updateBundledThemeColors(after: 1) == 1,
+      "the color updates wait for the folder")
+// A record that is a link is held too, even when its target can be read, and is never written.
+store = folder("held-link", with: old)
+let target = work.appendingPathComponent("record-target.plist")
+try! goodRecord.write(to: target)
+try! fm.createSymbolicLink(at: store.bundledRecordURL, withDestinationURL: target)
+check(store.bundledRecordIsUnreadable && store.deliverBundledThemes(from: bundled) == nil && (try? Data(contentsOf: target)) == goodRecord
+      && data(store, "Added") == nil, "a record that is a link is held")
+check((try? store.add(colorsOfMine, title: "Mine")) == nil
+      && (try? fm.attributesOfItem(atPath: store.bundledRecordURL.path)[.type] as? FileAttributeType) == .typeSymbolicLink, "a link is not written over")
+// A record without a Delivered list: a name not in it is not taken as unsorted. A name not in the Delivered list of a
+// record is (a launch has not written it down yet).
+store = folder("record-lists", with: old)
+writeRecord(store, ["UsersOwn": ["Extra"]])
+check(!store.bundledRecordIsUnreadable && store.isUsersOwn("extra") && !store.isUsersOwn("Added"), "a record without a Delivered list")
+writeRecord(store, ["Delivered": old, "UsersOwn": [String]()])
+check(store.isUsersOwn("Added") && !store.isUsersOwn("LiteTheme"), "a name a launch has not sorted is the user's")
+// The Lite and Dark themes recorded as the user's are TeX2img's, and a launch writes them out.
+writeRecord(store, ["Delivered": names, "UsersOwn": [ThemeStore.defaultDarkTitle, "Extra"]])
+check(!store.isUsersOwn(ThemeStore.defaultDarkTitle), "the Dark theme stays TeX2img's")
+_ = store.deliverBundledThemes(from: bundled)
+check(record(store)?["UsersOwn"] == ["Extra"], "a launch writes the Dark theme out of the user's names: \(String(describing: record(store)))")
+
+// Names are compared as the folder compares them, by Unicode case folding: the long s and s, ß and ss (TeXShop 5f24428f2).
+check(ThemeStore.names(["Maſs"], contain: "MASS") && ThemeStore.names(["Straße"], contain: "STRASSE") && ThemeStore.names(["É"], contain: "e\u{301}"),
+      "names compared by case folding")
+
+// The names of the themes to copy are written into the record before they are copied; when that cannot be done, none
+// is copied (TeXShop 505321cbe).
+store = folder("before-copying", with: old)
+var planned: BundledThemesRecord?
+let copied = store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil) { lists in
+    planned = lists
+    return newThemes.allSatisfy { data(store, $0) == nil }
+}
+check(planned.map { same($0.delivered, names) } == true && copied == planned, "the names are planned before copying: \(String(describing: planned))")
+store = folder("cannot-record", with: old)
+check(store.deliverBundledThemes(from: bundled, delivered: nil, usersOwn: nil, beforeCopying: { _ in false }) == nil
+      && newThemes.allSatisfy { data(store, $0) == nil }, "nothing is copied when the record cannot be written")
+// A record that is a folder cannot be written: the launch copies nothing.
+store = folder("record-folder", with: old)
+try! fm.createDirectory(at: store.bundledRecordURL, withIntermediateDirectories: false)
+check(store.deliverBundledThemes(from: bundled) == nil && newThemes.allSatisfy { data(store, $0) == nil }, "a record that is a folder")
+// A theme that cannot be looked at is not taken as gone (TeXShop 5b15c2e9a): a name of the user's own whose file is
+// behind a folder that cannot be gone through stays the user's.
+check(ThemeStore.pathIsMissing(work.appendingPathComponent("nothing-here.plist")), "a path where nothing is")
+let closed = work.appendingPathComponent("closed", isDirectory: true)
+try! fm.createDirectory(at: closed, withIntermediateDirectories: false)
+try! fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed.path)
+check(!ThemeStore.pathIsMissing(closed.appendingPathComponent("theme.plist")), "a file in a folder that cannot be gone through is not missing")
+try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path)
+let away = work.appendingPathComponent("away-link", isDirectory: true)
+try! fm.createSymbolicLink(at: away, withDestinationURL: work.appendingPathComponent("not-there", isDirectory: true))
+check(!ThemeStore.pathIsMissing(away.appendingPathComponent("theme.plist")), "a file behind a link whose target is away is not missing")
 
 if failures == 0 { print("PASS: themes added to TeX2img reach earlier folders, and themes of the user's own with their names are kept") }
 exit(failures == 0 ? 0 : 1)
