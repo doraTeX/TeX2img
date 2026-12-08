@@ -31,6 +31,8 @@ SOURCES = [
 
 # Mistakes the test must catch: name, (old, new) in the controller.
 MUTATIONS = {
+    # A character of several code points shows its text as a name again, without the gray label around it.
+    "no-tag": ("var parts: [NSView] = [described ? name : tag(around: name)]", "var parts: [NSView] = [name]"),
     # Control characters lose their names: TAB is "<control-0009>".
     "no-control-names": ('    if let pictureName, pictureName.hasPrefix("SYMBOL FOR ") { return String(pictureName.dropFirst("SYMBOL FOR ".count)) }\n', ""),
     # C1 controls are "Unknown" instead of ICU's label.

@@ -335,7 +335,7 @@ for (c, name) in [(0x00, "NULL"), (0x1B, "ESCAPE"), (0x7F, "DELETE"), (0x85, "<c
 // One character of several code points. A variation sequence or an emoji modifier keeps the table of its base,
 // with what the second code point does; others list their code points.
 func consisting(_ n: Int) -> String {
-    String(format: localized("<a character consisting of %1$@ code points>"), SelectionCounting.formattedNumber(n), Int32(n))
+    String(format: localized("A character consisting of %1$@ code points"), SelectionCounting.formattedNumber(n), Int32(n))
 }
 let multiples: [(name: String, text: String, title: String, codePoint: String?, rows: [String])] = [
     ("variation", "葛\u{E0100}", "CJK UNIFIED IDEOGRAPH-845B (\(localized("Variant")))", "U+845B",
@@ -362,6 +362,10 @@ for multiple in multiples {
     let controller = info(multiple.text)
     let root = controller.view
     expect(root, place, "name", multiple.title)
+    // A character of several code points says so in a gray label, not as a name; a named one stands alone.
+    if let name = view("name", in: root) {
+        check((name.superview?.identifier?.rawValue == "name.tag") == (multiple.codePoint == nil), "\(place): the name is in the gray label wrongly")
+    }
     expect(root, place, "codePoint", multiple.codePoint)
     check(multiple.codePoint != nil || view("block", in: root) == nil, "\(place): a table for a character of several code points")
     for (r, row) in multiple.rows.enumerated() {
@@ -578,9 +582,9 @@ check(view("scalar.63.codePoint", in: longCombining.view) != nil && view("scalar
       "\(language): the long combining sequence does not list 64 code points")
 expect(longCombining.view, "\(language) long combining sequence", "scalars.more", more(1234 - 64))
 expectSelectable(longCombining.view, "\(language) long combining sequence", "scalars.more", true)
-check(more(1234 - 64) == (japanese ? "…ほか\(SelectionCounting.formattedNumber(1170))個のコードポイント"
+check(more(1234 - 64) == (japanese ? "…ほか\(SelectionCounting.formattedNumber(1170))個の符号位置"
                                    : "… and \(SelectionCounting.formattedNumber(1170)) more code points")
-      && more(1) == (japanese ? "…ほか1個のコードポイント" : "… and 1 more code point"), "the row of more code points: \(more(1170)), \(more(1))")
+      && more(1) == (japanese ? "…ほか1個の符号位置" : "… and 1 more code point"), "the row of more code points: \(more(1170)), \(more(1))")
 for count in [64, 65] {
     let limit = info("a" + String(repeating: "\u{0301}", count: count - 1))
     expect(limit.view, "\(language) a character of \(count) code points", "scalars.more", count == 65 ? more(1) : nil)
@@ -590,8 +594,8 @@ for count in [64, 65] {
 func countsLine(_ c: Int, _ w: Int, _ l: Int) -> String {
     countsText(MyGlyphPopoverController.Counts(characters: c, words: w, lines: l))
 }
-let plurals = japanese ? ["1文字，1単語，1行", "2文字，1単語，3行", "<2個のコードポイントからなる文字>"]
-                       : ["1 character, 1 word, 1 line", "2 characters, 1 word, 3 lines", "<a character consisting of 2 code points>"]
+let plurals = japanese ? ["1文字，1単語，1行", "2文字，1単語，3行", "2個の符号位置からなる文字"]
+                       : ["1 character, 1 word, 1 line", "2 characters, 1 word, 3 lines", "A character consisting of 2 code points"]
 check([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)] == plurals,
       "the plural forms: \([countsLine(1, 1, 1), countsLine(2, 1, 3), consistingText(2)])")
 check(countsLine(1234, 0, 1).hasPrefix(SelectionCounting.formattedNumber(1234)), "the numbers are grouped: \(countsLine(1234, 0, 1))")

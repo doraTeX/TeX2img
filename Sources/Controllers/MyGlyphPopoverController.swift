@@ -89,6 +89,11 @@ private enum Info {
     static let badgeRadius: CGFloat = 4
     static let badgeHorizontalPadding: CGFloat = 5
     static let badgeVerticalPadding: CGFloat = 1
+    /// The gray label that stands in place of the name of a character made of several code points, and its size of text.
+    static let tagRadius: CGFloat = 6
+    static let tagHorizontalPadding: CGFloat = 8
+    static let tagVerticalPadding: CGFloat = 3
+    static let tagTextSize: CGFloat = 13
 
     static var tableFont: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
     static var codeFont: NSFont { .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
@@ -279,7 +284,7 @@ func countsText(_ counts: MyGlyphPopoverController.Counts) -> String {
 }
 
 func consistingText(_ count: Int) -> String {
-    let consistingFormat = NSLocalizedString("<a character consisting of %1$@ code points>",
+    let consistingFormat = NSLocalizedString("A character consisting of %1$@ code points",
                                              comment: "Character Info: the name line of a character made of several code points")
     return String(format: consistingFormat, locale: countsLocale(), SelectionCounting.formattedNumber(count), Int32(clamping: count))
 }
@@ -716,6 +721,14 @@ private final class InfoBadge: NSView {
     }
 }
 
+/// A gray rounded label: says what a character is where it has no name, so that it is not read as a name.
+private final class InfoTag: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.quaternaryLabelColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: Info.tagRadius, yRadius: Info.tagRadius).fill()
+    }
+}
+
 /// Lets the text of a label be selected and copied: names, code points and values, not headings.
 @discardableResult
 private func infoCopyable(_ field: NSTextField) -> NSTextField {
@@ -909,10 +922,12 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
             }
         } else {
             nameText = consistingText(codePoints.count)
+            name.font = .systemFont(ofSize: Info.tagTextSize)
+            name.textColor = .secondaryLabelColor
         }
-        setInfoText(name, nameText, width: Info.columnWidth)
+        setInfoText(name, nameText, width: described ? Info.columnWidth : Info.columnWidth - 2 * Info.tagHorizontalPadding)
 
-        var parts: [NSView] = [name]
+        var parts: [NSView] = [described ? name : tag(around: name)]
         if described && hasBinaryProperty(base, UCHAR_DEPRECATED) { parts.append(deprecatedBadge()) }
         if described { parts.append(tableOfCodePoint(base, prefix: "", width: Info.columnWidth, includingVersion: true)) }
         if codePoints.count > 1 { parts.append(listOfCodePoints(codePoints)) }
@@ -922,6 +937,21 @@ final class MyGlyphPopoverController: NSViewController, NSLayoutManagerDelegate 
                                        minimumBox: Info.glyphBoxMinimum, maximumBox: Info.glyphBoxMaximum)
         glyph.identifier = NSUserInterfaceItemIdentifier("glyph")
         return infoStack(.horizontal, .top, Info.glyphGap, [glyph, column])
+    }
+
+    /// The gray label around the text of a character made of several code points, in place of a name.
+    private func tag(around text: NSTextField) -> NSView {
+        let tag = InfoTag(frame: .zero)
+        tag.translatesAutoresizingMaskIntoConstraints = false
+        tag.identifier = NSUserInterfaceItemIdentifier("name.tag")
+        tag.addSubview(text)
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: tag.leadingAnchor, constant: Info.tagHorizontalPadding),
+            tag.trailingAnchor.constraint(equalTo: text.trailingAnchor, constant: Info.tagHorizontalPadding),
+            text.topAnchor.constraint(equalTo: tag.topAnchor, constant: Info.tagVerticalPadding),
+            tag.bottomAnchor.constraint(equalTo: text.bottomAnchor, constant: Info.tagVerticalPadding),
+        ])
+        return tag
     }
 
     private func deprecatedBadge() -> NSView {
