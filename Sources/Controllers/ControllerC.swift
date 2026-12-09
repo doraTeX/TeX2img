@@ -155,7 +155,7 @@ class ControllerC: NSObject, OutputController {
     }
 
     func showExtensionError() {
-        UtilityC.printStdErr("tex2img: [Error] The extention of output file must be either eps/pdf/jpg/png/gif/tiff/bmp/svg.\n")
+        UtilityC.printStdErr("tex2img: [Error] The extension of output file must be either eps/pdf/jpg/png/gif/tiff/bmp/svg.\n")
     }
 
     func showFileFormatError(_ aPath: String) {

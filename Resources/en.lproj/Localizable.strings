@@ -34,19 +34,15 @@
 "compileErrorMsg" = "A TeX compile error occurred.\nCheck errors in the source code.\nIf there are no errors in the source, check the encoding in Settings.";
 "imageSizeErrorMsg" = "An image format error occurred.\nThe image size may be too large.\nTry lower the resolution level.";
 "initSettingsMsg" = "Initial Settings";
-"setPathMsg1" = "Automatic engine settings: ";
-"setPathMsg2" = "(editable in Settings)";
 "autoDetectionResult" = "Auto Detection Result";
-"setPathMsg3" = "";
-"extensionErrMsg" = "The extention must be eps/pdf/svg/svgz/jpg/png/gif/tiff/bmp.";
+"extensionErrMsg" = "The extension must be eps/pdf/svg/svgz/jpg/png/gif/tiff/bmp.";
 "emptyProfileNameErrMsg" = "Enter the name of the new profile.";
 "profileOverwriteMsg" = "A profile of the same name already exists. Do you want to replace it?";
 "overwriteContentsWarningMsg" = "Current contents including preamble will be replaced.\nDo you really want to continue?";
 "cannotReadErrorMsg" = "Failed to read the file.\n%@";
 "cannotWriteErrorMsg" = "Failed to write the file.\n%@";
 "saveCurrentPreambleAsTemplate" = "Save current preamble as a template";
-"restoreTemplatesConfirmationMsg" = "Default templates will be retored.\nThe existing ones will be overwritten.\nDo you really want to continue?";
-"restoreColorsConfirmationMsg" = "All color settings for %@ will revert back to default state.\nDo you really want to continue?";
+"restoreTemplatesConfirmationMsg" = "Default templates will be restored.\nThe existing ones will be overwritten.\nDo you really want to continue?";
 "doesNotContainSource" = "This image does not contain any source information.";
 "errorsIgnoredWarning" = "Some errors were ignored.\nThe result may be different from what you expected.\nModification of the source is recommended.";
 "pageSkippedWarning" = "Page %@ was empty and it was skipped.";
@@ -107,17 +103,11 @@
 
 /* Settings window */
 "General" = "General";
-"General summary" = "Set up launching, updates, the command line tool and settings profiles.";
 "Image" = "Image";
-"Image summary" = "Set up margins, page size, resolution, background and format-specific output.";
 "Conversion" = "Conversion";
-"Conversion summary" = "Set up the TeX and Ghostscript programs, compilation and encodings.";
 "After Generation" = "After Generation";
-"After Generation summary" = "Set up notifications, previews and passing generated files to other applications.";
 "Editor" = "Editor";
-"Editor summary" = "Set up how the source is shown and typed, matching brackets and invisible characters.";
 "Appearance" = "Themes";
-"Appearance summary" = "Choose and edit color themes.";
 "Search Settings" = "Search Settings";
 "Settings Categories" = "Settings Categories";
 "Settings results: %ld" = "%ld results";
@@ -132,11 +122,9 @@
 "Command Line Tool" = "Command Line Tool";
 "Settings Profiles" = "Settings Profiles";
 "Saved settings" = "Saved settings";
-"Save the current settings under a name and load them later." = "Save the current settings under a name and load them later.";
 "Manage Profiles…" = "Manage Profiles…";
 "Margins" = "Margins";
 "Unit" = "Unit";
-"Vector images always use bp (big point)." = "Vector images always use bp (big point).";
 "Top" = "Top";
 "Bottom" = "Bottom";
 "Left" = "Left";
@@ -158,7 +146,7 @@
 "Delay between frames" = "Delay between frames";
 "sec" = "sec";
 "Loop count" = "Loop count";
-"0 repeats forever." = "0 repeats forever.";
+"0 = forever" = "0 = forever";
 "Programs" = "Programs";
 "DVI driver" = "DVI driver";
 "Detect programs for" = "Detect programs for";
@@ -177,7 +165,6 @@
 "Quality (recommended)" = "Quality (recommended)";
 "Speed" = "Speed";
 "Work in the folder of the input file" = "Work in the folder of the input file";
-"When a source file is used as input." = "When a source file is used as input.";
 "Results" = "Results";
 "Send a notification" = "Send a notification";
 "Show the output window" = "Show the output window";
@@ -195,9 +182,7 @@
 "EPS is recommended." = "EPS is recommended.";
 "Ungroup after placing" = "Ungroup after placing";
 "Permission to control other applications" = "Permission to control other applications";
-"Pasting and placing need this permission." = "Pasting and placing need this permission.";
 "Permission to send keystrokes" = "Permission to send keystrokes";
-"Pasting needs this permission too." = "Pasting needs this permission too.";
 "Open System Settings…" = "Open System Settings…";
 "Display" = "Display";
 "Font" = "Font";
@@ -212,7 +197,6 @@
 "Command completion key keywords" = "Off Disable Disabled Turn off";
 "Syntax Highlighting" = "Syntax Highlighting";
 "Treat @ as part of command names" = "Treat @ as part of command names";
-"As after \\makeatletter." = "As after \\makeatletter.";
 "Highlight fullwidth letters and symbols" = "Highlight fullwidth letters and symbols";
 "Matching Brackets" = "Matching Brackets";
 "Brackets to match" = "Brackets to match";
@@ -273,8 +257,8 @@
 "Restore" = "Restore";
 "Restore the original colors of “%@”?" = "Restore the original colors of “%@”?";
 "The theme “%@” already exists. Replace it?" = "The theme “%@” already exists. Replace it?";
-"The theme could not be saved. Its last saved colors have been restored." = "The theme could not be saved. Its last saved colors have been restored.";
-"The new theme could not be saved. The original theme is unchanged." = "The new theme could not be saved. The original theme is unchanged.";
+"The theme could not be saved." = "The theme could not be saved.";
+"The new theme could not be saved." = "The new theme could not be saved.";
 "Choose another theme name. Names beginning with a dot, path separators, control characters, and symbolic links are not allowed." = "Choose another theme name. Names beginning with a dot, path separators, control characters, and symbolic links are not allowed.";
 "Previous Light Mode Colors" = "Previous Light Mode Colors";
 "Previous Dark Mode Colors" = "Previous Dark Mode Colors";
@@ -282,7 +266,6 @@
 
 /* Keyboard shortcuts */
 "Keyboard" = "Keyboard";
-"Keyboard summary" = "Set up command completion and the shortcuts of menu commands.";
 "Command Completion" = "Command Completion";
 "Menu Shortcuts" = "Menu Shortcuts";
 "Search by Function" = "Search by Function";

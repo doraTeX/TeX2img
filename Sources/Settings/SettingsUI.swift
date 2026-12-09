@@ -392,16 +392,13 @@ enum SettingsUI {
         return row
     }
 
-    static func header(title: String, summary: String, symbol: String, color: NSColor) -> NSView {
+    static func header(title: String, symbol: String, color: NSColor) -> NSView {
         let card = SettingsCardView()
         card.identifier = NSUserInterfaceItemIdentifier("category.header")
         let tile = SettingsIconView(symbolName: symbol, color: color, size: 44)
         let name = NSTextField(wrappingLabelWithString: title)
         name.font = .boldSystemFont(ofSize: 15)
-        let description = NSTextField(wrappingLabelWithString: summary)
-        description.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        description.textColor = .secondaryLabelColor
-        for view in [tile, name, description] as [NSView] {
+        for view in [tile, name] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -413,11 +410,8 @@ enum SettingsUI {
             tile.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -14),
             name.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
             name.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-            name.topAnchor.constraint(equalTo: tile.topAnchor, constant: 3),
-            description.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            description.trailingAnchor.constraint(equalTo: name.trailingAnchor),
-            description.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 3),
-            description.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -14),
+            name.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
+            name.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -14),
             height,
         ])
         return card

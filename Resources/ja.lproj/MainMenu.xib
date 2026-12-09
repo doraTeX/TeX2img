@@ -677,7 +677,7 @@ DQ
                             </subviews>
                         </view>
                     </box>
-                    <box autoresizesSubviews="NO" fixedFrame="YES" borderType="line" title="出力画像ファイル名（拡張子：.eps / .pdf / .svg / .svgz / .jpg / .png / .gif / .tiff / .bmp）" translatesAutoresizingMaskIntoConstraints="NO" id="460">
+                    <box autoresizesSubviews="NO" fixedFrame="YES" borderType="line" title="出力画像ファイル名" translatesAutoresizingMaskIntoConstraints="NO" id="460">
                         <rect key="frame" x="11" y="56" width="520" height="59"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxY="YES"/>
                         <view key="contentView" id="q8b-pt-6Ls">

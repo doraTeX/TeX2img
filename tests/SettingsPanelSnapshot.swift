@@ -243,14 +243,12 @@ func permissionRow(_ action: Selector) -> (buttons: Int, texts: [String]) {
 }
 let automationRow = permissionRow(#selector(ControllerG.openSystemPreferencePane(_:)))
 let accessibilityRow = permissionRow(#selector(ControllerG.openAccessibilityPreferencePane(_:)))
-check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedString("Permission to control other applications", comment: ""))
-      && automationRow.texts.contains(NSLocalizedString("Pasting and placing need this permission.", comment: "")),
+check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedString("Permission to control other applications", comment: "")),
       "the Automation row: \(automationRow)")
-check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: ""))
-      && accessibilityRow.texts.contains(NSLocalizedString("Pasting needs this permission too.", comment: "")),
+check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: "")),
       "the Accessibility row: \(accessibilityRow)")
 
-// Every label of the cards and the summary of each category show their whole text, at the default width and at the
+// Every label of the cards and the title of each category show their whole text, at the default width and at the
 // narrowest the window allows (TeXShop 6.00): a one-line label is as wide as its text, a wrapping one as tall. Labels that are meant to truncate, and the lists, are left out.
 for width in [settings.minimumContentWidth + SettingsWindowController.sidebarWidth - SettingsWindowController.sidebarMinimumWidth,
               settings.minimumContentWidth] {
@@ -265,7 +263,7 @@ for width in [settings.minimumContentWidth + SettingsWindowController.sidebarWid
             let place = "\(category.identifier) at \(width): “\(label.stringValue)”"
             if cell.wraps {
                 // Measured as the same text wraps in a label of its own, so that a label cut to fewer lines is found
-                // (the category summary included, TeXShop 6.00).
+                // (TeXShop 6.00).
                 let measure = NSTextField(wrappingLabelWithString: label.stringValue)
                 measure.font = label.font
                 let needed = measure.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: .greatestFiniteMagnitude)).height

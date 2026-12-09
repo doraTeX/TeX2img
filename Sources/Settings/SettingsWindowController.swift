@@ -4,7 +4,6 @@ import AppKit
 struct SettingsCategory {
     let identifier: String
     let title: String
-    let summary: String
     let symbol: String
     let color: NSColor
     /// Leaves a gap above this category in the sidebar.
@@ -367,7 +366,6 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         cell.addSubview(icon)
         cell.addSubview(label)
         cell.textField = label
-        cell.toolTip = category.summary
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),

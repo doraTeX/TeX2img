@@ -47,14 +47,14 @@ extension ControllerG {
                 SettingsUI.row("tex2img", SettingsUI.hstack([cuiToolStatusView, cuiToolStatusTextField, cuiToolInstallButton], spacing: 6)),
             ]),
             SettingsUI.group(label("Settings Profiles"), [
-                SettingsUI.row(label("Saved settings"), note: label("Save the current settings under a name and load them later."),
+                SettingsUI.row(label("Saved settings"),
                                SettingsUI.makeButton(label("Manage Profiles…"), target: self, action: #selector(showProfilesWindow(_:)))),
             ]),
         ])
 
         // MARK: Image
         unitPopUp = SettingsUI.makePopUp([("px", 1), ("bp", 2)])
-        var marginRows = [SettingsUI.row(label("Unit"), note: label("Vector images always use bp (big point)."), unitPopUp)]
+        var marginRows = [SettingsUI.row(label("Unit"), unitPopUp)]
         (topMarginTextField, topMarginStepper) = numberPair(label("Margins") + " (" + label("Top") + ")", min: 0, max: 1000)
         (bottomMarginTextField, bottomMarginStepper) = numberPair(label("Margins") + " (" + label("Bottom") + ")", min: 0, max: 1000)
         (leftMarginTextField, leftMarginStepper) = numberPair(label("Margins") + " (" + label("Left") + ")", min: 0, max: 1000)
@@ -77,7 +77,7 @@ extension ControllerG {
         (delayTextField, delayStepper) = numberPair(label("Delay between frames"), min: 0, max: 9999, fraction: 3, increment: 0.1)
         (loopCountTextField, loopCountStepper) = numberPair(label("Loop count"), min: 0, max: 9999)
         let delayRow = SettingsUI.row(label("Delay between frames"), SettingsUI.numberAccessory(field: delayTextField, stepper: delayStepper, unit: label("sec")), indent: 1)
-        let loopRow = SettingsUI.row(label("Loop count"), note: label("0 repeats forever."), SettingsUI.numberAccessory(field: loopCountTextField, stepper: loopCountStepper, unit: nil), indent: 1)
+        let loopRow = SettingsUI.row(label("Loop count"), note: label("0 = forever"), SettingsUI.numberAccessory(field: loopCountTextField, stepper: loopCountStepper, unit: nil), indent: 1)
         let image = SettingsUI.pane(header: header("Image"), groups: [
             SettingsUI.group(label("Margins"), marginRows),
             SettingsUI.group(label("Page Size"), [SettingsUI.row(label("Keep the original page size"), keepPageSizeCheckBox), pageBoxRow]),
@@ -130,7 +130,7 @@ extension ControllerG {
             ]),
             SettingsUI.group(label("Processing"), [
                 SettingsUI.row(label("Priority in conversion"), priorityPopUp),
-                SettingsUI.row(label("Work in the folder of the input file"), note: label("When a source file is used as input."), workInInputFileDirectoryCheckBox),
+                SettingsUI.row(label("Work in the folder of the input file"), workInInputFileDirectoryCheckBox),
             ]),
         ])
 
@@ -164,9 +164,9 @@ extension ControllerG {
                 autoPasteRow,
                 SettingsUI.row(label("Place generated files in Illustrator"), note: label("EPS is recommended."), embedInIllustratorCheckBox),
                 ungroupRow,
-                SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
+                SettingsUI.row(label("Permission to control other applications"),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
-                SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
+                SettingsUI.row(label("Permission to send keystrokes"),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))),
             ]),
         ])
@@ -223,7 +223,7 @@ extension ControllerG {
                 SettingsUI.row(label("Indent with tabs"), tabIndentCheckBox),
             ]),
             SettingsUI.group(label("Syntax Highlighting"), [
-                SettingsUI.row(label("Treat @ as part of command names"), note: label("As after \\makeatletter."), makeatletterEnabledCheckBox),
+                SettingsUI.row(label("Treat @ as part of command names"), makeatletterEnabledCheckBox),
                 SettingsUI.row(label("Highlight fullwidth letters and symbols"), highlightFullwidthCharactersCheckBox),
             ]),
             SettingsUI.group(label("Matching Brackets"), [
@@ -265,7 +265,7 @@ extension ControllerG {
         let views: [String: NSView] = ["General": general, "Image": image, "Conversion": conversion, "After Generation": afterGeneration,
                                        "Editor": editor, "Appearance": appearance, "Keyboard": keyboard]
         settingsWindowController = SettingsWindowController(categories: Self.settingsCategoryDesign.map { design in
-            SettingsCategory(identifier: design.identifier, title: label(design.identifier), summary: label(design.identifier + " summary"),
+            SettingsCategory(identifier: design.identifier, title: label(design.identifier),
                              symbol: design.symbol, color: SettingsCategory.rgb(design.color), startsGroup: design.startsGroup,
                              view: views[design.identifier]!)
         }, minimumContentWidth: themeSettings.minimumPaneWidth, defaults: settingsDefaults, frameAutosaveName: settingsFrameAutosaveName)
@@ -359,7 +359,7 @@ extension ControllerG {
 
     private func header(_ identifier: String) -> NSView {
         let design = Self.settingsCategoryDesign.first { $0.identifier == identifier }!
-        return SettingsUI.header(title: NSLocalizedString(identifier, comment: ""), summary: NSLocalizedString(identifier + " summary", comment: ""),
+        return SettingsUI.header(title: NSLocalizedString(identifier, comment: ""),
                                  symbol: design.symbol, color: SettingsCategory.rgb(design.color))
     }
 

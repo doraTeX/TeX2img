@@ -1341,8 +1341,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             profileController.initProfiles()
             searchProgramsLogic([
                 "Title": NSLocalizedString("initSettingsMsg", comment: ""),
-                "Msg1": NSLocalizedString("setPathMsg1", comment: ""),
-                "Msg2": NSLocalizedString("setPathMsg2", comment: ""),
                 "waitUntilDone": false
             ])
 
@@ -2125,9 +2123,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 let japanese = UtilityG.isJapaneseLanguage()
                 let alert = NSAlert()
                 alert.messageText = parameters["Title"] as? String ?? ""
-                alert.informativeText = japanese
-                    ? "新しいバージョンを優先して選択しています。候補を変更できます。見つからない項目は現在の設定を保持します。"
-                    : "The newest detected versions are selected. You can choose other candidates. Missing programs keep their current settings."
                 let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 180))
                 var menus: [NSPopUpButton] = []
                 for i in names.indices {
@@ -2170,8 +2165,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     @IBAction func searchPrograms(_ sender: Any) {
         searchProgramsLogic([
             "Title": NSLocalizedString("autoDetectionResult", comment: ""),
-            "Msg1": NSLocalizedString("setPathMsg1", comment: ""),
-            "Msg2": NSLocalizedString("setPathMsg3", comment: ""),
             "waitUntilDone": true
         ])
 

@@ -482,7 +482,7 @@ final class ThemeSettingsController: NSObject {
         } catch {
             library.invalidate(title: title)
             loadEditingTheme()
-            showError(NSLocalizedString("The theme could not be saved. Its last saved colors have been restored.", comment: ""))
+            showError(NSLocalizedString("The theme could not be saved.", comment: ""))
             return
         }
         library.invalidate(title: title)
@@ -891,7 +891,7 @@ final class ThemeSettingsController: NSObject {
                     saved = try self.library.store.add(colors, title: title)
                 }
             } catch {
-                self.showError(NSLocalizedString("The new theme could not be saved. The original theme is unchanged.", comment: ""))
+                self.showError(NSLocalizedString("The new theme could not be saved.", comment: ""))
                 return
             }
             self.library.invalidate(title: saved)

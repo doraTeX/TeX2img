@@ -34,10 +34,7 @@
 "compileErrorMsg" = "TeXのコンパイルエラーが生じています。\nソースコードにエラーがないか，確認してください。\nソースにエラーがない場合は，「設定」の文字コードも確認してください。";
 "imageSizeErrorMsg" = "画像生成に失敗しました。\n画像サイズが大きすぎる可能性があります。\n解像度レベルを下げてみてください。";
 "initSettingsMsg" = "初期設定";
-"setPathMsg1" = "TeX関連プログラムのパスを";
-"setPathMsg2" = "に設定しました（「設定」で変更できます）。";
 "autoDetectionResult" = "自動判定結果";
-"setPathMsg3" = "に設定しました。";
 "extensionErrMsg" = "出力ファイルの拡張子はeps/pdf/svg/svgz/jpg/png/gif/tiff/bmpのいずれかにしてください。";
 "emptyProfileNameErrMsg" = "保存する設定に名前を付けてください。";
 "profileOverwriteMsg" = "既に同名の設定が存在します。\n既存の同名の設定を置き換えてよろしいですか？";
@@ -46,7 +43,6 @@
 "cannotWriteErrorMsg" = "ファイルの書き込みに失敗しました。\n%@";
 "saveCurrentPreambleAsTemplate" = "プリアンブルをテンプレートとして保存";
 "restoreTemplatesConfirmationMsg" = "デフォルトのテンプレートを復元します。\n同名の既存テンプレートは上書きされます。\nよろしいですか？";
-"restoreColorsConfirmationMsg" = "%@用のすべての色設定を初期設定に戻します。\nよろしいですか？";
 "doesNotContainSource" = "この画像ファイルにはソース情報が含まれていません。";
 "errorsIgnoredWarning" = "コンパイルエラーを無視して画像化を強行しました。\n組版結果は期待と異なる可能性があります。\nソースを修正してエラーを解決することを推奨します。";
 "pageSkippedWarning" = "%@ ページ目が空白ページであったためスキップしました。";
@@ -107,17 +103,11 @@
 
 /* Settings window */
 "General" = "一般";
-"General summary" = "起動時の動作，アップデート，コマンドライン版，設定プロファイルを設定します。";
 "Image" = "出力画像";
-"Image summary" = "余白，ページの大きさ，解像度，背景，画像形式ごとの出力を設定します。";
 "Conversion" = "変換";
-"Conversion summary" = "TeXとGhostscriptのプログラム，コンパイル，文字コードを設定します。";
 "After Generation" = "生成後の処理";
-"After Generation summary" = "生成後の通知，プレビュー，ほかのアプリケーションへの受け渡しを設定します。";
 "Editor" = "エディタ";
-"Editor summary" = "ソースの表示と入力，括弧の対応，不可視文字を設定します。";
 "Appearance" = "テーマ";
-"Appearance summary" = "配色のテーマを選び、編集します。";
 "Search Settings" = "設定を検索";
 "Settings Categories" = "設定のカテゴリ";
 "Settings results: %ld" = "%ld件";
@@ -132,11 +122,9 @@
 "Command Line Tool" = "コマンドライン版";
 "Settings Profiles" = "設定プロファイル";
 "Saved settings" = "保存した設定";
-"Save the current settings under a name and load them later." = "現在の設定に名前を付けて保存し，あとで読み込めます。";
 "Manage Profiles…" = "設定プロファイル…";
 "Margins" = "余白";
 "Unit" = "単位";
-"Vector images always use bp (big point)." = "ベクター画像ではbp (big point) に固定されます。";
 "Top" = "上";
 "Bottom" = "下";
 "Left" = "左";
@@ -158,7 +146,7 @@
 "Delay between frames" = "フレーム間のディレイ";
 "sec" = "秒";
 "Loop count" = "ループ回数";
-"0 repeats forever." = "0で無限に繰り返します。";
+"0 = forever" = "0＝無限";
 "Programs" = "プログラム";
 "DVI driver" = "DVIドライバ";
 "Detect programs for" = "自動判定の対象";
@@ -177,7 +165,6 @@
 "Quality (recommended)" = "画質（推奨）";
 "Speed" = "速度";
 "Work in the folder of the input file" = "入力ファイルと同じフォルダで作業する";
-"When a source file is used as input." = "外部ファイルを入力にする場合";
 "Results" = "結果";
 "Send a notification" = "結果を通知";
 "Show the output window" = "出力ウインドウを自動表示";
@@ -195,9 +182,7 @@
 "EPS is recommended." = "EPS形式を推奨します。";
 "Ungroup after placing" = "配置後にグループ化を解除";
 "Permission to control other applications" = "ほかのアプリケーションの操作の許可";
-"Pasting and placing need this permission." = "自動ペーストと配置には，この許可が必要です。";
 "Permission to send keystrokes" = "キー入力を送る許可";
-"Pasting needs this permission too." = "自動ペーストには，この許可も必要です。";
 "Open System Settings…" = "システム設定を開く…";
 "Display" = "表示";
 "Font" = "フォント";
@@ -212,7 +197,6 @@
 "Command completion key keywords" = "無効 オフ 切る";
 "Syntax Highlighting" = "シンタックスハイライト";
 "Treat @ as part of command names" = "@ をコマンド名の一部と見なす";
-"As after \\makeatletter." = "\\makeatletterの後と同じ扱いです。";
 "Highlight fullwidth letters and symbols" = "全角英数記号を強調";
 "Matching Brackets" = "括弧の対応";
 "Brackets to match" = "対象";
@@ -273,8 +257,8 @@
 "Restore" = "元に戻す";
 "Restore the original colors of “%@”?" = "「%@」を元の色に戻しますか？";
 "The theme “%@” already exists. Replace it?" = "テーマ「%@」はすでにあります。置き換えますか？";
-"The theme could not be saved. Its last saved colors have been restored." = "テーマを保存できませんでした。最後に保存した色に戻しました。";
-"The new theme could not be saved. The original theme is unchanged." = "新しいテーマを保存できませんでした。元のテーマはそのままです。";
+"The theme could not be saved." = "テーマを保存できませんでした。";
+"The new theme could not be saved." = "新しいテーマを保存できませんでした。";
 "Choose another theme name. Names beginning with a dot, path separators, control characters, and symbolic links are not allowed." = "別のテーマ名を指定してください。ドットで始まる名前，パスの区切り文字，制御文字，シンボリックリンクは使えません。";
 "Previous Light Mode Colors" = "以前のライトモードの色";
 "Previous Dark Mode Colors" = "以前のダークモードの色";
@@ -282,7 +266,6 @@
 
 /* Keyboard shortcuts */
 "Keyboard" = "キーボード";
-"Keyboard summary" = "コマンド補完とメニューのショートカットを設定します。";
 "Command Completion" = "コマンド補完";
 "Menu Shortcuts" = "メニューのショートカット";
 "Search by Function" = "機能で検索";
