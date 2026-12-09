@@ -38,10 +38,11 @@ extension FileManager {
         return isDirectory.boolValue
     }
 
-    /// The temporary folder: $TMPDIR when it names a folder (Foundation's temporaryDirectory does not follow it), else
-    /// the user's temporary folder of macOS.
+    /// The temporary folder: $TMPDIR when it is a full path to a folder (Foundation's temporaryDirectory does not follow
+    /// it; a relative one would change with the current directory, which the conversion changes), else the user's
+    /// temporary folder of macOS.
     var userTemporaryDirectory: URL {
-        if let path = ProcessInfo.processInfo.environment["TMPDIR"], !path.isEmpty, isDirectory(atPath: path) {
+        if let path = ProcessInfo.processInfo.environment["TMPDIR"], path.hasPrefix("/"), isDirectory(atPath: path) {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
         return temporaryDirectory
@@ -58,11 +59,12 @@ extension FileManager {
         } catch {
             return parent
         }
-        // A folder that was there already: kept to the user when it is the user's, and used only when files can be made in it.
-        if (try? attributesOfItem(atPath: folder.path)[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() {
-            try? setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-        }
-        guard isDirectory(atPath: folder.path), access(folder.path, W_OK | X_OK) == 0 else { return parent }
+        // One that was there already is used only when it is a folder of the user's itself (not a link to another one),
+        // kept to the user, and files can be made in it.
+        guard let attributes = try? attributesOfItem(atPath: folder.path), attributes[.type] as? FileAttributeType == .typeDirectory,
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else { return parent }
+        try? setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        guard access(folder.path, W_OK | X_OK) == 0 else { return parent }
         return folder
     }
 

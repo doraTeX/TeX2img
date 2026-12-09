@@ -68,13 +68,14 @@ def main():
         return 1
     if "--mutations" in sys.argv:
         mutations = {
-            "not asked yet is allowed": ("$0 == -1743 || $0 == -1744", "$0 == -1743"),
+            "not asked yet is allowed": ("results.contains(where: { $0 == -1743 || $0 == -1744 })", "results.contains(where: { $0 == -1743 })"),
             "not running is allowed": ("results.allSatisfy { $0 == 0 } ? .allowed : .unknown", ".allowed"),
             "System Events left out": ("return [destination, [systemEventsBundleID]]", "return [destination]"),
             "Illustrator left out": ("(placesInIllustrator ? [[illustratorBundleID]] : [])", "[]"),
             "Pages of iWork only": ('3: ["com.apple.Pages", "com.apple.iWork.Pages"]', '3: ["com.apple.iWork.Pages"]'),
             "Keynote of Creator Studio only": ('5: ["com.apple.Keynote", "com.apple.iWork.Keynote"]', '5: ["com.apple.Keynote"]'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
+            "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
             "a lamp with nothing on": ("guard !results.isEmpty else { return nil }", ""),
         }
         for name, (old, new) in mutations.items():

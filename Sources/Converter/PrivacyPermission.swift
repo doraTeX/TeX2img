@@ -68,10 +68,10 @@ enum PrivacyPermission: Equatable {
     }
 
     /// The result of AEDeterminePermissionToAutomateTarget for an application that has several identifiers: that of the
-    /// ones running (procNotFound when none runs), the one that is not allowed first.
+    /// ones running (procNotFound when none runs); one that is not allowed wins, then one that is not known.
     static func alternativesResult(_ results: [Int32]) -> Int32 {
         let running = results.filter { $0 != -600 }
-        return running.first { $0 != 0 } ?? running.first ?? -600
+        return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 } ?? running.first ?? -600
     }
 
     /// The status of Automation for the results of AEDeterminePermissionToAutomateTarget for each application; nil when
