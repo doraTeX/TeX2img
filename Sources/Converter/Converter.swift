@@ -579,12 +579,18 @@ class Converter: NSObject {
             hiresOption = "--nohires"
         }
 
-        let exportPath = gsPath.programPath.deletingLastPathComponent
-        let command = String(format: "export PATH=%@;/usr/bin/perl %@", exportPath.quotingWithDoubleQuotations(), epstopdfPath.quotingWithDoubleQuotations())
+        // epstopdf runs the chosen Ghostscript by its full path. Its folder goes before the PATH, which is kept, so that
+        // a Ghostscript that is a script can run the commands it needs (uname and the like).
+        let gsProgram = gsPath.programPath
+        let gsFolder = gsProgram.deletingLastPathComponent
+        // No empty entry, which would stand for the current folder.
+        let exportPath = gsFolder.isEmpty ? "" : String(format: "export PATH=%@:\"$PATH\";", gsFolder.quotingWithDoubleQuotations())
+        let command = exportPath + "/usr/bin/perl " + epstopdfPath.quotingWithDoubleQuotations()
 
         _ = controller?.execCommand(command,
                                     atDirectory: workingDirectory,
-                                    withArguments: [String(format: "--outfile=%@", temporaryOutputPdfFileName.quotingWithDoubleQuotations()),
+                                    withArguments: [String(format: "--gscmd=%@", gsProgram.quotingWithDoubleQuotations()),
+                                                    String(format: "--outfile=%@", temporaryOutputPdfFileName.quotingWithDoubleQuotations()),
                                                     hiresOption,
                                                     epsName.quotingWithDoubleQuotations()],
                                     quiet: quietFlag)
