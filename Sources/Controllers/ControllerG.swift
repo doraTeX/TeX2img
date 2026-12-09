@@ -2157,6 +2157,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 alert.addButton(withTitle: japanese ? "適用" : "Apply")
                 alert.addButton(withTitle: japanese ? "キャンセル" : "Cancel")
                 let finish = { [weak self] (response: NSApplication.ModalResponse) in
+                    // The sheet is still on screen while its completion handler runs: take it away before the
+                    // preamble question, or it stays behind that alert until the question is answered.
+                    alert.window.orderOut(nil)
                     guard let self, response == .alertFirstButtonReturn,
                           generation == self.engineSearchGeneration,
                           fields.map(\.stringValue) == snapshot,

@@ -2,7 +2,8 @@
 """The program detection panel asks the user to choose the programs, and says nothing on how it works; the pop-up of a
 missing program says only "Not found" / "見つかりません", as TeXShop's automatic setup does (28e9f2f5).
 The panel is a sheet of the settings window (of the main window at the first launch), as in TeXShop: an alert of its
-own gives the keyboard to the window behind it each time one of its pop-ups closes (macOS 27.2).
+own gives the keyboard to the window behind it each time one of its pop-ups closes (macOS 27.2). The sheet is taken
+away before the preamble question, which would otherwise show it behind that alert.
 Reads the source of ControllerG.searchProgramsLogic; the panel itself is checked on the real machine.
 """
 from pathlib import Path
@@ -29,6 +30,9 @@ if body.count('runModal()') != 1 or 'finish(alert.runModal())' not in body:
     failures.append('the panel runs as an alert of its own besides the fallback')
 if 'guard let self, response == .alertFirstButtonReturn,\n                          generation == self.engineSearchGeneration,' not in body:
     failures.append('the choice is applied after the settings changed')
+finish = body[body.index('let finish = {'):]
+if 'alert.window.orderOut(nil)' not in finish or finish.index('alert.window.orderOut(nil)') > finish.index('guard let self'):
+    failures.append('the sheet stays on screen behind the preamble question')
 if failures:
     print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
     sys.exit(1)
