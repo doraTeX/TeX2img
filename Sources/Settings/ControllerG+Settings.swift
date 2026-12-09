@@ -46,9 +46,9 @@ extension ControllerG {
             SettingsUI.group(label("Command Line Tool"), [
                 SettingsUI.row("tex2img", SettingsUI.hstack([cuiToolStatusView, cuiToolStatusTextField, cuiToolInstallButton], spacing: 6)),
             ]),
-            SettingsUI.group(label("Settings Profiles"), [
-                SettingsUI.row(label("Saved settings"),
-                               SettingsUI.makeButton(label("Manage Profiles…"), target: self, action: #selector(showProfilesWindow(_:)))),
+            SettingsUI.group(label("Presets"), [
+                SettingsUI.row(label("Saved presets"),
+                               SettingsUI.makeButton(label("Presets…"), target: self, action: #selector(showProfilesWindow(_:)))),
             ]),
         ])
 

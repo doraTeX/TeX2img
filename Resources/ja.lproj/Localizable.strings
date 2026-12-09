@@ -36,8 +36,8 @@
 "initSettingsMsg" = "初期設定";
 "autoDetectionResult" = "自動判定結果";
 "extensionErrMsg" = "出力ファイルの拡張子はeps/pdf/svg/svgz/jpg/png/gif/tiff/bmpのいずれかにしてください。";
-"emptyProfileNameErrMsg" = "保存する設定に名前を付けてください。";
-"profileOverwriteMsg" = "既に同名の設定が存在します。\n既存の同名の設定を置き換えてよろしいですか？";
+"emptyProfileNameErrMsg" = "保存するプリセットに名前を付けてください。";
+"profileOverwriteMsg" = "既に同名のプリセットが存在します。\n既存の同名のプリセットを置き換えてよろしいですか？";
 "overwriteContentsWarningMsg" = "現在の編集内容（本文・プリアンブル）が上書きされます。\nよろしいですか？";
 "cannotReadErrorMsg" = "ファイルの読み込みに失敗しました。\n%@";
 "cannotWriteErrorMsg" = "ファイルの書き込みに失敗しました。\n%@";
@@ -120,9 +120,9 @@
 "Software Update" = "アップデート";
 "Automatically check for updates" = "アップデートを自動的に確認";
 "Command Line Tool" = "コマンドライン版";
-"Settings Profiles" = "設定プロファイル";
-"Saved settings" = "保存した設定";
-"Manage Profiles…" = "設定プロファイル…";
+"Presets" = "プリセット";
+"Saved presets" = "保存したプリセット";
+"Presets…" = "プリセット…";
 "Margins" = "余白";
 "Unit" = "単位";
 "Top" = "上";

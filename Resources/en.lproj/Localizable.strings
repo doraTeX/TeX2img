@@ -36,8 +36,8 @@
 "initSettingsMsg" = "Initial Settings";
 "autoDetectionResult" = "Auto Detection Result";
 "extensionErrMsg" = "The extension must be eps/pdf/svg/svgz/jpg/png/gif/tiff/bmp.";
-"emptyProfileNameErrMsg" = "Enter the name of the new profile.";
-"profileOverwriteMsg" = "A profile of the same name already exists. Do you want to replace it?";
+"emptyProfileNameErrMsg" = "Enter the name of the new preset.";
+"profileOverwriteMsg" = "A preset of the same name already exists. Do you want to replace it?";
 "overwriteContentsWarningMsg" = "Current contents including preamble will be replaced.\nDo you really want to continue?";
 "cannotReadErrorMsg" = "Failed to read the file.\n%@";
 "cannotWriteErrorMsg" = "Failed to write the file.\n%@";
@@ -120,9 +120,9 @@
 "Software Update" = "Software Update";
 "Automatically check for updates" = "Automatically check for updates";
 "Command Line Tool" = "Command Line Tool";
-"Settings Profiles" = "Settings Profiles";
-"Saved settings" = "Saved settings";
-"Manage Profiles…" = "Manage Profiles…";
+"Presets" = "Presets";
+"Saved presets" = "Saved presets";
+"Presets…" = "Presets…";
 "Margins" = "Margins";
 "Unit" = "Unit";
 "Top" = "Top";
