@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The program detection panel asks the user to choose the programs, and says nothing on how it works; the pop-up of a
 missing program says only "Not found" / "見つかりません", as TeXShop's automatic setup does (28e9f2f5).
+The panel is a sheet of the settings window (of the main window at the first launch), as in TeXShop: an alert of its
+own gives the keyboard to the window behind it each time one of its pop-ups closes (macOS 27.2).
 Reads the source of ControllerG.searchProgramsLogic; the panel itself is checked on the real machine.
 """
 from pathlib import Path
@@ -19,6 +21,12 @@ if 'alert.informativeText = NSLocalizedString("Choose the path of each program t
     failures.append('the panel does not ask the user to choose the programs')
 if '新しいバージョンを優先' in body or 'newest detected versions' in body:
     failures.append('the panel explains how it works')
+if 'alert.beginSheetModal(for: parent, completionHandler: finish)' not in body:
+    failures.append('the panel is not a sheet')
+if 'let parent = initial ? self.mainWindow : self.settingsWindowController.window' not in body:
+    failures.append('the sheet is not on the settings window, or on the main window at the first launch')
+if body.count('runModal()') != 1 or 'finish(alert.runModal())' not in body:
+    failures.append('the panel runs as an alert of its own besides the fallback')
 if failures:
     print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
     sys.exit(1)

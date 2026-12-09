@@ -2145,19 +2145,29 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 alert.accessoryView = view
                 alert.addButton(withTitle: japanese ? "適用" : "Apply")
                 alert.addButton(withTitle: japanese ? "キャンセル" : "Cancel")
-                guard alert.runModal() == .alertFirstButtonReturn,
-                      generation == self.engineSearchGeneration,
-                      fields.map(\.stringValue) == snapshot,
-                      self.autoDetectionTargetPopUp.titleOfSelectedItem == templateName else { return }
-                for i in names.indices {
-                    let index = menus[i].indexOfSelectedItem
-                    guard candidates[i].indices.contains(index) else { continue }
-                    let path = candidates[i][index].path
-                    guard EnginePathDiscovery.isExecutable(path) else { continue }
-                    fields[i].stringValue = path + (i == 1 ? (dviDriverName == "dvipdfmx" ? " -vv" : " -Ppdf") : "")
+                let finish = { [weak self] (response: NSApplication.ModalResponse) in
+                    guard let self, response == .alertFirstButtonReturn,
+                          generation == self.engineSearchGeneration,
+                          fields.map(\.stringValue) == snapshot,
+                          self.autoDetectionTargetPopUp.titleOfSelectedItem == templateName else { return }
+                    for i in names.indices {
+                        let index = menus[i].indexOfSelectedItem
+                        guard candidates[i].indices.contains(index) else { continue }
+                        let path = candidates[i][index].path
+                        guard EnginePathDiscovery.isExecutable(path) else { continue }
+                        fields[i].stringValue = path + (i == 1 ? (dviDriverName == "dvipdfmx" ? " -vv" : " -Ppdf") : "")
+                    }
+                    if !initial, let directory = Bundle.main.path(forResource: templateDirectoryName, ofType: nil) {
+                        self.adoptPreambleTemplate(directory.appendingPathComponent(templateName).appendingPathExtension("tex") ?? "")
+                    }
                 }
-                if !initial, let directory = Bundle.main.path(forResource: templateDirectoryName, ofType: nil) {
-                    self.adoptPreambleTemplate(directory.appendingPathComponent(templateName).appendingPathExtension("tex") ?? "")
+                // A sheet, as in TeXShop: an alert of its own gives the keyboard to the window behind it each time one
+                // of its pop-ups closes (macOS 27.2). Settings has the sheet; at the first launch, the main window.
+                let parent = initial ? self.mainWindow : self.settingsWindowController.window
+                if let parent, parent.isVisible, parent.attachedSheet == nil {
+                    alert.beginSheetModal(for: parent, completionHandler: finish)
+                } else {
+                    finish(alert.runModal())
                 }
             }
         }
