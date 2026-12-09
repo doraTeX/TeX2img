@@ -781,6 +781,7 @@ final class ThemeSettingsController: NSObject {
         alert.addButton(withTitle: NSLocalizedString("Restore", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
         alert.beginSheetModal(for: window) { [weak self] response in
+            alert.window.orderOut(nil)  // not behind an error
             guard response == .alertFirstButtonReturn, let self else { return }
             self.save(original, title: title)
             if title == self.editingTitle { self.loadEditingTheme() }
@@ -790,7 +791,9 @@ final class ThemeSettingsController: NSObject {
 
     @objc func deleteTheme(_ sender: Any?) {
         guard let title = targetListTitle, !isBundled(title), let window, window.attachedSheet == nil else { return }
-        deleteAlert(title: title).beginSheetModal(for: window) { [weak self] response in
+        let alert = deleteAlert(title: title)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            alert.window.orderOut(nil)  // not behind an error
             guard response == .alertFirstButtonReturn else { return }
             self?.trashTheme(title)
         }
@@ -837,7 +840,10 @@ final class ThemeSettingsController: NSObject {
         panel.nameFieldStringValue = title + ".plist"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            do { try self.library.store.export(title, to: url) } catch { self.showListError(error, title: title) }
+            // An error waits until the panel has gone: it is still on screen here, and orderOut does not take it away.
+            do { try self.library.store.export(title, to: url) } catch {
+                DispatchQueue.main.async { self.showListError(error, title: title) }
+            }
         }
     }
 
@@ -846,7 +852,8 @@ final class ThemeSettingsController: NSObject {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.beginSheetModal(for: window) { [weak self] response in
-            if response == .OK { _ = self?.importURLs(panel.urls) }
+            // After the panel has gone, as in exportTheme: a question or an error would show it behind.
+            if response == .OK { DispatchQueue.main.async { _ = self?.importURLs(panel.urls) } }
         }
     }
 
@@ -905,6 +912,7 @@ final class ThemeSettingsController: NSObject {
             alert.addButton(withTitle: NSLocalizedString("Replace", comment: "")).hasDestructiveAction = true
             alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
             alert.beginSheetModal(for: window) { response in
+                alert.window.orderOut(nil)  // not behind an error
                 if response == .alertFirstButtonReturn { write() }
             }
         }

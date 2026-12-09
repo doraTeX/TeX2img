@@ -1684,7 +1684,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         openPanel.allowsMultipleSelection = false
         openPanel.allowedContentTypes = importExtensions.compactMap { UTType(filenameExtension: $0) }
         openPanel.beginSheetModal(for: mainWindow) { returnCode in
-            if returnCode == .OK, let path = openPanel.url?.path {
+            guard returnCode == .OK, let path = openPanel.url?.path else { return }
+            // The panel is still on screen while this runs, and orderOut does not take it away: ask about
+            // overwriting once it has gone, or the question shows it behind.
+            DispatchQueue.main.async {
                 _ = self.importSource(fromFilePathOrPDFDocument: path, skipConfirm: false)
             }
         }
@@ -1711,7 +1714,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             do {
                 try EncodingDetector.textForSaving(contents, encoding: encoding).write(toFile: outputPath, atomically: true, encoding: encoding)
             } catch {
-                UtilityG.runErrorPanel(message: String(format: NSLocalizedString("cannotWriteErrorMsg", comment: ""), outputPath))
+                // Once the panel has gone (see importSource).
+                DispatchQueue.main.async {
+                    UtilityG.runErrorPanel(message: String(format: NSLocalizedString("cannotWriteErrorMsg", comment: ""), outputPath))
+                }
             }
         }
     }
