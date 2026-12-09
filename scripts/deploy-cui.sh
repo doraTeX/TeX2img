@@ -13,6 +13,11 @@ VERSION=$(grep 'let tex2imgVersion' "$PROJECT_DIR/Sources/CLI/mainc.swift" \
     | sed 's/.*= "\(.*\)"/\1/')
 ZIP="$PRODUCTS/tex2imgcMac${VERSION}.zip"
 
+# Notarization needs a secure timestamp, which the Xcode build does not add.
+codesign --force --options runtime --timestamp \
+    --preserve-metadata=identifier,entitlements \
+    -s "Developer ID Application" "$PRODUCTS/tex2img"
+
 (
     cd "$PRODUCTS"
     rm -f "$ZIP"
@@ -21,3 +26,8 @@ ZIP="$PRODUCTS/tex2imgcMac${VERSION}.zip"
 
 echo ""
 echo "Created: $ZIP"
+
+# A bare executable cannot be stapled; Gatekeeper checks the ticket online.
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+fi
