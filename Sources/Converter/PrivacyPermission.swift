@@ -42,4 +42,41 @@ enum PrivacyPermission: Equatable {
 
     /// The Notifications page of System Settings. The identifier of the macOS 12 pane, which later versions still open.
     static let notificationSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
+
+    // MARK: Status shown in Settings
+
+    /// The application that sends the keystrokes of pasting.
+    static let systemEventsBundleID = "com.apple.systemevents"
+    /// The application that places generated files.
+    static let illustratorBundleID = "com.adobe.illustrator"
+
+    /// The applications that pasting into the destination of this tag (that of the pop-up of Settings) controls.
+    static func pasteBundleIDs(destination: Int) -> [String] {
+        let destinations = [1: "com.microsoft.Word", 2: "com.microsoft.Powerpoint", 3: "com.apple.iWork.Pages",
+                            4: "com.apple.iWork.Numbers", 5: "com.apple.iWork.Keynote"]
+        guard let destination = destinations[destination] else { return [] }
+        return [destination, systemEventsBundleID]
+    }
+
+    /// The applications that the settings turned on control: pasting (nil when it is off) and placing in Illustrator.
+    static func automationTargets(pasteDestination: Int?, placesInIllustrator: Bool) -> [String] {
+        (pasteDestination.map(pasteBundleIDs(destination:)) ?? []) + (placesInIllustrator ? [illustratorBundleID] : [])
+    }
+
+    /// The status of Automation for the results of AEDeterminePermissionToAutomateTarget for each application; nil when
+    /// no application is controlled. An application that is not running cannot be asked (procNotFound): unknown.
+    static func automationStatus(_ results: [Int32]) -> PermissionStatus? {
+        guard !results.isEmpty else { return nil }
+        // errAEEventNotPermitted: refused; errAEEventWouldRequireUserConsent: not allowed yet.
+        if results.contains(where: { $0 == -1743 || $0 == -1744 }) { return .notAllowed }
+        return results.allSatisfy { $0 == 0 } ? .allowed : .unknown
+    }
+}
+
+/// A lamp of Settings for a permission.
+enum PermissionStatus: Equatable {
+    case allowed
+    case notAllowed
+    /// Not known now: an application to control is not running.
+    case unknown
 }

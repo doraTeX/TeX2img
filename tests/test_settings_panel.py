@@ -24,6 +24,7 @@ SOURCES = [
     "Sources/Editor/MyLayoutManager.swift",
     "Sources/Editor/MyATSTypesetter.swift",
     "Sources/Settings/ControllerG+Settings.swift",
+    "Sources/Converter/PrivacyPermission.swift",
     "Sources/Settings/KeyboardShortcuts.swift",
     "Sources/Settings/ShortcutPaneController.swift",
     "Sources/Editor/AutoSelectTextField.swift",

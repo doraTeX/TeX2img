@@ -142,7 +142,10 @@ extension ControllerG {
         embedSourceCheckBox = makeSwitch()
         toClipboardCheckBox = makeSwitch(changed)
         autoPasteCheckBox = makeSwitch(changed)
-        autoPasteDestinationPopUpButton = SettingsUI.makePopUp(["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"].enumerated().map { ($1, $0 + 1) })
+        autoPasteDestinationPopUpButton = SettingsUI.makePopUp(["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"].enumerated().map { ($1, $0 + 1) },
+                                                               target: self, action: changed)
+        (automationStatusView, automationStatusTextField) = statusLamp()
+        (accessibilityStatusView, accessibilityStatusTextField) = statusLamp()
         embedInIllustratorCheckBox = makeSwitch(changed)
         ungroupCheckBox = makeSwitch()
         let autoPasteRow = SettingsUI.row(label("Paste automatically into"), note: label("PDF is recommended."),
@@ -165,9 +168,11 @@ extension ControllerG {
                 SettingsUI.row(label("Place generated files in Illustrator"), note: label("EPS is recommended."), embedInIllustratorCheckBox),
                 ungroupRow,
                 SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
-                               SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
+                               SettingsUI.hstack([automationStatusView, automationStatusTextField,
+                                                  SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))], spacing: 6)),
                 SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
-                               SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))),
+                               SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,
+                                                  SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))], spacing: 6)),
             ]),
         ])
 
@@ -383,6 +388,67 @@ extension ControllerG {
         if toClipboardCheckBox.state == .on {
             autoPasteDestinationPopUpButton.isEnabled = autoPasteCheckBox.state == .on
         }
+        updatePermissionStatus()
+    }
+
+    // MARK: Permissions
+
+    /// A lamp and its label, as the command-line tool has.
+    private func statusLamp() -> (NSImageView, NSTextField) {
+        let lamp = NSImageView()
+        lamp.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([lamp.widthAnchor.constraint(equalToConstant: 14), lamp.heightAnchor.constraint(equalToConstant: 14)])
+        let text = NSTextField(labelWithString: "")
+        text.textColor = .secondaryLabelColor
+        return (lamp, text)
+    }
+
+    private func show(_ status: PermissionStatus?, lamp: NSImageView, text: NSTextField) {
+        lamp.isHidden = status == nil
+        text.isHidden = status == nil
+        switch status {
+        case .allowed:
+            lamp.image = NSImage(named: NSImage.statusAvailableName)
+            text.stringValue = NSLocalizedString("Permission Allowed", comment: "")
+        case .notAllowed:
+            lamp.image = NSImage(named: NSImage.statusUnavailableName)
+            text.stringValue = NSLocalizedString("Permission Not Allowed", comment: "")
+        case .unknown:
+            lamp.image = NSImage(named: NSImage.statusNoneName)
+            text.stringValue = NSLocalizedString("Permission Not Checked", comment: "")
+        case nil:
+            break
+        }
+    }
+
+    /// Sending keystrokes is always known. Controlling other applications is shown for the applications that the
+    /// settings turned on control, and is known only while they run; with none of them on, there is no lamp.
+    func updatePermissionStatus() {
+        guard let automationStatusView, let automationStatusTextField, let accessibilityStatusView, let accessibilityStatusTextField,
+              let toClipboardCheckBox, let autoPasteCheckBox, let embedInIllustratorCheckBox else { return }
+        show(AXIsProcessTrusted() ? .allowed : .notAllowed, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
+        let pastes = toClipboardCheckBox.state == .on && autoPasteCheckBox.state == .on
+        let targets = PrivacyPermission.automationTargets(pasteDestination: pastes ? autoPasteDestinationPopUpButton.selectedTag() : nil,
+                                                          placesInIllustrator: embedInIllustratorCheckBox.state == .on)
+        permissionStatusGeneration += 1
+        let generation = permissionStatusGeneration
+        // Asking may wait for the application to answer: not on the main thread.
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let status = PrivacyPermission.automationStatus(targets.map(Self.automationPermission(bundleID:)))
+            DispatchQueue.main.async { [weak self] in
+                guard let self, generation == self.permissionStatusGeneration else { return }
+                self.show(status, lamp: automationStatusView, text: automationStatusTextField)
+            }
+        }
+    }
+
+    /// Whether TeX2img may control the application, without asking the user.
+    private static func automationPermission(bundleID: String) -> Int32 {
+        var target = AEAddressDesc()
+        let data = Array(bundleID.utf8)
+        guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
+        defer { AEDisposeDesc(&target) }
+        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
     }
 
     @objc func automaticUpdateCheckChanged(_ sender: NSSwitch) {

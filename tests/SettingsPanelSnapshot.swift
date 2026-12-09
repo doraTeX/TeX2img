@@ -91,6 +91,11 @@ final class ControllerG: NSObject {
     var cuiToolInstallButton: NSButton!
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
+    var automationStatusView: NSImageView!
+    var automationStatusTextField: NSTextField!
+    var accessibilityStatusView: NSImageView!
+    var accessibilityStatusTextField: NSTextField!
+    var permissionStatusGeneration = 0
     var themeChanges = 0
 
     @objc func preferencesChanged(_ sender: Any) { updateSettingsDependencies() }
@@ -297,6 +302,30 @@ check(controller.settingsDependentRows[.pageBox]?.isEnabled == false && !control
 check(controller.settingsDependentRows[.animationDelay]?.isEnabled == true && controller.delayTextField.isEnabled, "animation follows merge")
 check(controller.settingsDependentRows[.autoPaste]?.isEnabled == false && !controller.autoPasteCheckBox.isEnabled, "auto paste follows clipboard")
 check(controller.settingsDependentRows[.ungroup]?.isEnabled == false, "ungroup follows Illustrator")
+
+// The rows of the permissions have lamps; controlling other applications has none while nothing that needs it is on.
+func spinUntil(_ done: () -> Bool) {
+    let limit = Date(timeIntervalSinceNow: 5)
+    while !done() && Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+}
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+check(controller.automationStatusView.isHidden && controller.automationStatusTextField.isHidden, "no lamp for controlling other applications with nothing on")
+check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
+      && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
+controller.toClipboardCheckBox.state = .on
+controller.autoPasteCheckBox.state = .on
+controller.embedInIllustratorCheckBox.state = .on
+controller.updateSettingsDependencies()
+spinUntil { !controller.automationStatusView.isHidden }
+check(!controller.automationStatusView.isHidden && controller.automationStatusView.image != nil
+      && !controller.automationStatusTextField.stringValue.isEmpty, "a lamp for controlling other applications with pasting on")
+for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+    render(afterGeneration, width: paneWidth, appearance: appearance,
+           to: output.appendingPathComponent("permissions-\(language)-\(appearance == .aqua ? "light" : "dark").png"))
+}
+controller.toClipboardCheckBox.state = .off
+controller.embedInIllustratorCheckBox.state = .off
+controller.updateSettingsDependencies()
 
 // Search finds rows by name, note, group and category, across width and kana differences.
 settings.setSearchQuery(language == "ja" ? "ゴースト" : "ghostscript")

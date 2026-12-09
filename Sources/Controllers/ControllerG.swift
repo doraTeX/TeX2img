@@ -172,6 +172,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var cuiToolInstallButton: NSButton!
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
+    var automationStatusView: NSImageView!
+    var automationStatusTextField: NSTextField!
+    var accessibilityStatusView: NSImageView!
+    var accessibilityStatusTextField: NSTextField!
+    var permissionStatusGeneration = 0
 
     private var lastSavedPath: String?
     private var lastActiveWindow: NSWindow?
@@ -1299,6 +1304,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         observeNotification(forName: SettingsWindowController.willCloseNotification, object: settingsWindowController) { [weak self] _ in
             self?.engineSearchGeneration += 1
         }
+        // Back from System Settings, the lamps of the permissions show what was changed there.
+        observeNotification(forName: NSApplication.didBecomeActiveNotification, object: NSApp) { [weak self] _ in
+            self?.updatePermissionStatus()
+        }
         observeNotification(forName: NSWindow.didBecomeKeyNotification, object: colorPalleteWindow) { [weak self] notification in
             self?.colorPalleteWindowDidBecomeKey(notification)
         }
@@ -1763,6 +1772,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     private func preferenceWindowDidBecomeKey(_ notification: Notification) {
         lastActiveWindow = notification.object as? NSWindow
+        updatePermissionStatus()
         fillColorWell.restoreColor(from: lastColorDict)
     }
 

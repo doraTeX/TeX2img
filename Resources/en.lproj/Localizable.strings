@@ -95,6 +95,9 @@
 "Uninstall..." = "Uninstall...";
 "Installed" = "Installed at %@";
 "Not Installed" = "Not installed";
+"Permission Allowed" = "Allowed";
+"Permission Not Allowed" = "Not allowed";
+"Permission Not Checked" = "Not checked";
 "Install CUI Confirmation" = "%@ will be installed. OK?";
 "Uninstall CUI Confirmation" = "%@ will be uninstalled. OK?";
 "Admin password required" = "The administrator password is required to continue.";
