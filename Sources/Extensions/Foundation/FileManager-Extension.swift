@@ -37,6 +37,18 @@ extension FileManager {
         guard fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
         return isDirectory.boolValue
     }
+    /// TeX2img works in a folder of its own in the temporary folder, $TMPDIR/<bundle identifier>, made when missing; the
+    /// command-line tool, which has no bundle, shares the application's. $TMPDIR itself when the folder cannot be made.
+    var tex2imgTemporaryDirectory: URL {
+        let folder = temporaryDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.loveinequality.TeX2img", isDirectory: true)
+        do {
+            try createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            return folder
+        } catch {
+            return temporaryDirectory
+        }
+    }
+
     var applicationSupportDirectory: String? {
         guard let executableName = Bundle.main.infoDictionary?["CFBundleExecutable"] as? String else { return nil }
         

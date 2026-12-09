@@ -18,7 +18,7 @@ import tempfile
 from pypdf import PdfReader, PdfWriter
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSTEM_TMP_EXPRESSION = 'fileManager.temporaryDirectory.path'
+SYSTEM_TMP_EXPRESSION = 'fileManager.tex2imgTemporaryDirectory.path'
 
 
 def cli_sources(work):

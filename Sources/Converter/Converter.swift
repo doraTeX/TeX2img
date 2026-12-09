@@ -164,7 +164,7 @@ class Converter: NSObject {
         case Int(WorkingDirectoryCurrent):
             workingDirectory = aProfile.stringForKey(WorkingDirectoryPathKey) ?? ""
         default:
-            workingDirectory = fileManager.temporaryDirectory.path
+            workingDirectory = fileManager.tex2imgTemporaryDirectory.path
         }
 
         usingNewGsFlag = nil
@@ -1850,7 +1850,7 @@ class Converter: NSObject {
                 // Preview does not open EPS: each is converted to a PDF with its name, in a new folder of its own in
                 // the temporary folder. The name alone could be a file there (the input, for one), which epstopdf
                 // replaces. A PDF that is not made is not previewed (an older one could be opened).
-                let previewDirectory = fileManager.temporaryDirectory.path.appendingPathComponent(tempFileBaseName + "-preview")
+                let previewDirectory = fileManager.tex2imgTemporaryDirectory.path.appendingPathComponent(tempFileBaseName + "-preview")
                 if (try? fileManager.createDirectory(atPath: previewDirectory, withIntermediateDirectories: false)) == nil {
                     controller?.showCannotCreateDirectoryError(previewDirectory)
                     pathsForPreview = []

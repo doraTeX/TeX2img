@@ -1115,7 +1115,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             if workingDirectoryType == WorkingDirectoryFile && inputMethod == InputMethod.fromFile.rawValue {
                 currentProfile[WorkingDirectoryPathKey] = currentProfile.stringForKey(InputSourceFilePathKey)?.deletingLastPathComponent
             } else {
-                currentProfile[WorkingDirectoryPathKey] = FileManager.default.temporaryDirectory.path
+                currentProfile[WorkingDirectoryPathKey] = FileManager.default.tex2imgTemporaryDirectory.path
             }
 
             currentProfile[FillColorKey] = fillColorWell.color.serializedString
@@ -1867,7 +1867,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     @IBAction func openTempDir(_ sender: Any) {
-        Utility.openFolderInFinder(FileManager.default.temporaryDirectory.path)
+        Utility.openFolderInFinder(FileManager.default.tex2imgTemporaryDirectory.path)
     }
 
     @IBAction func showPreferenceWindow(_ sender: Any) {
@@ -2239,7 +2239,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         if profile.integerForKey(WorkingDirectoryTypeKey) == WorkingDirectoryFile && profile.integerForKey(InputMethodKey) == InputMethod.fromFile.rawValue {
             output += profile.stringForKey(InputSourceFilePathKey)?.deletingLastPathComponent ?? ""
         } else {
-            output += FileManager.default.temporaryDirectory.path
+            output += FileManager.default.tex2imgTemporaryDirectory.path
         }
         output += String(format: "\nResolution level: %.1f\n", profile.floatForKey(ResolutionKey))
         output += "DPI: \(profile.integerForKey(DPIKey))\n"

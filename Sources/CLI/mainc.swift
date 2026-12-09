@@ -741,7 +741,7 @@ private func printUsage() {
     print("  --[no-]quick               : disable/enable speed priority mode (default: disabled)")
     print("  --workingdir DIR           : set the working directory (tmp|file|current) (default: tmp)")
     print("   *DIR values:")
-    print("      tmp            : Standard user temporary directory ($TMPDIR)")
+    print("      tmp            : A folder of TeX2img in the user temporary directory ($TMPDIR)")
     print("      file           : The same directory as the input file")
     print("      current        : Current directory")
     print("")
@@ -840,7 +840,7 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
     print("Working directory: ", terminator: "")
     switch profile.integerForKey(WorkingDirectoryTypeKey) {
     case Int(WorkingDirectoryTmp):
-        print(NSTemporaryDirectory(), terminator: "")
+        print(FileManager.default.tex2imgTemporaryDirectory.path, terminator: "")
     case Int(WorkingDirectoryFile):
         if let fullPath = Utility.getFullPath(inputFilePath) {
             print(fullPath.deletingLastPathComponent, terminator: "")
