@@ -61,10 +61,12 @@ extension FileManager {
         }
         // One that was there already is used only when it is a folder of the user's itself (not a link to another one),
         // kept to the user, and files can be made in it.
+        // Not one whose permissions cannot be set, such as an append-only folder, from which the work files could not be
+        // deleted either.
         guard let attributes = try? attributesOfItem(atPath: folder.path), attributes[.type] as? FileAttributeType == .typeDirectory,
-              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else { return parent }
-        try? setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-        guard access(folder.path, W_OK | X_OK) == 0 else { return parent }
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              (try? setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)) != nil,
+              access(folder.path, W_OK | X_OK) == 0 else { return parent }
         return folder
     }
 

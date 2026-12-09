@@ -4,6 +4,7 @@ working directory "tmp", the EPS preview folder, Settings' Open in Finder, the s
 (which shares the application's folder). Reads the sources."""
 from pathlib import Path
 import os
+import stat
 import re
 import subprocess
 import sys
@@ -45,8 +46,10 @@ PROBE = r'''
 import Foundation
 @main struct Probe {
     static func main() {
-        // "parent": only the temporary folder, so that nothing is made in that of macOS.
-        let url = CommandLine.arguments.count > 1 ? FileManager.default.userTemporaryDirectory : FileManager.default.tex2imgTemporaryDirectory
+        // "parent": only the temporary folder, so that nothing is made in that of macOS; "foundation": that of macOS.
+        let argument = CommandLine.arguments.dropFirst().first
+        let url = argument == "parent" ? FileManager.default.userTemporaryDirectory
+            : argument == "foundation" ? FileManager.default.temporaryDirectory : FileManager.default.tex2imgTemporaryDirectory
         let permissions = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1
         print(url.standardizedFileURL.path, String(permissions, radix: 8))
     }
@@ -73,6 +76,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-temporary-folder-') as director
                 folder.mkdir(mode=0o755); os.chmod(folder, 0o755)
             elif mode == 'readonly':
                 folder.mkdir(); os.chmod(folder, 0o500)
+            elif mode == 'appendonly':
+                folder.mkdir(); os.chmod(folder, 0o755); os.chflags(folder, stat.UF_APPEND)
             elif mode == 'file':
                 folder.write_text('')
             elif mode == 'link':
@@ -81,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-temporary-folder-') as director
                 folder.symlink_to(other)
                 return other
         # mode, where the work goes: the folder, or the temporary folder itself.
-        for mode, expect_folder in [('new', True), ('loose', True), ('readonly', True), ('file', False), ('link', False)]:
+        for mode, expect_folder in [('new', True), ('loose', True), ('readonly', True), ('file', False), ('link', False), ('appendonly', False)]:
             tmp = work / mode
             tmp.mkdir()
             other = prepare(mode, tmp)
@@ -106,8 +111,17 @@ with tempfile.TemporaryDirectory(prefix='tex2img-temporary-folder-') as director
         (relative / 'tmp').mkdir(parents=True)
         result = subprocess.run([str(work / 'probe'), 'parent'], capture_output=True, text=True, cwd=relative,
                                 env={'TMPDIR': 'tmp', 'PATH': '/usr/bin:/bin'})
-        if os.path.realpath(result.stdout.strip().rpartition(' ')[0]).startswith(os.path.realpath(relative)):
-            failures.append('a relative $TMPDIR is used')
+        foundation = subprocess.run([str(work / 'probe'), 'foundation'], capture_output=True, text=True, cwd=relative,
+                                    env={'TMPDIR': 'tmp', 'PATH': '/usr/bin:/bin'})
+        chosen = result.stdout.strip().rpartition(' ')[0]
+        if result.returncode or foundation.returncode or not chosen \
+                or os.path.realpath(chosen) != os.path.realpath(foundation.stdout.strip().rpartition(' ')[0]):
+            failures.append(f'a relative $TMPDIR: {chosen!r} is not the temporary folder of macOS')
+        # Flags are taken off, so that the folder can be removed with the test's.
+        for mode in ['appendonly']:
+            target = work / mode / NAME
+            if target.exists():
+                os.chflags(target, 0)
 if failures:
     print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
     sys.exit(1)
