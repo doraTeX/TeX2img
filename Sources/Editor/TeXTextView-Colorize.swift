@@ -55,7 +55,10 @@ extension TeXTextView {
         guard let controller else { return }
         let profile = controller.currentProfile()
 
-        textColor = UtilityG.foregroundColor(inProfile: profile)
+        // Only when it changed: giving the text view its text color lays the whole text out again, which resizes the
+        // view and asks for coloring again (scrolling a long source then went on coloring without end).
+        let foreground = UtilityG.foregroundColor(inProfile: profile)
+        if textColor != foreground { textColor = foreground }
         // A background flash that has just begun (when the brace was typed) is not ended by the coloring after the edit.
         if !backgroundFlashing {
             backgroundColor = UtilityG.backgroundColor(inProfile: profile)
