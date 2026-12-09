@@ -26,6 +26,10 @@ class TeXTextView: NSTextView {
     var coloringWaitsForMarkedText = false
     /// A coloring of the whole text was asked for while text was composed.
     var coloringWaitsForEntireText = false
+    /// Coloring is going on: laying out the lines it colors can resize the view, which asks for coloring again.
+    var coloring = false
+    /// Coloring asked for while coloring: nil for none, the visible lines, or the whole text.
+    var coloringAskedWhileColoring: NSRange??
     var highlightBracesColorDict: [NSAttributedString.Key: Any]?
     var lastCursorLocation: UInt = 0
     var lastStringLength: UInt = 0

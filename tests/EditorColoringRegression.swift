@@ -108,4 +108,21 @@ RunLoop.current.run(until: Date().addingTimeInterval(0.1))
 check(!textView.coloringWaitsForMarkedText, "coloring no longer waits after the commit")
 check(color(at: 0) != nil, "the committed command is colored")
 check(color(at: lineOne.location) != nil, "the visible text is colored after the commit")
+// Coloring is not entered again while it goes on: the layout of the colored lines can resize the view, whose
+// notification asks for coloring again, without end in a long source (12-10, scrolling 4000 lines). What was
+// asked meanwhile is colored afterwards: here the whole text, which a request for given characters stands for.
+let lineFar = (textView.string as NSString).range(of: "\\section{Line 2500}")
+textView.layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: lineFar)
+textView.coloring = true
+textView.colorizeText(range: lineFar)
+textView.visibleAreaChanged(Notification(name: NSView.frameDidChangeNotification, object: textView))
+check(color(at: lineFar.location) == nil, "coloring asked for while coloring is not done inside it")
+check(textView.coloringAskedWhileColoring == .some(NSRange(location: 0, length: (textView.string as NSString).length)),
+      "the request for the whole text is kept, not replaced by the later one for the visible lines")
+textView.coloring = false
+textView.colorizeText()
+check(textView.coloringAskedWhileColoring == nil, "what was asked meanwhile is taken up after the coloring")
+RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+check(color(at: lineFar.location) != nil, "the whole text is colored once the coloring has ended")
+check(!textView.coloring, "coloring has ended")
 print("Editor coloring regression tests passed")

@@ -27,6 +27,27 @@ extension TeXTextView {
     /// committed or removed (TeXShop 5.60). A request for given characters (the whole text, after the switch of
     /// fullwidth letters or the theme changed) colors the whole text then: the text may have moved meanwhile.
     func colorizeText(range requested: NSRange? = nil) {
+        // Not inside itself: the layout of the lines being colored can resize the view, whose notification asks for
+        // coloring again, and so on, without end in a long source. What was asked meanwhile is colored afterwards.
+        if coloring {
+            if requested != nil || coloringAskedWhileColoring == nil {
+                coloringAskedWhileColoring = .some(requested.map { _ in NSRange(location: 0, length: (string as NSString).length) })
+            }
+            return
+        }
+        coloring = true
+        colorizeTextNow(range: requested)
+        coloring = false
+        if let asked = coloringAskedWhileColoring {
+            coloringAskedWhileColoring = nil
+            DispatchQueue.main.async { [weak self] in
+                // The whole text when that was asked (the text may have changed since), otherwise the lines then in view.
+                self?.colorizeText(range: asked.map { _ in NSRange(location: 0, length: (self?.string as NSString?)?.length ?? 0) })
+            }
+        }
+    }
+
+    private func colorizeTextNow(range requested: NSRange?) {
         if waitsForMarkedText() {
             if requested != nil { coloringWaitsForEntireText = true }
             return
