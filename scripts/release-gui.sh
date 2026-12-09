@@ -59,6 +59,24 @@ archive_gui() {
     codesign -dv --verbose=4 "$archived_app" 2>&1 | grep -E 'Authority|TeamIdentifier|Runtime Version' || true
 }
 
+# アーカイブでは Sparkle の補助プログラム（XPC サービス・Autoupdate・Updater.app）が ad hoc 署名のまま残り，
+# 公証が通らない。Sparkle の説明どおり内側から Developer ID で署名し直し，最後にアプリを権限を保って署名し直す。
+sign_sparkle_helpers() {
+    local app="$1"
+    local sparkle="$app/Contents/Frameworks/Sparkle.framework"
+    local versions="$sparkle/Versions/B"
+    [[ -d "$versions" ]] || { echo "ERROR: Sparkle.framework not found: $sparkle" >&2; exit 1; }
+
+    echo "=== Signing Sparkle helpers ==="
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp "$versions/XPCServices/Installer.xpc"
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp --preserve-metadata=entitlements "$versions/XPCServices/Downloader.xpc"
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp "$versions/Autoupdate"
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp "$versions/Updater.app"
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp "$sparkle"
+    codesign -f -s "$CODE_SIGN_IDENTITY" -o runtime --timestamp --preserve-metadata=entitlements,requirements,flags "$app"
+    codesign --verify --deep --strict "$app"
+}
+
 notary_submit() {
     local file="$1"
     if [[ -n "$NOTARY_KEYCHAIN_PROFILE" ]]; then
@@ -178,6 +196,7 @@ publish_gui_appcast() {
 archive_gui
 
 ARCHIVED_APP="$(find_archived_app "$ARCHIVE_PATH")"
+sign_sparkle_helpers "$ARCHIVED_APP"
 APP_PATH="$ARCHIVED_APP" "$SCRIPT_DIR/verify-bundle.sh" Release
 
 echo ""
