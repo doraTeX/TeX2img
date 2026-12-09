@@ -243,9 +243,11 @@ func permissionRow(_ action: Selector) -> (buttons: Int, texts: [String]) {
 }
 let automationRow = permissionRow(#selector(ControllerG.openSystemPreferencePane(_:)))
 let accessibilityRow = permissionRow(#selector(ControllerG.openAccessibilityPreferencePane(_:)))
-check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedString("Permission to control other applications", comment: "")),
+check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedString("Permission to control other applications", comment: ""))
+      && automationRow.texts.contains(NSLocalizedString("Pasting and placing need this permission.", comment: "")),
       "the Automation row: \(automationRow)")
-check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: "")),
+check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: ""))
+      && accessibilityRow.texts.contains(NSLocalizedString("Pasting needs this permission too.", comment: "")),
       "the Accessibility row: \(accessibilityRow)")
 
 // Every label of the cards and the title of each category show their whole text, at the default width and at the

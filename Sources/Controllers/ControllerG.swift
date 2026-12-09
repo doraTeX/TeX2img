@@ -2123,6 +2123,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 let japanese = UtilityG.isJapaneseLanguage()
                 let alert = NSAlert()
                 alert.messageText = parameters["Title"] as? String ?? ""
+                alert.informativeText = NSLocalizedString("Choose the path of each program to use.", comment: "")
                 let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 180))
                 var menus: [NSPopUpButton] = []
                 for i in names.indices {

@@ -54,7 +54,7 @@ extension ControllerG {
 
         // MARK: Image
         unitPopUp = SettingsUI.makePopUp([("px", 1), ("bp", 2)])
-        var marginRows = [SettingsUI.row(label("Unit"), unitPopUp)]
+        var marginRows = [SettingsUI.row(label("Unit"), note: label("Vector images always use bp (big point)."), unitPopUp)]
         (topMarginTextField, topMarginStepper) = numberPair(label("Margins") + " (" + label("Top") + ")", min: 0, max: 1000)
         (bottomMarginTextField, bottomMarginStepper) = numberPair(label("Margins") + " (" + label("Bottom") + ")", min: 0, max: 1000)
         (leftMarginTextField, leftMarginStepper) = numberPair(label("Margins") + " (" + label("Left") + ")", min: 0, max: 1000)
@@ -130,7 +130,7 @@ extension ControllerG {
             ]),
             SettingsUI.group(label("Processing"), [
                 SettingsUI.row(label("Priority in conversion"), priorityPopUp),
-                SettingsUI.row(label("Work in the folder of the input file"), workInInputFileDirectoryCheckBox),
+                SettingsUI.row(label("Work in the folder of the input file"), note: label("When a source file is used as input."), workInInputFileDirectoryCheckBox),
             ]),
         ])
 
@@ -164,9 +164,9 @@ extension ControllerG {
                 autoPasteRow,
                 SettingsUI.row(label("Place generated files in Illustrator"), note: label("EPS is recommended."), embedInIllustratorCheckBox),
                 ungroupRow,
-                SettingsUI.row(label("Permission to control other applications"),
+                SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
-                SettingsUI.row(label("Permission to send keystrokes"),
+                SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))),
             ]),
         ])
@@ -223,7 +223,7 @@ extension ControllerG {
                 SettingsUI.row(label("Indent with tabs"), tabIndentCheckBox),
             ]),
             SettingsUI.group(label("Syntax Highlighting"), [
-                SettingsUI.row(label("Treat @ as part of command names"), makeatletterEnabledCheckBox),
+                SettingsUI.row(label("Treat @ as part of command names"), note: label("As after \\makeatletter."), makeatletterEnabledCheckBox),
                 SettingsUI.row(label("Highlight fullwidth letters and symbols"), highlightFullwidthCharactersCheckBox),
             ]),
             SettingsUI.group(label("Matching Brackets"), [

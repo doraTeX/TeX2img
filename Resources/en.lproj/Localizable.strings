@@ -147,6 +147,11 @@
 "sec" = "sec";
 "Loop count" = "Loop count";
 "0 = forever" = "0 = forever";
+"Vector images always use bp (big point)." = "Vector images always use bp (big point).";
+"When a source file is used as input." = "When a source file is used as input.";
+"Pasting and placing need this permission." = "Pasting and placing need this permission.";
+"Pasting needs this permission too." = "Pasting needs this permission too.";
+"As after \\makeatletter." = "As after \\makeatletter.";
 "Programs" = "Programs";
 "DVI driver" = "DVI driver";
 "Detect programs for" = "Detect programs for";
@@ -312,3 +317,4 @@
 "Restore All" = "Restore All";
 "Fullwidth Letters and Symbols" = "Fullwidth";
 "Fullwidth Letters and Symbols Background" = "Fullwidth (background)";
+"Choose the path of each program to use." = "Choose the path of each program to use.";

@@ -147,6 +147,11 @@
 "sec" = "秒";
 "Loop count" = "ループ回数";
 "0 = forever" = "0＝無限";
+"Vector images always use bp (big point)." = "ベクター画像ではbp (big point) に固定されます。";
+"When a source file is used as input." = "外部ファイルを入力にする場合";
+"Pasting and placing need this permission." = "自動ペーストと配置には，この許可が必要です。";
+"Pasting needs this permission too." = "自動ペーストには，この許可も必要です。";
+"As after \\makeatletter." = "\\makeatletterの後と同じ扱いです。";
 "Programs" = "プログラム";
 "DVI driver" = "DVIドライバ";
 "Detect programs for" = "自動判定の対象";
@@ -312,3 +317,4 @@
 "Restore All" = "すべて戻す";
 "Fullwidth Letters and Symbols" = "全角英数記号";
 "Fullwidth Letters and Symbols Background" = "全角英数記号の背景";
+"Choose the path of each program to use." = "使用するプログラムのパスを選んでください。";
