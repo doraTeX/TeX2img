@@ -60,8 +60,16 @@ for file, function, call in PANELS:
     if call not in handler:
         failures.append(f'{function}: {call} not found in the completion handler')
         continue
-    before = handler[:handler.index(call)]
-    if 'DispatchQueue.main.async' not in before[before.rfind('\n', 0, before.rfind('\n')) - 200:]:
+    # The call must be inside a block given to DispatchQueue.main.async, not merely after one.
+    inside = False
+    for match in re.finditer(r'DispatchQueue\.main\.async \{', handler):
+        depth, i = 1, match.end()
+        while depth and i < len(handler):
+            depth += {'{': 1, '}': -1}.get(handler[i], 0)
+            i += 1
+        if call in handler[match.end():i - 1]:
+            inside = True
+    if not inside:
         failures.append(f'{function}: {call} runs while the panel is still on screen')
 if failures:
     print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
