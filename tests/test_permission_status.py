@@ -40,6 +40,9 @@ def static_failures():
          "Automation is asked on the main thread"),
         ("        updatePermissionStatus()\n    }\n\n    // MARK: Permissions", "the lamps do not follow the switches"),
         ("target: self, action: changed)\n        (automationStatusView", "the lamp does not follow the destination of pasting"),
+        ("        if targets != automationStatusTargets {\n            automationStatusTargets = targets\n            show(targets.isEmpty ? nil : .unknown,",
+         "the lamp of the earlier applications stays while the new ones are asked"),
+        ("PrivacyPermission.alternativesResult($0.map(Self.automationPermission(bundleID:)))", "the identifiers of an application are not asked together"),
     ]:
         if needle not in settings:
             failures.append(message)
@@ -67,8 +70,11 @@ def main():
         mutations = {
             "not asked yet is allowed": ("$0 == -1743 || $0 == -1744", "$0 == -1743"),
             "not running is allowed": ("results.allSatisfy { $0 == 0 } ? .allowed : .unknown", ".allowed"),
-            "System Events left out": ("return [destination, systemEventsBundleID]", "return [destination]"),
-            "Illustrator left out": ("(placesInIllustrator ? [illustratorBundleID] : [])", "[]"),
+            "System Events left out": ("return [destination, [systemEventsBundleID]]", "return [destination]"),
+            "Illustrator left out": ("(placesInIllustrator ? [[illustratorBundleID]] : [])", "[]"),
+            "Pages of iWork only": ('3: ["com.apple.Pages", "com.apple.iWork.Pages"]', '3: ["com.apple.iWork.Pages"]'),
+            "Keynote of Creator Studio only": ('5: ["com.apple.Keynote", "com.apple.iWork.Keynote"]', '5: ["com.apple.Keynote"]'),
+            "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "a lamp with nothing on": ("guard !results.isEmpty else { return nil }", ""),
         }
         for name, (old, new) in mutations.items():

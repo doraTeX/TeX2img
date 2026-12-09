@@ -177,6 +177,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var permissionStatusGeneration = 0
+    var automationStatusTargets: [[String]] = []
 
     private var lastSavedPath: String?
     private var lastActiveWindow: NSWindow?

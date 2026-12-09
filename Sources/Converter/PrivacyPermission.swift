@@ -50,17 +50,28 @@ enum PrivacyPermission: Equatable {
     /// The application that places generated files.
     static let illustratorBundleID = "com.adobe.illustrator"
 
-    /// The applications that pasting into the destination of this tag (that of the pop-up of Settings) controls.
-    static func pasteBundleIDs(destination: Int) -> [String] {
-        let destinations = [1: "com.microsoft.Word", 2: "com.microsoft.Powerpoint", 3: "com.apple.iWork.Pages",
-                            4: "com.apple.iWork.Numbers", 5: "com.apple.iWork.Keynote"]
+    /// The applications that pasting into the destination of this tag (that of the pop-up of Settings) controls. Each is
+    /// a list of the bundle identifiers that the name in the script may open: Pages, Numbers and Keynote of Creator
+    /// Studio have identifiers of their own, and the older ones those of iWork.
+    static func pasteBundleIDs(destination: Int) -> [[String]] {
+        let destinations: [Int: [String]] = [1: ["com.microsoft.Word"], 2: ["com.microsoft.Powerpoint"],
+                                             3: ["com.apple.Pages", "com.apple.iWork.Pages"],
+                                             4: ["com.apple.Numbers", "com.apple.iWork.Numbers"],
+                                             5: ["com.apple.Keynote", "com.apple.iWork.Keynote"]]
         guard let destination = destinations[destination] else { return [] }
-        return [destination, systemEventsBundleID]
+        return [destination, [systemEventsBundleID]]
     }
 
     /// The applications that the settings turned on control: pasting (nil when it is off) and placing in Illustrator.
-    static func automationTargets(pasteDestination: Int?, placesInIllustrator: Bool) -> [String] {
-        (pasteDestination.map(pasteBundleIDs(destination:)) ?? []) + (placesInIllustrator ? [illustratorBundleID] : [])
+    static func automationTargets(pasteDestination: Int?, placesInIllustrator: Bool) -> [[String]] {
+        (pasteDestination.map(pasteBundleIDs(destination:)) ?? []) + (placesInIllustrator ? [[illustratorBundleID]] : [])
+    }
+
+    /// The result of AEDeterminePermissionToAutomateTarget for an application that has several identifiers: that of the
+    /// ones running (procNotFound when none runs), the one that is not allowed first.
+    static func alternativesResult(_ results: [Int32]) -> Int32 {
+        let running = results.filter { $0 != -600 }
+        return running.first { $0 != 0 } ?? running.first ?? -600
     }
 
     /// The status of Automation for the results of AEDeterminePermissionToAutomateTarget for each application; nil when

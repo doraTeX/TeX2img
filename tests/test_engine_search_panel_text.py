@@ -27,6 +27,8 @@ if 'let parent = initial ? self.mainWindow : self.settingsWindowController.windo
     failures.append('the sheet is not on the settings window, or on the main window at the first launch')
 if body.count('runModal()') != 1 or 'finish(alert.runModal())' not in body:
     failures.append('the panel runs as an alert of its own besides the fallback')
+if 'guard let self, response == .alertFirstButtonReturn,\n                          generation == self.engineSearchGeneration,' not in body:
+    failures.append('the choice is applied after the settings changed')
 if failures:
     print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
     sys.exit(1)

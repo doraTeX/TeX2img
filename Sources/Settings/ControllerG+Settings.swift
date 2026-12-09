@@ -432,9 +432,16 @@ extension ControllerG {
                                                           placesInIllustrator: embedInIllustratorCheckBox.state == .on)
         permissionStatusGeneration += 1
         let generation = permissionStatusGeneration
+        // Other applications: what was shown for the earlier ones is not theirs.
+        if targets != automationStatusTargets {
+            automationStatusTargets = targets
+            show(targets.isEmpty ? nil : .unknown, lamp: automationStatusView, text: automationStatusTextField)
+        }
         // Asking may wait for the application to answer: not on the main thread.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let status = PrivacyPermission.automationStatus(targets.map(Self.automationPermission(bundleID:)))
+            let status = PrivacyPermission.automationStatus(targets.map {
+                PrivacyPermission.alternativesResult($0.map(Self.automationPermission(bundleID:)))
+            })
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.permissionStatusGeneration else { return }
                 self.show(status, lamp: automationStatusView, text: automationStatusTextField)

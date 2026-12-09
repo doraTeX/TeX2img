@@ -96,6 +96,7 @@ final class ControllerG: NSObject {
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var permissionStatusGeneration = 0
+    var automationStatusTargets: [[String]] = []
     var themeChanges = 0
 
     @objc func preferencesChanged(_ sender: Any) { updateSettingsDependencies() }

@@ -37,16 +37,33 @@ extension FileManager {
         guard fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
         return isDirectory.boolValue
     }
-    /// TeX2img works in a folder of its own in the temporary folder, $TMPDIR/<bundle identifier>, made when missing; the
-    /// command-line tool, which has no bundle, shares the application's. $TMPDIR itself when the folder cannot be made.
+
+    /// The temporary folder: $TMPDIR when it names a folder (Foundation's temporaryDirectory does not follow it), else
+    /// the user's temporary folder of macOS.
+    var userTemporaryDirectory: URL {
+        if let path = ProcessInfo.processInfo.environment["TMPDIR"], !path.isEmpty, isDirectory(atPath: path) {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return temporaryDirectory
+    }
+
+    /// TeX2img works in a folder of its own in the temporary folder, $TMPDIR/<bundle identifier>, made when missing and
+    /// kept to the user; the command-line tool, which has no bundle, shares the application's. The temporary folder
+    /// itself when the folder cannot be made or used.
     var tex2imgTemporaryDirectory: URL {
-        let folder = temporaryDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.loveinequality.TeX2img", isDirectory: true)
+        let parent = userTemporaryDirectory
+        let folder = parent.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.loveinequality.TeX2img", isDirectory: true)
         do {
             try createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            return folder
         } catch {
-            return temporaryDirectory
+            return parent
         }
+        // A folder that was there already: kept to the user when it is the user's, and used only when files can be made in it.
+        if (try? attributesOfItem(atPath: folder.path)[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() {
+            try? setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        guard isDirectory(atPath: folder.path), access(folder.path, W_OK | X_OK) == 0 else { return parent }
+        return folder
     }
 
     var applicationSupportDirectory: String? {
