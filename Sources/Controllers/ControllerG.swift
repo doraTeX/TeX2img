@@ -207,6 +207,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// The settings as read last for saving them, saved or not (from the end of the launch on, also at the first launch,
     /// before anything is saved): what a number being edited keeps meanwhile.
     private var settingsReadLast: NSDictionary?
+    /// The field whose editing is ending: its number is confirmed, and is read although its editor is still there.
+    private weak var fieldEndingEditing: NSTextField?
     /// Whether the settings are saved on change (from the end of the launch).
     private var savingSettingsOnChange = false
     private var settingsCheckScheduled = false
@@ -1048,12 +1050,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// through its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); the number read last
     /// for saving stands until the editing ends.
     private func integerValue(of field: NSTextField, savedAs key: String) -> Int {
-        if readingSettingsForSaving, field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Int { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil, field !== fieldEndingEditing,
+           let saved = settingsReadLast?[key] as? Int { return saved }
         return field.integerValue
     }
 
     private func floatValue(of field: NSTextField, savedAs key: String) -> Float {
-        if readingSettingsForSaving, field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Float { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil, field !== fieldEndingEditing,
+           let saved = settingsReadLast?[key] as? Float { return saved }
         return field.floatValue
     }
 
@@ -1592,6 +1596,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     private func observeSettingsChanges() {
+        // The number confirmed at the end of an editing is what counts until the next one, even if the field is edited
+        // again before the settings are next looked at.
+        observeNotification(forName: NSControl.textDidEndEditingNotification) { [weak self] notification in
+            guard let self, self.savingSettingsOnChange, let field = notification.object as? NSTextField else { return }
+            self.fieldEndingEditing = field
+            defer { self.fieldEndingEditing = nil }
+            _ = self.settingsForSaving()
+        }
         observeNotification(forName: NSApplication.didUpdateNotification, object: NSApp) { [weak self] _ in
             guard let self, self.savingSettingsOnChange, !self.firstLaunchSetupPending, !self.settingsCheckScheduled else { return }
             // Not put off by later events: a change is saved within the wait even while events go on. Also in modal

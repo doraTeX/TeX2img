@@ -79,6 +79,7 @@ METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var settingsCheckScheduled",
     "private var firstLaunchSetupPending",
     "private var settingsReadLast",
+    "private weak var fieldEndingEditing",
 ))
 # The editor records the confirmed text when a conversion begins, before the marked text goes in.
 editor_source = (ROOT / "Sources/Editor/TeXTextView.swift").read_text(encoding="utf-8")
@@ -285,6 +286,21 @@ editor.insertText("5", replacementRange: editor.selectedRange())
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 1.5, "the number typed is saved when its editing ends: \(String(describing: savedAuto()?["resolution"]))")
+// A number confirmed and edited again before the settings are next looked at: the confirmed number is saved, and the
+// new editing is left alone (3rd audit, medium 1).
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard again")
+guard let editor2 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor2.selectAll(nil)
+editor2.insertText("6", replacementRange: editor2.selectedRange())
+fieldWindow.makeFirstResponder(nil)
+check(fieldWindow.makeFirstResponder(resolutionField), "and again")
+guard let editor3 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor3.selectAll(nil)
+editor3.insertText("7.", replacementRange: editor3.selectedRange())
+controllerG.saveSettings()
+check(editor3.string == "7." && savedAuto()?["resolution"] as? Float == 6,
+      "the number confirmed before the new editing: field \"\(editor3.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
 // (not saved yet) is; other changes are saved (1st audit medium 5, 2nd audit medium 3).
