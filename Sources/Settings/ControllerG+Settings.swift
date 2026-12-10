@@ -145,6 +145,8 @@ extension ControllerG {
         autoPasteDestinationPopUpButton = SettingsUI.makePopUp(["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"].enumerated().map { ($1, $0 + 1) },
                                                                target: self, action: changed)
         automationStatusLamps = PrivacyPermission.automationApplications.map { _ in statusLamp() }
+        // Until the first answer.
+        automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }
         (accessibilityStatusView, accessibilityStatusTextField) = statusLamp()
         embedInIllustratorCheckBox = makeSwitch(changed)
         ungroupCheckBox = makeSwitch()
@@ -437,11 +439,13 @@ extension ControllerG {
         permissionStatusGeneration += 1
         let generation = permissionStatusGeneration
         let lamps = automationStatusLamps
-        let opensSystemEvents = launchingSystemEvents && settingsWindowController?.window?.isVisible == true
+        // Decided and asked for here, on the main thread, so that Settings closed in the meantime opens nothing.
+        let systemEventsOpened = launchingSystemEvents && settingsWindowController?.window?.isVisible == true
             && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty
+            ? Self.openSystemEventsInBackground() : nil
         // Asking may wait for the application to answer: not on the main thread.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            if opensSystemEvents { Self.openSystemEventsInBackground() }
+            _ = systemEventsOpened?.wait(timeout: .now() + 5)
             let statuses = PrivacyPermission.automationApplications.map {
                 PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:))))
             }
@@ -452,9 +456,9 @@ extension ControllerG {
         }
     }
 
-    /// Opens System Events without activating or showing it, and waits until it runs (at most 5 seconds).
-    private static func openSystemEventsInBackground() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PrivacyPermission.systemEventsBundleID) else { return }
+    /// Asks to open System Events without activating or showing it; the semaphore is signaled when it has opened.
+    private static func openSystemEventsInBackground() -> DispatchSemaphore? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PrivacyPermission.systemEventsBundleID) else { return nil }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.hides = true
@@ -462,7 +466,7 @@ extension ControllerG {
         configuration.promptsUserIfNeeded = false
         let opened = DispatchSemaphore(value: 0)
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in opened.signal() }
-        _ = opened.wait(timeout: .now() + 5)
+        return opened
     }
 
     /// Whether TeX2img may control the application, without asking the user.

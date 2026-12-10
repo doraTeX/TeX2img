@@ -39,14 +39,18 @@ def static_failures():
         ("show(AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
         ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)",
          "the permission is not read without asking"),
-        ("DispatchQueue.global(qos: .utility).async { [weak self] in\n            if opensSystemEvents { Self.openSystemEventsInBackground() }\n"
+        ("DispatchQueue.global(qos: .utility).async { [weak self] in\n            _ = systemEventsOpened?.wait(timeout: .now() + 5)\n"
          "            let statuses = PrivacyPermission.automationApplications.map {",
          "Automation is asked on the main thread, or before System Events runs"),
+        ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),
         ("PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:)))",
          "the identifiers of an application are not asked together"),
-        ("let opensSystemEvents = launchingSystemEvents && settingsWindowController?.window?.isVisible == true\n"
-         "            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty",
-         "System Events is opened while Settings is hidden or while it runs"),
+        ("let systemEventsOpened = launchingSystemEvents && settingsWindowController?.window?.isVisible == true\n"
+         "            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty\n"
+         "            ? Self.openSystemEventsInBackground() : nil\n"
+         "        // Asking may wait for the application to answer: not on the main thread.\n"
+         "        DispatchQueue.global(",
+         "System Events is opened while Settings is hidden or while it runs, or off the main thread"),
         ("configuration.activates = false\n        configuration.hides = true", "System Events is opened in front"),
     ]:
         if needle not in settings:
@@ -56,12 +60,11 @@ def static_failures():
          "the lamps are not read again back from System Settings"),
         ("lastActiveWindow = notification.object as? NSWindow\n        updatePermissionStatus(launchingSystemEvents: true)",
          "the lamps are not read when Settings comes to the front"),
-        ("for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {",
-         "the lamps do not follow the applications that start and quit"),
-        ("PrivacyPermission.automationApplications.contains(where: { $0.bundleIDs.contains(bundleID) }) else { return }\n"
-         "                self?.updatePermissionStatus()\n",
-         "an application that starts or quits opens System Events, or the others are not followed"),
-        ("workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }", "the workspace observers are left"),
+        ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
+         "the lamps do not follow the applications that start and quit, System Events included"),
+        ("let changed = (change.newValue ?? []) + (change.oldValue ?? [])", "an application that quits is not followed"),
+        ("DispatchQueue.main.async { self?.updatePermissionStatus() }", "an application that starts or quits opens System Events"),
+        ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
     ]:
         if needle not in controller:
             failures.append(message)

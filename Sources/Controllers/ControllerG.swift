@@ -200,7 +200,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var sourceFont: NSFont = ControllerG.defaultSourceFont() ?? .systemFont(ofSize: 13)
     private var userNotificationDelegate: UserNotificationDelegate?
     private var notificationObservers = [NSObjectProtocol]()
-    private var workspaceObservers = [NSObjectProtocol]()
+    private var runningApplicationsObservation: NSKeyValueObservation?
     /// The settings as saved last (saveSettings).
     private var savedSettings: NSDictionary?
     /// Whether the settings are saved on change (from the end of the launch).
@@ -1330,13 +1330,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         observeNotification(forName: NSApplication.didBecomeActiveNotification, object: NSApp) { [weak self] _ in
             self?.updatePermissionStatus(launchingSystemEvents: true)
         }
-        // An application to control that starts or quits changes its lamp.
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                guard let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
-                      PrivacyPermission.automationApplications.contains(where: { $0.bundleIDs.contains(bundleID) }) else { return }
-                self?.updatePermissionStatus()
-            })
+        // An application to control that starts or quits changes its lamp. The running applications are observed, not
+        // the notifications of launching and quitting, which do not come for System Events (it has no Dock icon).
+        runningApplicationsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
+            let changed = (change.newValue ?? []) + (change.oldValue ?? [])
+            guard changed.contains(where: { application in
+                PrivacyPermission.automationApplications.contains { $0.bundleIDs.contains(application.bundleIdentifier ?? "") }
+            }) else { return }
+            DispatchQueue.main.async { self?.updatePermissionStatus() }
         }
         observeNotification(forName: NSWindow.didBecomeKeyNotification, object: colorPalleteWindow) { [weak self] notification in
             self?.colorPalleteWindowDidBecomeKey(notification)
@@ -1625,7 +1626,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     deinit {
         notificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        runningApplicationsObservation?.invalidate()
     }
 
     private func closeOtherWindows() {

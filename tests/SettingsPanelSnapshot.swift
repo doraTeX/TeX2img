@@ -324,8 +324,10 @@ func spinUntil(seconds: TimeInterval = 5, _ done: () -> Bool) {
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
 check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
       && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
+// Each lamp says it is not checked until the first answer, then what the application answered.
 controller.updatePermissionStatus()
-spinUntil(seconds: 20) { controller.automationStatusLamps.allSatisfy { $0.view.image != nil } }
+let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
+spinUntil(seconds: 20) { controller.automationStatusLamps.allSatisfy { $0.view.image != nil && $0.text.stringValue != notChecked } }
 let applicationRows = all(SettingsRowView.self, in: afterGeneration).compactMap { row -> (String, String)? in
     guard let lamp = controller.automationStatusLamps.first(where: { $0.view.isDescendant(of: row) }) else { return nil }
     return (all(NSTextField.self, in: row).map(\.stringValue).first { !$0.isEmpty && $0 != lamp.text.stringValue } ?? "", lamp.text.stringValue)
