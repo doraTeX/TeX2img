@@ -324,10 +324,30 @@ func spinUntil(seconds: TimeInterval = 5, _ done: () -> Bool) {
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
 check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
       && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
-// Each lamp says it is not checked until the first answer, then what the application answered.
-controller.updatePermissionStatus()
+// Each lamp says it is not checked until the first answer, then what the application answered: what the test is told
+// when it asks macOS the same, without asking the user.
 let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
-spinUntil(seconds: 20) { controller.automationStatusLamps.allSatisfy { $0.view.image != nil && $0.text.stringValue != notChecked } }
+check(controller.automationStatusLamps.allSatisfy { $0.view.image != nil && !$0.text.stringValue.isEmpty }, "a lamp before the first answer")
+func answer(_ bundleID: String) -> Int32 {
+    var target = AEAddressDesc()
+    let data = Array(bundleID.utf8)
+    guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
+    defer { AEDisposeDesc(&target) }
+    return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+}
+let expectedLamps = PrivacyPermission.automationApplications.map { application -> String in
+    switch PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(application.bundleIDs.map(answer))) {
+    case .allowed: return NSLocalizedString("Permission Allowed", comment: "")
+    case .notAllowed: return NSLocalizedString("Permission Not Allowed", comment: "")
+    case .notRunning: return NSLocalizedString("Permission Not Running", comment: "")
+    case .unknown: return notChecked
+    }
+}
+controller.automationStatusLamps.forEach { $0.text.stringValue = "" }
+controller.updatePermissionStatus()
+spinUntil(seconds: 20) { controller.automationStatusLamps.map(\.text.stringValue) == expectedLamps }
+check(controller.automationStatusLamps.map(\.text.stringValue) == expectedLamps,
+      "the lamps show the answers: \(controller.automationStatusLamps.map(\.text.stringValue)) for \(expectedLamps)")
 let applicationRows = all(SettingsRowView.self, in: afterGeneration).compactMap { row -> (String, String)? in
     guard let lamp = controller.automationStatusLamps.first(where: { $0.view.isDescendant(of: row) }) else { return nil }
     return (all(NSTextField.self, in: row).map(\.stringValue).first { !$0.isEmpty && $0 != lamp.text.stringValue } ?? "", lamp.text.stringValue)
