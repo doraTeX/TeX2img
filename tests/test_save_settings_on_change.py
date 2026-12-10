@@ -456,6 +456,12 @@ check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes t
 guard let editor11 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
 editor11.selectAll(nil)
 editor11.insertText("1.2345678", replacementRange: editor11.selectedRange())
+// Left alone for a while (AppKit reads the field's text meanwhile, 13th audit medium 1): the text stays as typed.
+NotificationCenter.default.post(name: NSApplication.didUpdateNotification, object: NSApp)
+RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+controllerG.saveSettings()
+check(editor11.string == "1.2345678" && savedAuto()?["resolution"] as? Float == 1.2345678,
+      "typed and left: \"\(editor11.string)\", saved \(savedResolution())")
 editor11.doCommand(by: #selector(NSResponder.insertNewline(_:)))
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 1.2345678 && Float(resolutionStepper.doubleValue) == 1.2345678,
@@ -466,7 +472,9 @@ if let editor12 = resolutionField.currentEditor() as? NSTextView {
     editor12.selectAll(nil)
     editor12.insertText("3.", replacementRange: editor12.selectedRange())
     let read = (resolutionField.integerValue, resolutionField.floatValue, resolutionField.doubleValue)
-    check(editor12.string == "3." && read.0 == 3 && read.1 == 3 && read.2 == 3,
+    let text = resolutionField.stringValue  // read by AppKit itself while typing (13th audit medium 1)
+    let object = resolutionField.objectValue as? NSNumber
+    check(editor12.string == "3." && text == "3." && object == 3 && read.0 == 3 && read.1 == 3 && read.2 == 3,
           "getters while edited: text \"\(editor12.string)\", read \(read)")
     // Cleared and left: the field keeps the number it held, and its stepper gets it (12th audit medium 3).
     editor12.selectAll(nil)

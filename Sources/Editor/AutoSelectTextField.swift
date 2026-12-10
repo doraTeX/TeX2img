@@ -19,14 +19,15 @@ final class NumberField: AutoSelectTextField {
     private(set) var heldNumber: NSNumber?
 
     override var objectValue: Any? {
-        get { super.objectValue }
+        get { currentEditor() == nil ? super.objectValue : numberWhileEdited }
         set {
             super.objectValue = newValue
             if let number = newValue as? NSNumber { heldNumber = number } else { holdCurrentNumber() }
         }
     }
     override var stringValue: String {
-        get { super.stringValue }
+        // While edited, the text typed (AppKit reads it too, as for AutoFill), without validating the edit.
+        get { currentEditor()?.string ?? super.stringValue }
         set { super.stringValue = newValue; holdCurrentNumber() }
     }
     override var integerValue: Int {
