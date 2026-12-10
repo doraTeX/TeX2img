@@ -207,8 +207,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// The settings as read last for saving them, saved or not (from the end of the launch on, also at the first launch,
     /// before anything is saved): what a number being edited keeps meanwhile.
     private var settingsReadLast: NSDictionary?
-    /// The fields being typed in: from the beginning of their editing (the first change) to its end.
-    private let fieldsBeingTyped = NSHashTable<NSTextField>.weakObjects()
     /// Whether the settings are saved on change (from the end of the launch).
     private var savingSettingsOnChange = false
     private var settingsCheckScheduled = false
@@ -1046,17 +1044,36 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// True while the settings are read for saving them (saveSettings): a field being edited is not validated then.
     private var readingSettingsForSaving = false
 
-    /// The number in a field. While the settings are read for saving, a field being typed in is not read: reading it
-    /// (even through its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); the number read
-    /// when the typing began stands until the editing ends. A field that only has the keyboard is read as usual.
+    /// The number in a field. While the settings are read for saving, a field being edited is not asked for it: asking
+    /// (even its cell) validates the edit and rewrites it under the typing ("1." becoming "1"). Its text is read as its
+    /// formatter reads it instead, the number shown whether typed, set by its stepper or by a preset; text that is no
+    /// number yet ("" or "-") counts as the number read last.
     private func integerValue(of field: NSTextField, savedAs key: String) -> Int {
-        if readingSettingsForSaving, fieldsBeingTyped.contains(field), field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Int { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil {
+            if let number = numberBeingEdited(in: field) { return number.intValue }
+            if let saved = settingsReadLast?[key] as? Int { return saved }
+        }
         return field.integerValue
     }
 
     private func floatValue(of field: NSTextField, savedAs key: String) -> Float {
-        if readingSettingsForSaving, fieldsBeingTyped.contains(field), field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Float { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil {
+            if let number = numberBeingEdited(in: field) { return number.floatValue }
+            if let saved = settingsReadLast?[key] as? Float { return saved }
+        }
         return field.floatValue
+    }
+
+    /// The number in the text of a field being edited, as its formatter reads it (nil if it reads none), without
+    /// touching the field or its editor.
+    private func numberBeingEdited(in field: NSTextField) -> NSNumber? {
+        guard let text = field.currentEditor()?.string else { return nil }
+        guard let formatter = field.formatter else {
+            return Double(text.trimmingCharacters(in: .whitespaces)).map { NSNumber(value: $0) }
+        }
+        var value: AnyObject?
+        guard formatter.getObjectValue(&value, for: text, errorDescription: nil) else { return nil }
+        return value as? NSNumber
     }
 
     private func buildCurrentProfile() -> Profile {
@@ -1594,18 +1611,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     private func observeSettingsChanges() {
-        // A field's number is read when its editing begins, before the first change: that number (set by an earlier
-        // editing or by its stepper, say) counts while the field is typed in, even if the settings were not looked at
-        // since it was set.
-        observeNotification(forName: NSControl.textDidBeginEditingNotification) { [weak self] notification in
-            guard let self, let field = notification.object as? NSTextField else { return }
-            if self.savingSettingsOnChange { _ = self.settingsForSaving() }
-            self.fieldsBeingTyped.add(field)
-        }
-        observeNotification(forName: NSControl.textDidEndEditingNotification) { [weak self] notification in
-            guard let field = notification.object as? NSTextField else { return }
-            self?.fieldsBeingTyped.remove(field)
-        }
         observeNotification(forName: NSApplication.didUpdateNotification, object: NSApp) { [weak self] _ in
             guard let self, self.savingSettingsOnChange, !self.firstLaunchSetupPending, !self.settingsCheckScheduled else { return }
             // Not put off by later events: a change is saved within the wait even while events go on. Also in modal

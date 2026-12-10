@@ -79,7 +79,7 @@ METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var settingsCheckScheduled",
     "private var firstLaunchSetupPending",
     "private var settingsReadLast",
-    "private let fieldsBeingTyped",
+    "private func numberBeingEdited(in field: NSTextField) -> NSNumber? {",
 ))
 # The editor records the confirmed text when a conversion begins, before the marked text goes in.
 editor_source = (ROOT / "Sources/Editor/TeXTextView.swift").read_text(encoding="utf-8")
@@ -271,7 +271,7 @@ for mode in [RunLoop.Mode.modalPanel, .eventTracking] {
     check(savedAuto()?["tabWidth"] as? Int == (mode == .modalPanel ? 6 : 7), "a change was not saved in \(mode.rawValue)")
 }
 
-// A number being typed is not validated under the typing; it is saved as it was until its editing ends (medium 1).
+// A number being typed is not validated under the typing; the number its text shows is saved (1st audit, medium 1).
 let resolutionField = controllerG.resolutionTextField
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard")
 guard let editor = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
@@ -283,14 +283,24 @@ controllerG.settings["tabWidth"] = 9  // another change, so that the settings ar
 controllerG.saveSettings()
 check(editor.string == "1." && editor.selectedRange().location == 2,
       "saving rewrote the number being typed: \"\(editor.string)\", caret at \(editor.selectedRange().location)")
-check(savedAuto()?["tabWidth"] as? Int == 9 && savedAuto()?["resolution"] as? Float == 2,
-      "the other change is saved with the number as it was before its editing: \(String(describing: savedAuto()))")
+check(savedAuto()?["tabWidth"] as? Int == 9 && savedAuto()?["resolution"] as? Float == 1,
+      "the other change is saved with the number the text shows: \(String(describing: savedAuto()))")
+// Text that is no number yet counts as the number read last.
+editor.selectAll(nil)
+editor.insertText("", replacementRange: editor.selectedRange())
+controllerG.saveSettings()
+check(editor.string == "" && savedAuto()?["resolution"] as? Float == 1, "an empty field: \(String(describing: savedAuto()?["resolution"]))")
+editor.insertText("-", replacementRange: editor.selectedRange())
+controllerG.saveSettings()
+check(editor.string == "-" && savedAuto()?["resolution"] as? Float == 1, "a field with \"-\": \(String(describing: savedAuto()?["resolution"]))")
+editor.selectAll(nil)
+editor.insertText("1.", replacementRange: editor.selectedRange())
 editor.insertText("5", replacementRange: editor.selectedRange())
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 1.5, "the number typed is saved when its editing ends: \(String(describing: savedAuto()?["resolution"]))")
-// A number confirmed and edited again before the settings are next looked at: the confirmed number is saved, and the
-// new editing is left alone (3rd audit, medium 1).
+// A number confirmed and edited again before the settings are next looked at: the new editing is left alone and the
+// number it shows is saved (3rd audit, medium 1).
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard again")
 guard let editor2 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
 editor2.selectAll(nil)
@@ -301,19 +311,19 @@ guard let editor3 = resolutionField.currentEditor() as? NSTextView else { check(
 editor3.selectAll(nil)
 editor3.insertText("7.", replacementRange: editor3.selectedRange())
 controllerG.saveSettings()
-check(editor3.string == "7." && savedAuto()?["resolution"] as? Float == 6,
-      "the number confirmed before the new editing: field \"\(editor3.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
+check(editor3.string == "7." && savedAuto()?["resolution"] as? Float == 7,
+      "the number shown in the new editing: field \"\(editor3.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
-// A number set without an editing (by the field's stepper) and edited at once: the stepper's number is saved while the
-// new editing is left alone (4th audit, medium 1).
+// A number set without an editing (by the field's stepper) and edited at once: the new editing is left alone and the
+// number it shows is saved (4th audit, medium 1).
 resolutionField.floatValue = 8
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard after the stepper")
 guard let editor4 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
 editor4.selectAll(nil)
 editor4.insertText("9.", replacementRange: editor4.selectedRange())
 controllerG.saveSettings()
-check(editor4.string == "9." && savedAuto()?["resolution"] as? Float == 8,
-      "the stepper's number before the new editing: field \"\(editor4.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
+check(editor4.string == "9." && savedAuto()?["resolution"] as? Float == 9,
+      "the number shown after the stepper: field \"\(editor4.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
 // A number set by the stepper in a field that only has the keyboard (nothing typed): it is read and saved, and the
 // field keeps its selection (5th audit, medium 1).
@@ -324,6 +334,14 @@ editor5.selectAll(nil)
 controllerG.saveSettings()
 check(editor5.string == "4" && editor5.selectedRange() == NSRange(location: 0, length: 1) && savedAuto()?["resolution"] as? Float == 4,
       "a field with the keyboard and nothing typed: field \"\(editor5.string)\" \(editor5.selectedRange()), saved \(String(describing: savedAuto()?["resolution"]))")
+// A number put in a field being typed in (a preset taken from the Presets window, the stepper): the number shown is
+// saved (6th audit, medium 1).
+editor5.insertText("7.", replacementRange: editor5.selectedRange())
+resolutionField.floatValue = 8
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == Float(Double(resolutionField.currentEditor()?.string ?? "") ?? -1),
+      "a number put in a field being edited: field \"\(resolutionField.currentEditor()?.string ?? "")\", saved \(String(describing: savedAuto()?["resolution"]))")
+check(savedAuto()?["resolution"] as? Float == 8, "the number put in is saved: \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
