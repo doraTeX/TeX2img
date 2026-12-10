@@ -204,6 +204,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var notificationObservers = [NSObjectProtocol]()
     /// The settings as saved last (saveSettings).
     private var savedSettings: NSDictionary?
+    /// Whether the settings are saved on change (from the end of the launch).
+    private var savingSettingsOnChange = false
+    private var settingsCheckScheduled = false
+    /// The first launch has not finished choosing the programs to use.
+    private var firstLaunchSetupPending = false
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -1033,6 +1038,22 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return profile
     }
 
+    /// True while the settings are read for saving them (saveSettings): a field being edited is not validated then.
+    private var readingSettingsForSaving = false
+
+    /// The number in a field. While the settings are read for saving, a field being edited is not read: reading it (even
+    /// through its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); the number saved last
+    /// stands until the editing ends.
+    private func integerValue(of field: NSTextField, savedAs key: String) -> Int {
+        if readingSettingsForSaving, field.currentEditor() != nil, let saved = savedSettings?[key] as? Int { return saved }
+        return field.integerValue
+    }
+
+    private func floatValue(of field: NSTextField, savedAs key: String) -> Float {
+        if readingSettingsForSaving, field.currentEditor() != nil, let saved = savedSettings?[key] as? Float { return saved }
+        return field.floatValue
+    }
+
     private func buildCurrentProfile() -> Profile {
         var currentProfile: Profile = [:]
         do {
@@ -1065,15 +1086,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             currentProfile[DviDriverPathKey] = dviDriverPathTextField.stringValue
             currentProfile[GsPathKey] = gsPathTextField.stringValue
             currentProfile[GuessCompilationKey] = guessCompilationButton.state.rawValue
-            currentProfile[NumberOfCompilationKey] = numberOfCompilationTextField.integerValue
-            currentProfile[ResolutionKey] = resolutionTextField.floatValue
-            currentProfile[DPIKey] = dpiTextField.floatValue
-            currentProfile[LeftMarginKey] = leftMarginTextField.integerValue
-            currentProfile[RightMarginKey] = rightMarginTextField.integerValue
-            currentProfile[TopMarginKey] = topMarginTextField.integerValue
-            currentProfile[BottomMarginKey] = bottomMarginTextField.integerValue
+            currentProfile[NumberOfCompilationKey] = integerValue(of: numberOfCompilationTextField, savedAs: NumberOfCompilationKey)
+            currentProfile[ResolutionKey] = floatValue(of: resolutionTextField, savedAs: ResolutionKey)
+            currentProfile[DPIKey] = floatValue(of: dpiTextField, savedAs: DPIKey)
+            currentProfile[LeftMarginKey] = integerValue(of: leftMarginTextField, savedAs: LeftMarginKey)
+            currentProfile[RightMarginKey] = integerValue(of: rightMarginTextField, savedAs: RightMarginKey)
+            currentProfile[TopMarginKey] = integerValue(of: topMarginTextField, savedAs: TopMarginKey)
+            currentProfile[BottomMarginKey] = integerValue(of: bottomMarginTextField, savedAs: BottomMarginKey)
 
-            currentProfile[TabWidthKey] = validTabWidth(tabWidthTextField.integerValue)
+            currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField, savedAs: TabWidthKey))
             currentProfile[TabIndentKey] = tabIndentCheckBox.state.rawValue
             currentProfile[WrapLineKey] = wrapLineCheckBox.state.rawValue
             currentProfile[UnitKey] = unitPopUp.selectedTag()
@@ -1085,8 +1106,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             currentProfile[ReturnCharacterKindKey] = returnCharacterKindPopUp.selectedTag()
             currentProfile[TabCharacterKindKey] = tabCharacterKindPopUp.selectedTag()
             currentProfile[PageBoxKey] = pageBoxPopUp.selectedTag()
-            currentProfile[DelayKey] = delayTextField.floatValue
-            currentProfile[LoopCountKey] = loopCountTextField.integerValue
+            currentProfile[DelayKey] = floatValue(of: delayTextField, savedAs: DelayKey)
+            currentProfile[LoopCountKey] = integerValue(of: loopCountTextField, savedAs: LoopCountKey)
             currentProfile[ConvertYenMarkKey] = convertYenMarkMenuItem.state.rawValue
             currentProfile[RichTextKey] = richTextMenuItem.state.rawValue
             currentProfile[FlashInMovingKey] = flashInMovingCheckBox.state.rawValue
@@ -1350,7 +1371,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
 
         if !loadLastProfileSuccess {
-            profileController.initProfiles()
+            // The presets read are kept: only the current settings could not be restored.
+            firstLaunchSetupPending = true
             searchProgramsLogic([
                 "Title": NSLocalizedString("initSettingsMsg", comment: ""),
                 "waitUntilDone": false
@@ -1402,6 +1424,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         updateCUIToolStatus()
         preferencesChanged(self)
         outputFilePathChanged(self)
+        observeSettingsChanges()
         saveSettingsOnChange()
     }
 
@@ -1521,7 +1544,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     /// Saves the settings now (with the presets), as the profile the next launch restores.
     func saveSettings() {
-        save(currentProfile())
+        save(settingsForSaving())
     }
 
     private func save(_ settings: Profile) {
@@ -1529,24 +1552,55 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         savedSettings = settings as NSDictionary
     }
 
+    /// The current settings as they are saved. A number being typed counts from the end of its editing (see
+    /// integerValue(of:)); a source or preamble in the middle of an input method's conversion keeps the text saved last,
+    /// so that the next launch does not restore unconfirmed text as if it had been typed.
+    private func settingsForSaving() -> Profile {
+        readingSettingsForSaving = true
+        defer { readingSettingsForSaving = false }
+        var settings = currentProfile()
+        for (view, key) in [(sourceTextView, SourceBodyKey), (preambleTextView, PreambleKey)] where view?.hasMarkedText() == true {
+            settings[key] = savedSettings?[key]
+        }
+        return settings
+    }
+
     /// From the end of the launch on, the settings are saved as soon as they change, as TeXShop saves its preferences:
-    /// a short while after the events that may have changed them (a key, a click, a menu, a drop), when they differ from
-    /// those saved last. Only events tell AppKit to update the windows, so an idle TeX2img does nothing.
+    /// within a short while of an event that may have changed them (a key, a click, a menu, a drop), when they differ
+    /// from those saved last. Only events tell AppKit to update the windows, so an idle TeX2img does nothing.
+    /// At the first launch, saving begins once the programs to use have been chosen (or the choice was put aside), so
+    /// that a TeX2img stopped before then asks again at its next launch.
     private func saveSettingsOnChange() {
+        savingSettingsOnChange = true
+        if firstLaunchSetupPending { return }
         saveSettings()
+    }
+
+    private func observeSettingsChanges() {
         observeNotification(forName: NSApplication.didUpdateNotification, object: NSApp) { [weak self] _ in
-            guard let self else { return }
-            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(self.saveSettingsIfChanged), object: nil)
-            self.perform(#selector(self.saveSettingsIfChanged), with: nil, afterDelay: Self.settingsSaveDelay)
+            guard let self, self.savingSettingsOnChange, !self.firstLaunchSetupPending, !self.settingsCheckScheduled else { return }
+            // Not put off by later events: a change is saved within the wait even while events go on. Also in modal
+            // loops (alerts, sheets, panels) and while the mouse is tracked.
+            self.settingsCheckScheduled = true
+            self.perform(#selector(self.saveSettingsIfChanged), with: nil, afterDelay: Self.settingsSaveDelay,
+                         inModes: [.common])
         }
     }
 
-    /// The wait after the last event: typing or dragging a window saves once, when it stops.
+    /// The longest wait from an event to saving what it changed; events within it are saved together.
     static let settingsSaveDelay: TimeInterval = 0.3
 
     @objc private func saveSettingsIfChanged() {
-        let current = currentProfile()
+        settingsCheckScheduled = false
+        let current = settingsForSaving()
         if current as NSDictionary != savedSettings { save(current) }
+    }
+
+    /// The programs to use have been chosen at the first launch, or the choice was put aside: saving begins.
+    private func firstLaunchSetupFinished() {
+        guard firstLaunchSetupPending else { return }
+        firstLaunchSetupPending = false
+        if savingSettingsOnChange { saveSettings() }
     }
 
     /// A theme renamed in Settings: the saved profiles that name it for Light or Dark Mode name it by its new name, so
@@ -2181,10 +2235,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     currentDirectory: current.programPath.deletingLastPathComponent)
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.engineSearchGeneration,
+                guard let self else { return }
+                guard generation == self.engineSearchGeneration,
                       fields.map(\.stringValue) == snapshot,
                       self.autoDetectionTargetPopUp.titleOfSelectedItem == templateName,
-                      initial || self.settingsWindowController.window?.isVisible == true else { return }
+                      initial || self.settingsWindowController.window?.isVisible == true else {
+                    // At the first launch, the paths were set otherwise meanwhile: there is nothing left to choose.
+                    if initial { self.firstLaunchSetupFinished() }
+                    return
+                }
                 let japanese = UtilityG.isJapaneseLanguage()
                 let alert = NSAlert()
                 alert.messageText = parameters["Title"] as? String ?? ""
@@ -2214,6 +2273,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     // The sheet is still on screen while its completion handler runs: take it away before the
                     // preamble question, or it stays behind that alert until the question is answered.
                     alert.window.orderOut(nil)
+                    // Applied or put aside, the first launch's choice is over (after the paths, below).
+                    defer { if initial { self?.firstLaunchSetupFinished() } }
                     guard let self, response == .alertFirstButtonReturn,
                           generation == self.engineSearchGeneration,
                           fields.map(\.stringValue) == snapshot,

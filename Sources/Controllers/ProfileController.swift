@@ -38,11 +38,6 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         profiles = validProfiles
     }
 
-    func initProfiles() {
-        profileNames = []
-        profiles = []
-    }
-
     func removeProfileForName(_ profileName: String) {
         guard let targetIndex = profileNames.firstIndex(of: profileName),
               profiles.indices.contains(targetIndex) else { return }
@@ -78,8 +73,18 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
         names.append(autoSavedName)
         saved.append(current)
-        defaults.set(names, forKey: profileNamesKey)
-        defaults.set(saved, forKey: profilesKey)
+        write([profileNamesKey: names, profilesKey: saved])
+    }
+
+    /// The names and the profiles are written together, in one change of the preferences: they are read as pairs, and
+    /// TeX2img stopped between two writes would pair new names with old profiles.
+    private func write(_ values: [String: Any]) {
+        if defaults === UserDefaults.standard {
+            CFPreferencesSetMultiple(values as CFDictionary, nil, kCFPreferencesCurrentApplication,
+                                     kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        } else {
+            values.forEach { defaults.set($1, forKey: $0) }
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -106,6 +111,7 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
                 saveAsTextField.stringValue = ""
             } else {
                 profilesWindow.makeFirstResponder(saveAsTextField)
+                return
             }
         } else {
             updateProfile(controllerG.currentProfile(), forName: newProfileName)

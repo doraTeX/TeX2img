@@ -30,7 +30,7 @@ def extract(text, marker):
         raise SystemExit(f"FAIL: ControllerG.swift has no {marker!r}")
     start = text.index(marker)
     line_end = text.index("\n", start)
-    if not marker.startswith(("func", "private func", "@objc")):
+    if not marker.lstrip().startswith(("func", "private func", "@objc")):
         return text[start:line_end] + "\n"
     end = text.index("{", start) + 1
     depth = 1
@@ -42,9 +42,18 @@ def extract(text, marker):
 
 controller = (ROOT / "Sources/Controllers/ControllerG.swift").read_text(encoding="utf-8")
 # The launch starts saving on change at its end, after the settings have been put in the window.
-LAUNCH_END = "        preferencesChanged(self)\n        outputFilePathChanged(self)\n        saveSettingsOnChange()\n    }\n"
+LAUNCH_END = ("        preferencesChanged(self)\n        outputFilePathChanged(self)\n        observeSettingsChanges()\n"
+              "        saveSettingsOnChange()\n    }\n")
 if controller.count(LAUNCH_END) != 1:
     raise SystemExit("FAIL: the launch does not end with saveSettingsOnChange()")
+# Restoring the current settings failed (or the first launch): the presets read are kept, and saving waits for the
+# choice of the programs (the sheet's two ends and the case where no sheet is shown call firstLaunchSetupFinished).
+FAILED_RESTORE = "        if !loadLastProfileSuccess {\n            // The presets read are kept: only the current settings could not be restored.\n            firstLaunchSetupPending = true\n"
+if controller.count(FAILED_RESTORE) != 1 or "initProfiles" in controller:
+    raise SystemExit("FAIL: a failed restore drops the presets, or does not wait for the first launch's choice")
+search = extract(controller, "    func searchProgramsLogic(")
+if search.count("firstLaunchSetupFinished()") != 2:
+    raise SystemExit("FAIL: the first launch's choice of programs does not end the wait in both ways")
 # Moving presets in the list (a drag, which the test does not make) saves at once too.
 profile_source = (ROOT / "Sources/Controllers/ProfileController.swift").read_text(encoding="utf-8")
 if "controllerG.saveSettings()" not in extract(profile_source, "func tableView(_ tableView: NSTableView,\n                   acceptDrop"):
@@ -53,12 +62,22 @@ if "controllerG.saveSettings()" not in extract(profile_source, "func tableView(_
 if "        saveSettings()\n    }\n" not in extract(controller, "private func applicationWillTerminate() {"):
     raise SystemExit("FAIL: the quit does not save with saveSettings()")
 METHODS = "".join("    " + extract(controller, marker) for marker in (
+    "private var readingSettingsForSaving",
+    "private func integerValue(of field: NSTextField, savedAs key: String) -> Int {",
+    "private func floatValue(of field: NSTextField, savedAs key: String) -> Float {",
     "func saveSettings() {",
     "private func save(_ settings: Profile) {",
+    "private func settingsForSaving() -> Profile {",
     "private func saveSettingsOnChange() {",
+    "private func observeSettingsChanges() {",
     "static let settingsSaveDelay",
     "@objc private func saveSettingsIfChanged() {",
+    "private func firstLaunchSetupFinished() {",
     "private func observeNotification(",
+    "private var savedSettings",
+    "private var savingSettingsOnChange",
+    "private var settingsCheckScheduled",
+    "private var firstLaunchSetupPending",
 ))
 
 MAIN = r'''
@@ -66,6 +85,14 @@ import AppKit
 
 typealias Profile = [String: Any]
 let autoSavedProfileName = "*AutoSavedProfile*"
+let SourceBodyKey = "sourceBody"
+let PreambleKey = "preamble"
+
+/// A text view whose input method conversion the test turns on and off.
+final class EditorView: NSTextView {
+    var converting = false
+    override func hasMarkedText() -> Bool { converting }
+}
 
 enum UtilityG {
     static func runErrorPanel(message: String) { print("FAIL: an error panel: \(message)"); exit(1) }
@@ -76,14 +103,27 @@ enum ThemeStore {
 }
 
 final class ControllerG: NSObject {
-    var settings: Profile = ["tabWidth": 4, "sourceBody": "x"]
+    var settings: Profile = ["tabWidth": 4, "sourceBody": "x", "preamble": "p"]
     var settingsReads = 0
     var profileController: ProfileController!
     private var notificationObservers = [NSObjectProtocol]()
-    private var savedSettings: NSDictionary?
-    func currentProfile() -> Profile { settingsReads += 1; return settings }
+    let sourceTextView: EditorView? = EditorView()
+    let preambleTextView: EditorView? = EditorView()
+    /// A number field as in the window (with a formatter), read as the product reads its numbers.
+    let resolutionTextField = NSTextField()
+    func currentProfile() -> Profile {
+        settingsReads += 1
+        var profile = settings
+        profile["resolution"] = floatValue(of: resolutionTextField, savedAs: "resolution")
+        return profile
+    }
     func adoptProfile(_ profile: Profile) { settings = profile }
-    func startSaving() { saveSettingsOnChange() }
+    func startSaving(firstLaunch: Bool = false) {
+        firstLaunchSetupPending = firstLaunch
+        observeSettingsChanges()
+        saveSettingsOnChange()
+    }
+    func endFirstLaunchSetup() { firstLaunchSetupFinished() }
 __METHODS__
 }
 
@@ -125,6 +165,16 @@ final class CountingDefaults: UserDefaults {
 }
 let defaults = CountingDefaults()
 let controllerG = ControllerG()
+let formatter = NumberFormatter()
+formatter.numberStyle = .decimal
+formatter.locale = Locale(identifier: "en_US")
+controllerG.resolutionTextField.formatter = formatter
+controllerG.resolutionTextField.floatValue = 2
+let fieldWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered,
+                           defer: false)
+fieldWindow.isReleasedWhenClosed = false
+controllerG.resolutionTextField.frame = NSRect(x: 10, y: 10, width: 120, height: 22)
+fieldWindow.contentView?.addSubview(controllerG.resolutionTextField)
 let profiles = ProfileController()
 profiles.defaults = defaults
 profiles.setValue(controllerG, forKey: "controllerG")
@@ -149,7 +199,7 @@ profiles.updateProfile(["old": true], forName: autoSavedProfileName)  // as read
 profiles.removeProfileForName(autoSavedProfileName)
 controllerG.startSaving()
 check(savedNames() == ["Narrow", autoSavedProfileName], "saved at the end of the launch: \(savedNames())")
-check(savedAuto() == controllerG.settings as NSDictionary, "the current settings are saved")
+check(savedAuto()?["tabWidth"] as? Int == 4 && savedAuto()?["resolution"] as? Float == 2, "the current settings are saved")
 check(profiles.profileForName(autoSavedProfileName) == nil, "the profile saved automatically stays out of the presets")
 
 // Idle (after the updates that follow the launch): nothing read, nothing saved.
@@ -178,7 +228,7 @@ event()
 pump(0.8)
 check(defaults.profileWrites == writes, "the settings saved already were saved again")
 
-// A burst of events (typing): read once, after the last.
+// A burst of events (typing, 0.5 s): read at most once in each wait, not once for each event; the last text is saved.
 reads = controllerG.settingsReads
 for character in "abcdefghij" {
     controllerG.settings["sourceBody"] = "x" + String(character)
@@ -186,8 +236,62 @@ for character in "abcdefghij" {
     pump(0.05)
 }
 pump(0.8)
-check(controllerG.settingsReads == reads + 1, "a burst of 10 events read the settings \(controllerG.settingsReads - reads) times")
+check((1...3).contains(controllerG.settingsReads - reads), "a burst of 10 events read the settings \(controllerG.settingsReads - reads) times")
 check(savedAuto()?["sourceBody"] as? String == "xj", "the last text is saved")
+
+// Events that go on without changing anything do not put off saving a change (1st audit, medium 2).
+controllerG.settings["tabWidth"] = 5
+let changed = Date()
+var savedAfter: TimeInterval?
+while Date().timeIntervalSince(changed) < 1.5 {
+    event()
+    pump(0.05)
+    if savedAfter == nil, savedAuto()?["tabWidth"] as? Int == 5 { savedAfter = Date().timeIntervalSince(changed) }
+}
+check((savedAfter ?? 99) < 0.7, "a change was saved \(savedAfter.map { "after \($0) s" } ?? "not at all") while events went on")
+
+// A change is saved also while a modal loop runs (an alert, a sheet, a panel) or the mouse is tracked.
+for mode in [RunLoop.Mode.modalPanel, .eventTracking] {
+    controllerG.settings["tabWidth"] = mode == .modalPanel ? 6 : 7
+    event()
+    pump(0.02)  // the event is handled; the wait runs in the mode below
+    RunLoop.current.run(mode: mode, before: Date().addingTimeInterval(0.8))
+    RunLoop.current.run(mode: mode, before: Date().addingTimeInterval(0.5))
+    check(savedAuto()?["tabWidth"] as? Int == (mode == .modalPanel ? 6 : 7), "a change was not saved in \(mode.rawValue)")
+}
+
+// A number being typed is not validated under the typing; it is saved as it was until its editing ends (medium 1).
+let resolutionField = controllerG.resolutionTextField
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard")
+guard let editor = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor.selectAll(nil)
+editor.insertText("1.", replacementRange: editor.selectedRange())
+controllerG.settings["tabWidth"] = 9  // another change, so that the settings are saved meanwhile
+// Saved without an event: in a window off screen, AppKit itself validates the field at the next event, which it does
+// not do in the window on screen; only the reading of the settings for saving is looked at here.
+controllerG.saveSettings()
+check(editor.string == "1." && editor.selectedRange().location == 2,
+      "saving rewrote the number being typed: \"\(editor.string)\", caret at \(editor.selectedRange().location)")
+check(savedAuto()?["tabWidth"] as? Int == 9 && savedAuto()?["resolution"] as? Float == 2,
+      "the other change is saved with the number as it was before its editing: \(String(describing: savedAuto()))")
+editor.insertText("5", replacementRange: editor.selectedRange())
+fieldWindow.makeFirstResponder(nil)
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 1.5, "the number typed is saved when its editing ends: \(String(describing: savedAuto()?["resolution"]))")
+
+// Text in the middle of an input method's conversion is not saved as typed text; other changes are (medium 5).
+controllerG.settings["sourceBody"] = "a仮c"
+controllerG.sourceTextView?.converting = true
+controllerG.settings["tabWidth"] = 10
+event()
+pump(0.8)
+check(savedAuto()?["sourceBody"] as? String == "xj" && savedAuto()?["tabWidth"] as? Int == 10,
+      "during a conversion: \(String(describing: savedAuto()))")
+controllerG.settings["sourceBody"] = "a変c"
+controllerG.sourceTextView?.converting = false
+event()
+pump(0.8)
+check(savedAuto()?["sourceBody"] as? String == "a変c", "the text confirmed is saved")
 
 // Presets added, moved and removed are saved at once, with the current settings last.
 field.stringValue = "Wide"
@@ -205,14 +309,33 @@ profiles.updateProfile(["stale": true], forName: autoSavedProfileName)
 controllerG.saveSettings()
 check(savedNames().filter { $0 == autoSavedProfileName }.count == 1 && savedNames().last == autoSavedProfileName,
       "the profile saved automatically is saved once, last: \(savedNames())")
-check(savedAuto() == controllerG.settings as NSDictionary, "with the current settings")
+check(savedAuto()?["stale"] == nil, "with the current settings")
 profiles.removeProfileForName(autoSavedProfileName)
+
+// The first launch saves nothing until the programs to use have been chosen (medium 3).
+let firstDefaults = CountingDefaults()
+let first = ControllerG()
+let firstProfiles = ProfileController()
+firstProfiles.defaults = firstDefaults
+firstProfiles.setValue(first, forKey: "controllerG")
+first.profileController = firstProfiles
+first.startSaving(firstLaunch: true)
+first.settings["tabWidth"] = 3
+event()
+pump(0.8)
+check(firstDefaults.profileWrites == 0, "the first launch saved before the programs were chosen")
+first.endFirstLaunchSetup()
+check(firstDefaults.profileWrites == 1, "the choice made, the settings are saved")
+first.settings["tabWidth"] = 11
+event()
+pump(0.8)
+check(firstDefaults.profileWrites == 2, "and saved on change from then on")
 
 // The next launch reads the settings saved last.
 let next = ProfileController()
 next.defaults = defaults
 next.loadProfilesFromPlist()
-check((next.profileForName(autoSavedProfileName)).map { $0 as NSDictionary } == controllerG.settings as NSDictionary,
+check(next.profileForName(autoSavedProfileName)?["tabWidth"] as? Int == controllerG.settings["tabWidth"] as? Int,
       "the next launch restores the settings saved last")
 check(next.profileForName("Wide")?["tabWidth"] as? Int == 12, "and the presets")
 print("PASS: settings are saved as soon as they change")

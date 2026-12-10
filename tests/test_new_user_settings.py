@@ -16,7 +16,7 @@ def check(controller, settings):
     start = controller.find("        if !loadLastProfileSuccess {\n")
     end = controller.find("\n        }\n", start)
     branch = controller[start:end] if start >= 0 and end > start else ""
-    if "            profileController.initProfiles()\n" not in branch:
+    if "            firstLaunchSetupPending = true\n" not in branch:
         failures.append("the branch of a new user is found")
     if not re.search(r"^\s*highlightContentCheckBox\.state = \.on$", branch, re.M):
         failures.append("a new user has the highlight of what matched braces enclose on")
