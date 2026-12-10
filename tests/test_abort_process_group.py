@@ -40,8 +40,6 @@ import AppKit
 let autoSavedProfileName = "*AutoSavedProfile*"
 final class StubProfiles {
     var saved = false
-    func updateProfile(_ profile: [String: Any], forName name: String) {}
-    func saveProfiles() { saved = true }
 }
 
 final class Stub: NSObject {
@@ -54,6 +52,7 @@ final class Stub: NSObject {
     let profileController = StubProfiles()
     func closeColorPanel() {}
     func closeFontPanel() {}
+    func saveSettings() { profileController.saved = true }
     func currentProfile() -> [String: Any] { [:] }
     __METHODS__
 }

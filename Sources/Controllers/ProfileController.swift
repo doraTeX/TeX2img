@@ -8,6 +8,8 @@ private let profilesKey = "profiles"
 class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private var profiles = [Profile]()
     private var profileNames = [String]()
+    /// Where the profiles are kept (the tests give in-memory defaults).
+    var defaults: UserDefaults = .standard
 
     @IBOutlet private var profilesWindow: NSWindow!
     @IBOutlet private var profilesTableView: NSTableView!
@@ -21,7 +23,6 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func loadProfilesFromPlist() {
-        let defaults = UserDefaults.standard
         // Entry by entry: one malformed name or profile drops that pair, not all the profiles (as? [String] of the
         // whole array was nil for one wrong element, and the empty list was saved at quit).
         let names: [Any] = defaults.array(forKey: profileNamesKey) ?? profileNames
@@ -64,14 +65,21 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func renameTheme(from old: String, to new: String) {
         guard let renamed = ThemeStore.profiles(profiles, renamingTheme: old, to: new) else { return }
         profiles = renamed
-        saveProfiles()
+        controllerG.saveSettings()
     }
 
-    func saveProfiles() {
-        let defaults = UserDefaults.standard
-        defaults.set(profileNames, forKey: profileNamesKey)
-        defaults.set(profiles, forKey: profilesKey)
-        defaults.synchronize()
+    /// Saves the presets, and after them the current settings under the name of the profile saved automatically, which
+    /// the next launch restores; that profile stays out of the list of presets while TeX2img runs.
+    func saveProfiles(withCurrentSettings current: Profile, named autoSavedName: String) {
+        var names = profileNames, saved = profiles
+        while let index = names.firstIndex(of: autoSavedName) {
+            names.remove(at: index)
+            if saved.indices.contains(index) { saved.remove(at: index) }
+        }
+        names.append(autoSavedName)
+        saved.append(current)
+        defaults.set(names, forKey: profileNamesKey)
+        defaults.set(saved, forKey: profilesKey)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -105,6 +113,7 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             profilesWindow.makeFirstResponder(saveAsTextField)
         }
         profilesTableView.reloadData()
+        controllerG.saveSettings()
     }
 
     @IBAction func loadProfile(_ sender: Any) {
@@ -123,6 +132,7 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         profileNames.remove(at: selectedIndex)
         profiles.remove(at: selectedIndex)
         profilesTableView.reloadData()
+        controllerG.saveSettings()
     }
 
     override func awakeFromNib() {
@@ -203,6 +213,7 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
                 _ = moveObjects(in: &profiles, fromIndexes: indexSet, toIndex: row)
                 tableView.selectRowIndexes(newIndexes, byExtendingSelection: false)
                 tableView.reloadData()
+                controllerG.saveSettings()
                 return true
             }
         }

@@ -202,6 +202,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var sourceFont: NSFont = ControllerG.defaultSourceFont() ?? .systemFont(ofSize: 13)
     private var userNotificationDelegate: UserNotificationDelegate?
     private var notificationObservers = [NSObjectProtocol]()
+    /// The settings as saved last (saveSettings).
+    private var savedSettings: NSDictionary?
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -1400,6 +1402,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         updateCUIToolStatus()
         preferencesChanged(self)
         outputFilePathChanged(self)
+        saveSettingsOnChange()
     }
 
     private func updateCUIToolStatus() {
@@ -1511,8 +1514,39 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         if NSFontPanel.sharedFontPanelExists {
             closeFontPanel()
         }
-        profileController.updateProfile(currentProfile(), forName: autoSavedProfileName)
-        profileController.saveProfiles()
+        saveSettings()
+    }
+
+    // MARK: - Saving the settings
+
+    /// Saves the settings now (with the presets), as the profile the next launch restores.
+    func saveSettings() {
+        save(currentProfile())
+    }
+
+    private func save(_ settings: Profile) {
+        profileController.saveProfiles(withCurrentSettings: settings, named: autoSavedProfileName)
+        savedSettings = settings as NSDictionary
+    }
+
+    /// From the end of the launch on, the settings are saved as soon as they change, as TeXShop saves its preferences:
+    /// a short while after the events that may have changed them (a key, a click, a menu, a drop), when they differ from
+    /// those saved last. Only events tell AppKit to update the windows, so an idle TeX2img does nothing.
+    private func saveSettingsOnChange() {
+        saveSettings()
+        observeNotification(forName: NSApplication.didUpdateNotification, object: NSApp) { [weak self] _ in
+            guard let self else { return }
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(self.saveSettingsIfChanged), object: nil)
+            self.perform(#selector(self.saveSettingsIfChanged), with: nil, afterDelay: Self.settingsSaveDelay)
+        }
+    }
+
+    /// The wait after the last event: typing or dragging a window saves once, when it stops.
+    static let settingsSaveDelay: TimeInterval = 0.3
+
+    @objc private func saveSettingsIfChanged() {
+        let current = currentProfile()
+        if current as NSDictionary != savedSettings { save(current) }
     }
 
     /// A theme renamed in Settings: the saved profiles that name it for Light or Dark Mode name it by its new name, so
