@@ -1,6 +1,7 @@
 """保存したプロファイルの数値と色の読み方を実装そのものでコンパイルして確かめる（アプリは起動しない）。
 
-プロファイルにはどんな数でも入り得る。窓枠は有限で大きさのあるものだけを使い，フォントの大きさは有限の正の数の
+プロファイルにはどんな数でも入り得る。窓枠は有限で大きさのあるものだけを使い（原点が 0，つまりメイン画面の左端・
+下端に置いた窓も使う），フォントの大きさは有限の正の数の
 ときだけ使い（ほかは既定の 13pt），タブ幅は設定と同じ 1〜100 にそろえ，旧形式の色は成分が有限の数でなければ
 色としない（呼び手の既定色になる）。色の表示の整数も落ちずに作る。製品のコードがこれらを通ることも確かめる。
 """
@@ -27,6 +28,12 @@ func expect(_ name: String, _ ok: Bool) {
         expect("a saved frame", frame(100, 200, 640.5, 480) == NSRect(x: 100, y: 200, width: 640.5, height: 480))
         expect("a frame left of the main screen", frame(-300, 50, 640, 480) == NSRect(x: -300, y: 50, width: 640, height: 480))
         expect("no frame saved (zero)", frame(0, 0, 0, 0) == nil)
+        // An origin of 0 is the left or the bottom edge of the main screen, not a frame missing.
+        expect("a frame at the left edge", frame(0, 60, 1504, 801) == NSRect(x: 0, y: 60, width: 1504, height: 801))
+        expect("a frame at the bottom edge", frame(300, 0, 640, 480) == NSRect(x: 300, y: 0, width: 640, height: 480))
+        expect("a frame at the bottom left corner", frame(0, 0, 640, 480) == NSRect(x: 0, y: 0, width: 640, height: 480))
+        expect("no x saved", ["y": 60, "w": 640, "h": 480].windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
+        expect("no y saved", ["x": 60, "w": 640, "h": 480].windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
         for (name, values) in [("NaN x", [Double.nan, 1, 640, 480]), ("infinite y", [1, Double.infinity, 640, 480]),
                                ("infinite width", [1, 1, Double.infinity, 480]), ("NaN height", [1, 1, 640, Double.nan]),
                                ("negative width", [1, 1, -640, 480]), ("negative height", [1, 1, 640, -1]),

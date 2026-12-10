@@ -34,10 +34,11 @@ extension Dictionary where Key == String, Value == Any {
 
     /// The saved frame of a window, or nil when there is none or it is not a frame (not finite, its right or top edge
     /// not either, or no size), or when it is on none of the screens (frames of NSScreen): AppKit raises an exception
-    /// for a window placed that far, and one off every screen could not be seen.
+    /// for a window placed that far, and one off every screen could not be seen. An origin of 0 is a place like any
+    /// other (a window at the left or the bottom edge of the main screen); a frame not saved has no number.
     func windowFrame(xKey: String, yKey: String, widthKey: String, heightKey: String, screens: [NSRect]) -> NSRect? {
         guard let x = (self[xKey] as? NSNumber)?.doubleValue, let y = (self[yKey] as? NSNumber)?.doubleValue,
-              x.isFinite, y.isFinite, x != 0, y != 0,
+              x.isFinite, y.isFinite,
               let width = positiveFiniteNumberForKey(widthKey), let height = positiveFiniteNumberForKey(heightKey),
               (x + width).isFinite, (y + height).isFinite else { return nil }
         let frame = NSRect(x: x, y: y, width: width, height: height)
