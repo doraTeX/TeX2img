@@ -79,7 +79,7 @@ METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var settingsCheckScheduled",
     "private var firstLaunchSetupPending",
     "private var settingsReadLast",
-    "private weak var fieldReadDirectly",
+    "private let fieldsBeingTyped",
 ))
 # The editor records the confirmed text when a conversion begins, before the marked text goes in.
 editor_source = (ROOT / "Sources/Editor/TeXTextView.swift").read_text(encoding="utf-8")
@@ -314,6 +314,16 @@ editor4.insertText("9.", replacementRange: editor4.selectedRange())
 controllerG.saveSettings()
 check(editor4.string == "9." && savedAuto()?["resolution"] as? Float == 8,
       "the stepper's number before the new editing: field \"\(editor4.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
+// A number set by the stepper in a field that only has the keyboard (nothing typed): it is read and saved, and the
+// field keeps its selection (5th audit, medium 1).
+resolutionField.floatValue = 4
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard without typing")
+guard let editor5 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor5.selectAll(nil)
+controllerG.saveSettings()
+check(editor5.string == "4" && editor5.selectedRange() == NSRange(location: 0, length: 1) && savedAuto()?["resolution"] as? Float == 4,
+      "a field with the keyboard and nothing typed: field \"\(editor5.string)\" \(editor5.selectedRange()), saved \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
