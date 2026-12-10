@@ -56,7 +56,7 @@ if search.count("firstLaunchSetupFinished()") != 2:
     raise SystemExit("FAIL: the first launch's choice of programs does not end the wait in both ways")
 # Generating takes the numbers the fields show as they hold them (not rounded to the digits shown), and the text being
 # typed moves a stepper by the number it shows, decimals too (12th audit mediums 2 and 4).
-if "let shown = (label as? NumberField).map { $0.numberShown }" not in extract(controller, "    @IBAction func generate(_ sender: Any) {"):
+if "let shown = (label as? NumberField).map { $0.numberShown }" not in extract(controller, "func generate(_ sender: Any) {"):
     raise SystemExit("FAIL: generating reads the numbers as shown")
 if "stepper.doubleValue = textField.doubleValue" not in extract(controller, "    private func refreshRelatedStepperValue("):
     raise SystemExit("FAIL: typing a decimal number moves its stepper by the whole part")
