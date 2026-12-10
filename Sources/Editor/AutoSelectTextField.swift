@@ -11,8 +11,9 @@ class AutoSelectTextField: NSTextField {
 
 /// A number field of the settings. It keeps the number it holds, which may have more digits than it shows (1.23456 shown
 /// as 1.235), so that the settings can be read for saving while it is edited without asking it for its value: asking
-/// (even its cell) validates the edit and rewrites it under the typing ("1." becoming "1"). Text showing the number held
-/// (not typed in, undone, or put in by a preset) stands for the number held, not for the rounded number it shows.
+/// (even its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); its number getters give that
+/// number while it is edited. Text showing the number held (not typed in, undone, or put in by a preset) stands for the
+/// number held, not for the rounded number it shows.
 final class NumberField: AutoSelectTextField {
     /// The number set in the field (by TeX2img, its stepper, a preset) or confirmed by the end of its editing.
     private(set) var heldNumber: NSNumber?
@@ -29,33 +30,45 @@ final class NumberField: AutoSelectTextField {
         set { super.stringValue = newValue; holdCurrentNumber() }
     }
     override var integerValue: Int {
-        get { super.integerValue }
+        get { numberWhileEdited?.intValue ?? super.integerValue }
         set { super.integerValue = newValue; heldNumber = NSNumber(value: newValue) }
     }
     override var intValue: Int32 {
-        get { super.intValue }
+        get { numberWhileEdited?.int32Value ?? super.intValue }
         set { super.intValue = newValue; heldNumber = NSNumber(value: newValue) }
     }
     override var floatValue: Float {
-        get { super.floatValue }
+        get { numberWhileEdited?.floatValue ?? super.floatValue }
         set { super.floatValue = newValue; heldNumber = NSNumber(value: newValue) }
     }
     override var doubleValue: Double {
-        get { super.doubleValue }
+        get { numberWhileEdited?.doubleValue ?? super.doubleValue }
         set { super.doubleValue = newValue; heldNumber = NSNumber(value: newValue) }
     }
 
     override func textDidEndEditing(_ notification: Notification) {
         let text = currentEditor()?.string
         super.textDidEndEditing(notification)
-        if let text, let heldNumber, showsHeldNumber(text) {
-            // The editing confirms the text shown, rounding the number held: the field keeps the number, and gives it
-            // to its stepper again (the action sent meanwhile gave the rounded one).
+        if let text, let heldNumber,
+           showsHeldNumber(text) || text.trimmingCharacters(in: .whitespaces).isEmpty {
+            // The editing confirms the text shown, rounding the number held, or an empty field: the field keeps the
+            // number, and gives it to its stepper again.
             super.objectValue = heldNumber
             if let action { sendAction(action, to: target) }
-        } else {
-            holdCurrentNumber()
+        } else if let typed = text.flatMap({ number(in: $0) }) {
+            // The number typed, not the one Return reads back from the text rewritten as shown.
+            heldNumber = typed
+        } else if let number = super.objectValue as? NSNumber {
+            heldNumber = number
         }
+    }
+
+    /// The number the field shows, as it is to be taken (the number held when the text shows it): nil when the text
+    /// shows no number. The field and its editor are not touched.
+    var numberShown: NSNumber? {
+        let text = currentEditor()?.string ?? super.stringValue
+        if showsHeldNumber(text) { return heldNumber }
+        return number(in: text)
     }
 
     /// The number while the field is edited (nil when it is not): the number held while the text shows it, else the

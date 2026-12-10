@@ -54,6 +54,12 @@ if controller.count(FAILED_RESTORE) != 1 or "initProfiles" in controller:
 search = extract(controller, "    func searchProgramsLogic(")
 if search.count("firstLaunchSetupFinished()") != 2:
     raise SystemExit("FAIL: the first launch's choice of programs does not end the wait in both ways")
+# Generating takes the numbers the fields show as they hold them (not rounded to the digits shown), and the text being
+# typed moves a stepper by the number it shows, decimals too (12th audit mediums 2 and 4).
+if "let shown = (label as? NumberField).map { $0.numberShown }" not in extract(controller, "    @IBAction func generate(_ sender: Any) {"):
+    raise SystemExit("FAIL: generating reads the numbers as shown")
+if "stepper.doubleValue = textField.doubleValue" not in extract(controller, "    private func refreshRelatedStepperValue("):
+    raise SystemExit("FAIL: typing a decimal number moves its stepper by the whole part")
 # Moving presets in the list (a drag, which the test does not make) saves at once too.
 profile_source = (ROOT / "Sources/Controllers/ProfileController.swift").read_text(encoding="utf-8")
 if "controllerG.saveSettings()" not in extract(profile_source, "func tableView(_ tableView: NSTableView,\n                   acceptDrop"):
@@ -444,6 +450,34 @@ controllerG.saveSettings()
 check(resolutionField.floatValue == 1.2345678 && savedAuto()?["resolution"] as? Float == 1.2345678
       && Float(resolutionStepper.doubleValue) == 1.2345678,
       "8 digits typed: field \(resolutionField.floatValue), saved \(savedResolution()), stepper \(resolutionStepper.doubleValue)")
+// Return confirms the text but keeps the field edited: the number typed is kept (12th audit medium 1).
+resolutionField.floatValue = 1.23456
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for Return")
+guard let editor11 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor11.selectAll(nil)
+editor11.insertText("1.2345678", replacementRange: editor11.selectedRange())
+editor11.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 1.2345678 && Float(resolutionStepper.doubleValue) == 1.2345678,
+      "Return: field \"\(resolutionField.currentEditor()?.string ?? "-")\", saved \(savedResolution()), stepper \(resolutionStepper.doubleValue)")
+// Its number getters read while edited do not rewrite the text being typed, and give the number it shows (12th audit
+// medium 2).
+if let editor12 = resolutionField.currentEditor() as? NSTextView {
+    editor12.selectAll(nil)
+    editor12.insertText("3.", replacementRange: editor12.selectedRange())
+    let read = (resolutionField.integerValue, resolutionField.floatValue, resolutionField.doubleValue)
+    check(editor12.string == "3." && read.0 == 3 && read.1 == 3 && read.2 == 3,
+          "getters while edited: text \"\(editor12.string)\", read \(read)")
+    // Cleared and left: the field keeps the number it held, and its stepper gets it (12th audit medium 3).
+    editor12.selectAll(nil)
+    editor12.insertText("", replacementRange: editor12.selectedRange())
+} else { check(false, "no field editor after Return") }
+fieldWindow.makeFirstResponder(nil)
+controllerG.saveSettings()
+check(resolutionField.floatValue == 1.2345678 && savedAuto()?["resolution"] as? Float == 1.2345678
+      && Float(resolutionStepper.doubleValue) == 1.2345678,
+      "left empty: field \(resolutionField.stringValue), saved \(savedResolution()), stepper \(resolutionStepper.doubleValue)")
+check(resolutionField.numberShown?.floatValue == 1.2345678, "the number shown: \(String(describing: resolutionField.numberShown))")
 // Numbers saved by earlier versions keep their digits (10th audit medium 1): a small delay, a DPI just under a whole
 // number; a whole-number field shows (and gives) the whole part, as earlier versions read it, also from typed decimals,
 // and its stepper gets the same (10th audit medium 2).

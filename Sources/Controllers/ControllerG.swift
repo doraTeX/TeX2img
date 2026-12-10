@@ -2105,7 +2105,12 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private func refreshRelatedStepperValue(_ notification: Notification) {
         guard let textField = notification.object as? NSTextField,
               let stepper = textField.target as? NSStepper else { return }
-        stepper.integerValue = textField.integerValue
+        // The number the text shows (a NumberField gives it without rewriting the text being typed).
+        if textField.action == #selector(NSControl.takeFloatValueFrom(_:)) {
+            stepper.doubleValue = textField.doubleValue
+        } else {
+            stepper.integerValue = textField.integerValue
+        }
     }
 
     @IBAction func toggleOutputWindow(_ sender: Any) {
@@ -2457,8 +2462,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         var valid = true
         let fields: [NSTextField] = [leftMarginTextField, rightMarginTextField, topMarginTextField, bottomMarginTextField, resolutionTextField, dpiTextField, numberOfCompilationTextField, tabWidthTextField]
         for label in fields {
-            guard let formatter = label.formatter as? NumberFormatter,
-                  let value = formatter.number(from: label.stringValue) else {
+            // The number shown (as held when the text shows it, not rounded to the digits shown).
+            let shown = (label as? NumberField).map { $0.numberShown }
+                ?? (label.formatter as? NumberFormatter)?.number(from: label.stringValue)
+            guard label.formatter is NumberFormatter, let value = shown else {
                 UtilityG.runErrorPanel(message: String(format: NSLocalizedString("formatErrorMsg", comment: ""), label.toolTip ?? ""))
                 valid = false
                 continue
