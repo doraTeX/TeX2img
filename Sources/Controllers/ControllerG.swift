@@ -2113,6 +2113,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         recolorOutputView()
     }
 
+    /// After the themes were read again: recolors as themeColorsChanged when what an editor would be given now is not
+    /// what it was given last (a theme file changed or repaired outside, a fixed color that became the system's).
+    func themeColorsMayHaveChanged() {
+        if sourceTextView.themeChangedSinceApplied() || preambleTextView.themeChangedSinceApplied() {
+            themeColorsChanged()
+        }
+    }
+
     private func recolorOutputView() {
         let profile = currentProfile()
         refreshTextView(outputTextView,

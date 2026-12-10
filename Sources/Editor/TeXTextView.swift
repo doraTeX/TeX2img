@@ -44,6 +44,8 @@ class TeXTextView: NSTextView {
     /// The background flash for a brace without a partner: the coloring that follows the edit keeps it, and only the
     /// timer of the latest flash ends it.
     var backgroundFlashing = false
+    /// The theme's colors as applyThemeColors last read them; a later reading of the themes recolors when they differ.
+    var appliedThemeColors: [NSObject]?
     var backgroundFlashGeneration = 0
     /// TeX2img itself is replacing the text (an import, a restored source), which it may do while the source is
     /// read-only ("input from a file").

@@ -33,6 +33,10 @@ final class ControllerG: NSObject, DnDDelegate {
     func themeColorsChanged() {
         sourceTextView.recolorForThemeChange()
     }
+    // As the product's ControllerG.themeColorsMayHaveChanged (for the source only).
+    func themeColorsMayHaveChanged() {
+        if sourceTextView.themeChangedSinceApplied() { themeColorsChanged() }
+    }
     @discardableResult func importSource(fromFilePathOrPDFDocument input: Any, skipConfirm: Bool) -> Bool { false }
     func textViewDroppedFile(_ file: Any) {}
 }
@@ -182,6 +186,66 @@ textView.backgroundColor = .systemRed
 controller.themeColorsChanged()
 check(same(textView.backgroundColor, .systemRed), "the flash stays")
 textView.backgroundFlashing = false
+
+// A theme in use changed or repaired in its file, or a fixed color that became the system's: the themes read again
+// (Settings opened, TeX2img active again) give the editors the new colors; nothing changed gives nothing (12-10).
+do {
+    let probe = "Probe Theme"
+    let base = ThemeLibrary.shared.store.read(title: ThemeStore.defaultLightTitle)!
+    try! ThemeLibrary.shared.store.write(base, title: probe)
+    ThemeLibrary.shared.invalidate()
+    controller.profile[LightThemeKey] = probe
+    controller.themeColorsChanged()
+    check(!textView.themeChangedSinceApplied(), "nothing changed after the theme was given")
+    var recolors = 0
+    let observer = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: textView.textStorage, queue: nil) { _ in recolors += 1 }
+    ThemeLibrary.shared.invalidate()
+    controller.themeColorsMayHaveChanged()
+    check(recolors == 0, "themes read again with nothing changed gave the view its colors \(recolors) times")
+    NotificationCenter.default.removeObserver(observer)
+
+    // Changed in its file.
+    var changed = base
+    changed[ThemeRole.text.key] = [0.91, 0.12, 0.13, 1]
+    try! ThemeLibrary.shared.store.write(changed, title: probe)
+    ThemeLibrary.shared.invalidate()
+    check(textView.themeChangedSinceApplied(), "a text color changed in the file is seen")
+    controller.themeColorsMayHaveChanged()
+    check(same(textView.textColor, NSColor(srgbRed: 0.91, green: 0.12, blue: 0.13, alpha: 1)), "the changed text color is given")
+
+    // Damaged, then repaired: the default drawn meanwhile gives way to the repaired colors.
+    let url = ThemeLibrary.shared.store.url(forTitle: probe)!
+    try! Data("not a theme".utf8).write(to: url)
+    ThemeLibrary.shared.invalidate()
+    controller.themeColorsMayHaveChanged()
+    let drawnWhileDamaged = textView.textColor
+    try! ThemeLibrary.shared.store.write(changed, title: probe)
+    ThemeLibrary.shared.invalidate()
+    controller.themeColorsMayHaveChanged()
+    check(same(textView.textColor, NSColor(srgbRed: 0.91, green: 0.12, blue: 0.13, alpha: 1)),
+          "the repaired text color is given (was \(String(describing: drawnWhileDamaged)) while damaged)")
+
+    // A fixed selection color of the system's value that becomes the system's selection.
+    let system = NSColor.selectedTextBackgroundColor.usingColorSpace(.sRGB)!
+    var fixed = changed
+    fixed[ThemeRole.selection.key] = [Double(system.redComponent), Double(system.greenComponent), Double(system.blueComponent), 1]
+    fixed[ThemeSystemColor.key(.selection)!] = false
+    try! ThemeLibrary.shared.store.write(fixed, title: probe)
+    ThemeLibrary.shared.invalidate()
+    controller.themeColorsChanged()
+    fixed[ThemeSystemColor.key(.selection)!] = true
+    try! ThemeLibrary.shared.store.write(fixed, title: probe)
+    ThemeLibrary.shared.invalidate()
+    check(textView.themeChangedSinceApplied(), "a fixed selection color that became the system's is seen")
+    controller.themeColorsMayHaveChanged()
+    check(textView.selectedTextAttributes[.backgroundColor] as? NSColor === NSColor.selectedTextBackgroundColor
+            || (textView.selectedTextAttributes[.backgroundColor] as? NSColor) == theme(.selection),
+          "the system's selection is given: \(String(describing: textView.selectedTextAttributes[.backgroundColor]))")
+    check(!textView.themeChangedSinceApplied(), "nothing changed after the system's selection was given")
+
+    controller.profile[LightThemeKey] = ThemeStore.defaultLightTitle
+    controller.themeColorsChanged()
+}
 
 // Text typed or replaced takes the theme's text color.
 textView.replaceEntireContents(with: "plain words")

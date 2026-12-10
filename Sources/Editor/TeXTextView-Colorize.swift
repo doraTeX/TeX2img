@@ -141,6 +141,7 @@ extension TeXTextView {
     func applyThemeColors() {
         guard let controller else { return }
         let profile = controller.currentProfile()
+        appliedThemeColors = themeColors(inProfile: profile)
         let foreground = UtilityG.foregroundColor(inProfile: profile)
         let background = UtilityG.backgroundColor(inProfile: profile)
         textColor = isEditable ? foreground : Self.disabledTextColor(foreground, on: background)
@@ -150,6 +151,21 @@ extension TeXTextView {
         }
         insertionPointColor = UtilityG.cursorColor(inProfile: profile)
         ThemeSystemColor.setSelectionColor(UtilityG.selectionColor(inProfile: profile), of: self)
+    }
+
+    /// Every color of the theme of the current appearance that the view or its coloring draws, as read now: a system
+    /// color is not equal to a fixed color of the same value.
+    private func themeColors(inProfile profile: Profile) -> [NSObject] {
+        let light = profile.stringForKey(LightThemeKey), dark = profile.stringForKey(DarkThemeKey)
+        var colors: [NSObject] = ThemeRole.allCases.map { ThemeLibrary.shared.color($0, lightTitle: light, darkTitle: dark, dark: NSApp.isDarkMode) }
+        colors.append((ThemeLibrary.shared.fullwidthAttributes(lightTitle: light, darkTitle: dark, dark: NSApp.isDarkMode) ?? [:]) as NSDictionary)
+        return colors
+    }
+
+    /// True when the theme's colors are not those applyThemeColors gave last.
+    func themeChangedSinceApplied() -> Bool {
+        guard let controller else { return false }
+        return appliedThemeColors != themeColors(inProfile: controller.currentProfile())
     }
 
     /// The text color of a source that cannot be edited: halfway from the theme's text color to its background.

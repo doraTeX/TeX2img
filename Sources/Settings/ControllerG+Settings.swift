@@ -261,6 +261,7 @@ extension ControllerG {
         // MARK: Appearance
         themeSettings = ThemeSettingsController(library: ThemeLibrary.shared)
         themeSettings.colorsChanged = { [weak self] in self?.themeColorsChanged() }
+        themeSettings.colorsMayHaveChanged = { [weak self] in self?.themeColorsMayHaveChanged() }
         themeSettings.themeRenamed = { [weak self] old, new in self?.themeWasRenamed(from: old, to: new) }
         // The sample of a theme in the list is shown as the source shows text with it.
         themeSettings.sampleSettings = { [weak self] in self?.themeSampleSettings() }
