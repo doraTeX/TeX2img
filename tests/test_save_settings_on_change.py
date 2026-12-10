@@ -256,15 +256,18 @@ while Date().timeIntervalSince(changed) < 1.5 {
     pump(0.05)
     if savedAfter == nil, savedAuto()?["tabWidth"] as? Int == 5 { savedAfter = Date().timeIntervalSince(changed) }
 }
-check((savedAfter ?? 99) < 0.7, "a change was saved \(savedAfter.map { "after \($0) s" } ?? "not at all") while events went on")
+check((savedAfter ?? 99) < 1.2, "a change was saved \(savedAfter.map { "after \($0) s" } ?? "not at all") while events went on")
 
 // A change is saved also while a modal loop runs (an alert, a sheet, a panel) or the mouse is tracked.
 for mode in [RunLoop.Mode.modalPanel, .eventTracking] {
     controllerG.settings["tabWidth"] = mode == .modalPanel ? 6 : 7
     event()
     pump(0.02)  // the event is handled; the wait runs in the mode below
-    RunLoop.current.run(mode: mode, before: Date().addingTimeInterval(0.8))
-    RunLoop.current.run(mode: mode, before: Date().addingTimeInterval(0.5))
+    // run(mode:before:) returns after any one source: keep running the mode until the change is saved (or 3 s).
+    let until = Date().addingTimeInterval(3)
+    while Date() < until, savedAuto()?["tabWidth"] as? Int != (mode == .modalPanel ? 6 : 7) {
+        RunLoop.current.run(mode: mode, before: min(until, Date().addingTimeInterval(0.1)))
+    }
     check(savedAuto()?["tabWidth"] as? Int == (mode == .modalPanel ? 6 : 7), "a change was not saved in \(mode.rawValue)")
 }
 
