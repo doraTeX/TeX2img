@@ -55,17 +55,6 @@ extension TeXTextView {
         guard let controller else { return }
         let profile = controller.currentProfile()
 
-        // Only when it changed: giving the text view its text color lays the whole text out again, which resizes the
-        // view and asks for coloring again (scrolling a long source then went on coloring without end).
-        let foreground = UtilityG.foregroundColor(inProfile: profile)
-        if textColor != foreground { textColor = foreground }
-        // A background flash that has just begun (when the brace was typed) is not ended by the coloring after the edit.
-        if !backgroundFlashing {
-            backgroundColor = UtilityG.backgroundColor(inProfile: profile)
-        }
-        insertionPointColor = UtilityG.cursorColor(inProfile: profile)
-        ThemeSystemColor.setSelectionColor(UtilityG.selectionColor(inProfile: profile), of: self)
-
         let commandColorAttribute: [NSAttributedString.Key: Any] = [
             .foregroundColor: UtilityG.commandColor(inProfile: profile),
         ]
@@ -139,7 +128,25 @@ extension TeXTextView {
     /// After the theme or one of its colors changed: every line is colored in the new colors, and the highlights of
     /// the braces and of the enclosed contents stay, drawn in the new colors.
     func recolorForThemeChange() {
+        applyThemeColors()
         colorizeEntireText()
+    }
+
+    /// Gives the view the text, background, cursor and selection colors of the theme for the current appearance; a
+    /// source that cannot be edited (input from a file) has the disabled text color. Called when the theme, its colors,
+    /// the appearance or the profile changes, and when the source is enabled or disabled, not by the coloring: giving
+    /// the view its text color lays the whole text out again, which resizes the view and asks for coloring again
+    /// (TeXShop sets these colors only when the theme or a setting changes, too).
+    func applyThemeColors() {
+        guard let controller else { return }
+        let profile = controller.currentProfile()
+        textColor = isEditable ? UtilityG.foregroundColor(inProfile: profile) : .disabledControlTextColor
+        // A background flash under way (a brace without a partner was typed) ends with its own timer, in the new color.
+        if !backgroundFlashing {
+            backgroundColor = UtilityG.backgroundColor(inProfile: profile)
+        }
+        insertionPointColor = UtilityG.cursorColor(inProfile: profile)
+        ThemeSystemColor.setSelectionColor(UtilityG.selectionColor(inProfile: profile), of: self)
     }
 
     /// Removes the fullwidth backgrounds that the coloring gave (marked with fullwidthBackgroundMark); other

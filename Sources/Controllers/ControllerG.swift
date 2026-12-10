@@ -1372,6 +1372,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             highlightContentCheckBox.state = .on
             UserDefaults.standard.set(true, forKey: "SUEnableAutomaticChecks")
             updateCheckSwitch.state = .on
+            // The editors take the colors of the default themes (a profile that was read gave them its own).
+            themeColorsChanged()
         }
 
         let completionPath = "~/Library/TeXShop/CommandCompletion/CommandCompletion.txt".expandingTildeInPath.standardizingPath

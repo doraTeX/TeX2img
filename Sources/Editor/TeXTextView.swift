@@ -220,6 +220,7 @@ class TeXTextView: NSTextView {
     }
 
     override func viewDidChangeEffectiveAppearance() {
+        applyThemeColors()
         colorizeText()
     }
 
@@ -512,10 +513,9 @@ class TeXTextView: NSTextView {
         isSelectable = enabled
         isEditable = enabled
 
+        applyThemeColors()
         if enabled {
             colorizeText()
-        } else {
-            textColor = .disabledControlTextColor
         }
     }
 
