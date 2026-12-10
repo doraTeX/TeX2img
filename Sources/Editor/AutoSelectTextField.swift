@@ -15,6 +15,8 @@ class AutoSelectTextField: NSTextField {
 final class NumberField: AutoSelectTextField {
     /// The number set in the field (by TeX2img, its stepper, a preset) or confirmed by the end of its editing.
     private(set) var heldNumber: NSNumber?
+    /// Whether the text has been changed since the editing began (typing, pasting, dropping, undoing).
+    private var textChangedInEditing = false
 
     override var objectValue: Any? {
         get { super.objectValue }
@@ -41,20 +43,34 @@ final class NumberField: AutoSelectTextField {
         set { super.doubleValue = newValue; heldNumber = NSNumber(value: newValue) }
     }
 
-    override func textDidEndEditing(_ notification: Notification) {
-        super.textDidEndEditing(notification)
-        holdCurrentNumber()
+    override func textDidBeginEditing(_ notification: Notification) {
+        // Sent at the first change of the text.
+        textChangedInEditing = true
+        super.textDidBeginEditing(notification)
     }
 
-    /// The number while the field is edited (nil when it is not): the number its text shows as its formatter reads it,
-    /// or the number held when the text shows that one (the text may round it) or shows no number ("", "-", out of
-    /// range). The field and its editor are not touched.
+    override func textDidEndEditing(_ notification: Notification) {
+        let changed = textChangedInEditing
+        textChangedInEditing = false
+        super.textDidEndEditing(notification)
+        // An editing without a change confirms the text as shown, which may round the number held (1.23456 shown as
+        // 1.235): the field keeps the number it held.
+        if !changed, let heldNumber {
+            super.objectValue = heldNumber
+        } else {
+            holdCurrentNumber()
+        }
+    }
+
+    /// The number while the field is edited (nil when it is not): the number held while the text is unchanged (the text
+    /// may round it), else the number the text shows as its formatter reads it, or the number held when the text shows
+    /// no number ("", "-", out of range). The field and its editor are not touched.
     var numberWhileEdited: NSNumber? {
         guard let text = currentEditor()?.string else { return nil }
+        if !textChangedInEditing, let heldNumber { return heldNumber }
         guard let formatter else {
             return Double(text.trimmingCharacters(in: .whitespaces)).map { NSNumber(value: $0) } ?? heldNumber
         }
-        if let heldNumber, formatter.string(for: heldNumber) == text { return heldNumber }
         var value: AnyObject?
         guard formatter.getObjectValue(&value, for: text, errorDescription: nil), let number = value as? NSNumber else {
             return heldNumber

@@ -378,7 +378,21 @@ editor7.selectAll(nil)
 controllerG.saveSettings()
 check(editor7.string == "1.235" && savedAuto()?["resolution"] as? Float == 1.23456,
       "a number shown rounded: field \"\(editor7.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
+// Nor does taking the keyboard away without typing: the field keeps the number (8th audit, medium 1).
 fieldWindow.makeFirstResponder(nil)
+controllerG.saveSettings()
+check(resolutionField.floatValue == 1.23456 && savedAuto()?["resolution"] as? Float == 1.23456,
+      "after an editing without typing: field \(resolutionField.floatValue), saved \(String(describing: savedAuto()?["resolution"]))")
+// The rounded number typed on purpose is the number then, while typed and once confirmed (8th audit, medium 2).
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard to type the rounded number")
+guard let editor8 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor8.selectAll(nil)
+editor8.insertText("1.235", replacementRange: editor8.selectedRange())
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 1.235, "the rounded number typed: saved \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 1.235, "and confirmed: saved \(String(describing: savedAuto()?["resolution"]))")
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
 // (not saved yet) is; other changes are saved (1st audit medium 5, 2nd audit medium 3).
