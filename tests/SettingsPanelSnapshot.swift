@@ -112,7 +112,20 @@ final class ControllerG: NSObject {
     @objc func tabWidthStepperPressed(_ sender: Any) {}
     @objc func invisibleCharacterKindChanged(_ sender: Any?) {}
     @objc func fullwidthHighlightChanged(_ sender: Any?) {}
-    func themeColorsChanged() { themeChanges += 1 }
+    // As the product's editors: the colors of the themes in use, last given, are compared with those read again.
+    var appliedThemeColors: [NSObject]?
+    func themeColorsInUse() -> [NSObject] {
+        [false, true].flatMap { dark in
+            ThemeRole.allCases.map { ThemeLibrary.shared.color($0, lightTitle: themeSettings.lightTitle, darkTitle: themeSettings.darkTitle, dark: dark) }
+        }
+    }
+    func themeColorsChanged() {
+        themeChanges += 1
+        appliedThemeColors = themeColorsInUse()
+    }
+    func themeColorsMayHaveChanged() {
+        if appliedThemeColors != themeColorsInUse() { themeColorsChanged() }
+    }
     func themeSampleSettings() -> ThemeSampleSettings {
         ThemeSampleSettings(font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), atIsLetter: false, tabMarker: "‣")
     }
@@ -543,6 +556,19 @@ do {
           "a theme added outside is listed")
     let editedWell = themes.wells[.text]!.color.usingColorSpace(.sRGB)!
     check(themes.editingTitle == "SolarizedDark" && Int((editedWell.redComponent * 255).rounded()) == 191, "the theme being edited is read again when changed outside")
+    // A theme in use changed and another added outside at once: the sources are recolored once (12-10).
+    do {
+        let before = controller.themeChanges
+        try! store.write(colored("PreTeXt-Dark", 0.6), title: "PreTeXt-Dark")
+        try! store.write(colored("SolarizedDark", 0.2), title: "Outside Too")
+        themes.themesMayHaveChangedOutside()
+        check(themes.lightTitle == "PreTeXt-Dark" && text("PreTeXt-Dark") == [153, 153, 153] && controller.themeChanges == before + 1,
+              "a theme in use changed and one added outside recolor once: \(controller.themeChanges - before) times")
+        try! savedInUse.write(to: store.url(forTitle: "PreTeXt-Dark")!)
+        try! FileManager.default.removeItem(at: store.url(forTitle: "Outside Too")!)
+        themes.themesMayHaveChangedOutside()
+        check(controller.themeChanges == before + 2, "put back: recolored once more")
+    }
     themes.select(light: "Outside", dark: ThemeStore.defaultDarkTitle)
     themes.chooseTheme("Outside")
     _ = text("Outside")

@@ -69,6 +69,8 @@ final class ThemeSettingsController: NSObject {
     var colorsChanged: (() -> Void)?
     /// The themes were read again: the editors take their colors if they are not those they were given last.
     var colorsMayHaveChanged: (() -> Void)?
+    /// The themes are being read again because TeX2img is active again; the editors compare their colors once, after.
+    private var readingAfterActivation = false
     /// Called after a theme is renamed in the list: the saved profiles that name it follow.
     var themeRenamed: ((_ old: String, _ new: String) -> Void)?
     weak var window: NSWindow?
@@ -213,8 +215,8 @@ final class ThemeSettingsController: NSObject {
         if let editing = editingTitle, !titles.contains(editing) { editingTitle = nil }
         reloadList()
         // A theme in use may have been changed in its file meanwhile (another copy of TeX2img, an editor, a repair): the
-        // editors compare it with the colors they were given last.
-        colorsMayHaveChanged?()
+        // editors compare it with the colors they were given last (once, at the end, when TeX2img is active again).
+        if !readingAfterActivation { colorsMayHaveChanged?() }
     }
 
     /// Selects the themes of a profile, as TeXShop chooses them (TSPreferences-Color, TSColorSupport): a theme renamed
@@ -349,7 +351,9 @@ final class ThemeSettingsController: NSObject {
     /// well stays active for the color panel.
     @objc func themesMayHaveChangedOutside() {
         savePendingColors()
-        let changed = library.refreshAfterActivation(using: [lightTitle, darkTitle])
+        readingAfterActivation = true
+        defer { readingAfterActivation = false }
+        _ = library.refreshAfterActivation(using: [lightTitle, darkTitle])
         if heldLight != nil || heldDark != nil {
             // A theme that stayed chosen is looked for again, with Settings open or not; the names chosen are taken
             // before the menus are made again, so that the other theme, renamed meanwhile in case only, is followed.
@@ -377,7 +381,9 @@ final class ThemeSettingsController: NSObject {
                 chooseTheme(listTitles.contains(dark ? darkTitle : lightTitle) ? (dark ? darkTitle : lightTitle) : listTitles.first)
             }
         }
-        if changed { colorsChanged?() } else { colorsMayHaveChanged?() }
+        // Once, whatever was read again: the editors recolor only when the colors of the themes in use changed.
+        readingAfterActivation = false
+        colorsMayHaveChanged?()
     }
 
     /// Only the active well is told, so that the color panel is not made for nothing.

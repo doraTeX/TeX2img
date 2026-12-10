@@ -153,13 +153,15 @@ extension TeXTextView {
         ThemeSystemColor.setSelectionColor(UtilityG.selectionColor(inProfile: profile), of: self)
     }
 
-    /// Every color of the theme of the current appearance that the view or its coloring draws, as read now: a system
-    /// color is not equal to a fixed color of the same value.
+    /// Every color of the themes of both appearances that the view or its coloring draws, as read now: a system color is
+    /// not equal to a fixed color of the same value.
     private func themeColors(inProfile profile: Profile) -> [NSObject] {
         let light = profile.stringForKey(LightThemeKey), dark = profile.stringForKey(DarkThemeKey)
-        var colors: [NSObject] = ThemeRole.allCases.map { ThemeLibrary.shared.color($0, lightTitle: light, darkTitle: dark, dark: NSApp.isDarkMode) }
-        colors.append((ThemeLibrary.shared.fullwidthAttributes(lightTitle: light, darkTitle: dark, dark: NSApp.isDarkMode) ?? [:]) as NSDictionary)
-        return colors
+        return [false, true].flatMap { isDark -> [NSObject] in
+            var colors: [NSObject] = ThemeRole.allCases.map { ThemeLibrary.shared.color($0, lightTitle: light, darkTitle: dark, dark: isDark) }
+            colors.append((ThemeLibrary.shared.fullwidthAttributes(lightTitle: light, darkTitle: dark, dark: isDark) ?? [:]) as NSDictionary)
+            return colors
+        }
     }
 
     /// True when the theme's colors are not those applyThemeColors gave last.
