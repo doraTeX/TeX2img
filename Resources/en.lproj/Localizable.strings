@@ -98,6 +98,7 @@
 "Permission Allowed" = "Allowed";
 "Permission Not Allowed" = "Not allowed";
 "Permission Not Checked" = "Not checked";
+"Permission Not Running" = "Not running";
 "Install CUI Confirmation" = "%@ will be installed. OK?";
 "Uninstall CUI Confirmation" = "%@ will be uninstalled. OK?";
 "Admin password required" = "The administrator password is required to continue.";

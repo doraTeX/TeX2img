@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The rows of the two permissions in Settings › After Generation have a lamp, as the command-line tool has: green when
-allowed, red when not, and for controlling other applications gray while one of the applications that the settings turned
-on control is not running (macOS cannot tell then); no lamp when none is turned on. Runs
+"""The rows of the two permissions in Settings › After Generation have lamps, as the command-line tool has: green when
+allowed, red when not. Controlling other applications has a row and a lamp for each application that pasting and placing
+control, gray while it is not running (macOS cannot tell then); System Events, which has no window, is opened in the
+background to be asked while Settings is shown, and the others are not opened. Runs
 tests/PermissionStatusRegression.swift with the product's PrivacyPermission.swift and reads how Settings uses it.
 --mutations changes key parts and the test must fail."""
 from pathlib import Path
@@ -31,26 +32,42 @@ def static_failures():
     settings, controller = SETTINGS.read_text(), CONTROLLER.read_text()
     failures = []
     for needle, message in [
-        ("SettingsUI.hstack([automationStatusView, automationStatusTextField,", "no lamp on the row of controlling other applications"),
+        ("] + zip(PrivacyPermission.automationApplications, automationStatusLamps).map { application, lamp in\n"
+         "                SettingsUI.row(application.name, SettingsUI.hstack([lamp.view, lamp.text], spacing: 6), indent: 1)",
+         "no row with a lamp for each application"),
         ("SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,", "no lamp on the row of sending keystrokes"),
         ("show(AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
         ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)",
          "the permission is not read without asking"),
-        ("DispatchQueue.global(qos: .utility).async { [weak self] in\n            let status = PrivacyPermission.automationStatus(",
-         "Automation is asked on the main thread"),
-        ("        updatePermissionStatus()\n    }\n\n    // MARK: Permissions", "the lamps do not follow the switches"),
-        ("target: self, action: changed)\n        (automationStatusView", "the lamp does not follow the destination of pasting"),
-        ("        if targets != automationStatusTargets {\n            automationStatusTargets = targets\n            show(targets.isEmpty ? nil : .unknown,",
-         "the lamp of the earlier applications stays while the new ones are asked"),
-        ("PrivacyPermission.alternativesResult($0.map(Self.automationPermission(bundleID:)))", "the identifiers of an application are not asked together"),
+        ("DispatchQueue.global(qos: .utility).async { [weak self] in\n            if opensSystemEvents { Self.openSystemEventsInBackground() }\n"
+         "            let statuses = PrivacyPermission.automationApplications.map {",
+         "Automation is asked on the main thread, or before System Events runs"),
+        ("PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:)))",
+         "the identifiers of an application are not asked together"),
+        ("let opensSystemEvents = launchingSystemEvents && settingsWindowController?.window?.isVisible == true\n"
+         "            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty",
+         "System Events is opened while Settings is hidden or while it runs"),
+        ("configuration.activates = false\n        configuration.hides = true", "System Events is opened in front"),
     ]:
         if needle not in settings:
             failures.append(message)
-    if "NSApplication.didBecomeActiveNotification, object: NSApp) { [weak self] _ in\n            self?.updatePermissionStatus()" not in controller:
-        failures.append("the lamps are not read again back from System Settings")
-    for lang, words in [("en", ("Allowed", "Not allowed", "Not checked")), ("ja", ("許可済み", "未許可", "未確認"))]:
+    for needle, message in [
+        ("NSApplication.didBecomeActiveNotification, object: NSApp) { [weak self] _ in\n            self?.updatePermissionStatus(launchingSystemEvents: true)",
+         "the lamps are not read again back from System Settings"),
+        ("lastActiveWindow = notification.object as? NSWindow\n        updatePermissionStatus(launchingSystemEvents: true)",
+         "the lamps are not read when Settings comes to the front"),
+        ("for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {",
+         "the lamps do not follow the applications that start and quit"),
+        ("PrivacyPermission.automationApplications.contains(where: { $0.bundleIDs.contains(bundleID) }) else { return }\n"
+         "                self?.updatePermissionStatus()\n",
+         "an application that starts or quits opens System Events, or the others are not followed"),
+        ("workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }", "the workspace observers are left"),
+    ]:
+        if needle not in controller:
+            failures.append(message)
+    for lang, words in [("en", ("Allowed", "Not allowed", "Not checked", "Not running")), ("ja", ("許可済み", "未許可", "未確認", "未起動"))]:
         strings = (ROOT / f"Resources/{lang}.lproj/Localizable.strings").read_text()
-        for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Checked"), words):
+        for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Checked", "Permission Not Running"), words):
             if f'"{key}" = "{word}";' not in strings:
                 failures.append(f"{lang}: {key}")
     return failures
@@ -68,15 +85,14 @@ def main():
         return 1
     if "--mutations" in sys.argv:
         mutations = {
-            "not asked yet is allowed": ("results.contains(where: { $0 == -1743 || $0 == -1744 })", "results.contains(where: { $0 == -1743 })"),
-            "not running is allowed": ("results.allSatisfy { $0 == 0 } ? .allowed : .unknown", ".allowed"),
-            "System Events left out": ("return [destination, [systemEventsBundleID]]", "return [destination]"),
-            "Illustrator left out": ("(placesInIllustrator ? [[illustratorBundleID]] : [])", "[]"),
-            "Pages of iWork only": ('3: ["com.apple.Pages", "com.apple.iWork.Pages"]', '3: ["com.apple.iWork.Pages"]'),
-            "Keynote of Creator Studio only": ('5: ["com.apple.Keynote", "com.apple.iWork.Keynote"]', '5: ["com.apple.Keynote"]'),
+            "not asked yet is allowed": ("case -1743, -1744: return .notAllowed", "case -1743: return .notAllowed"),
+            "not running is not checked": ("case -600: return .notRunning", "case -600: return .unknown"),
+            "System Events left out": ('        ("System Events", [systemEventsBundleID]),\n', ""),
+            "Illustrator left out": ('        ("Adobe Illustrator", [illustratorBundleID]),\n', ""),
+            "Pages of iWork only": ('("Pages", ["com.apple.Pages", "com.apple.iWork.Pages"])', '("Pages", ["com.apple.iWork.Pages"])'),
+            "Keynote of Creator Studio only": ('("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"])', '("Keynote", ["com.apple.Keynote"])'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
-            "a lamp with nothing on": ("guard !results.isEmpty else { return nil }", ""),
         }
         for name, (old, new) in mutations.items():
             assert source.count(old) == 1, name

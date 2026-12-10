@@ -144,7 +144,7 @@ extension ControllerG {
         autoPasteCheckBox = makeSwitch(changed)
         autoPasteDestinationPopUpButton = SettingsUI.makePopUp(["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"].enumerated().map { ($1, $0 + 1) },
                                                                target: self, action: changed)
-        (automationStatusView, automationStatusTextField) = statusLamp()
+        automationStatusLamps = PrivacyPermission.automationApplications.map { _ in statusLamp() }
         (accessibilityStatusView, accessibilityStatusTextField) = statusLamp()
         embedInIllustratorCheckBox = makeSwitch(changed)
         ungroupCheckBox = makeSwitch()
@@ -168,8 +168,10 @@ extension ControllerG {
                 SettingsUI.row(label("Place generated files in Illustrator"), note: label("EPS is recommended."), embedInIllustratorCheckBox),
                 ungroupRow,
                 SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
-                               SettingsUI.hstack([automationStatusView, automationStatusTextField,
-                                                  SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))], spacing: 6)),
+                               SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
+            ] + zip(PrivacyPermission.automationApplications, automationStatusLamps).map { application, lamp in
+                SettingsUI.row(application.name, SettingsUI.hstack([lamp.view, lamp.text], spacing: 6), indent: 1)
+            } + [
                 SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
                                SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,
                                                   SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))], spacing: 6)),
@@ -395,7 +397,7 @@ extension ControllerG {
     // MARK: Permissions
 
     /// A lamp and its label, as the command-line tool has.
-    private func statusLamp() -> (NSImageView, NSTextField) {
+    private func statusLamp() -> (view: NSImageView, text: NSTextField) {
         let lamp = NSImageView()
         lamp.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([lamp.widthAnchor.constraint(equalToConstant: 14), lamp.heightAnchor.constraint(equalToConstant: 14)])
@@ -414,6 +416,9 @@ extension ControllerG {
         case .notAllowed:
             lamp.image = NSImage(named: NSImage.statusUnavailableName)
             text.stringValue = NSLocalizedString("Permission Not Allowed", comment: "")
+        case .notRunning:
+            lamp.image = NSImage(named: NSImage.statusNoneName)
+            text.stringValue = NSLocalizedString("Permission Not Running", comment: "")
         case .unknown:
             lamp.image = NSImage(named: NSImage.statusNoneName)
             text.stringValue = NSLocalizedString("Permission Not Checked", comment: "")
@@ -422,32 +427,42 @@ extension ControllerG {
         }
     }
 
-    /// Sending keystrokes is always known. Controlling other applications is shown for the applications that the
-    /// settings turned on control, and is known only while they run; with none of them on, there is no lamp.
-    func updatePermissionStatus() {
-        guard let automationStatusView, let automationStatusTextField, let accessibilityStatusView, let accessibilityStatusTextField,
-              let toClipboardCheckBox, let autoPasteCheckBox, let embedInIllustratorCheckBox else { return }
+    /// Sending keystrokes is always known. Controlling each application is known only while it runs; with
+    /// launchingSystemEvents, System Events, which has no window, is opened in the background to be asked while Settings
+    /// is shown (the others are not opened).
+    func updatePermissionStatus(launchingSystemEvents: Bool = false) {
+        guard let accessibilityStatusView, let accessibilityStatusTextField,
+              automationStatusLamps.count == PrivacyPermission.automationApplications.count else { return }
         show(AXIsProcessTrusted() ? .allowed : .notAllowed, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
-        let pastes = toClipboardCheckBox.state == .on && autoPasteCheckBox.state == .on
-        let targets = PrivacyPermission.automationTargets(pasteDestination: pastes ? autoPasteDestinationPopUpButton.selectedTag() : nil,
-                                                          placesInIllustrator: embedInIllustratorCheckBox.state == .on)
         permissionStatusGeneration += 1
         let generation = permissionStatusGeneration
-        // Other applications: what was shown for the earlier ones is not theirs.
-        if targets != automationStatusTargets {
-            automationStatusTargets = targets
-            show(targets.isEmpty ? nil : .unknown, lamp: automationStatusView, text: automationStatusTextField)
-        }
+        let lamps = automationStatusLamps
+        let opensSystemEvents = launchingSystemEvents && settingsWindowController?.window?.isVisible == true
+            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty
         // Asking may wait for the application to answer: not on the main thread.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let status = PrivacyPermission.automationStatus(targets.map {
-                PrivacyPermission.alternativesResult($0.map(Self.automationPermission(bundleID:)))
-            })
+            if opensSystemEvents { Self.openSystemEventsInBackground() }
+            let statuses = PrivacyPermission.automationApplications.map {
+                PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:))))
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.permissionStatusGeneration else { return }
-                self.show(status, lamp: automationStatusView, text: automationStatusTextField)
+                for (status, lamp) in zip(statuses, lamps) { self.show(status, lamp: lamp.view, text: lamp.text) }
             }
         }
+    }
+
+    /// Opens System Events without activating or showing it, and waits until it runs (at most 5 seconds).
+    private static func openSystemEventsInBackground() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PrivacyPermission.systemEventsBundleID) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.hides = true
+        configuration.addsToRecentItems = false
+        configuration.promptsUserIfNeeded = false
+        let opened = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in opened.signal() }
+        _ = opened.wait(timeout: .now() + 5)
     }
 
     /// Whether TeX2img may control the application, without asking the user.

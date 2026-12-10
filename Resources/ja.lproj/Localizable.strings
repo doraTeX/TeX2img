@@ -98,6 +98,7 @@
 "Permission Allowed" = "許可済み";
 "Permission Not Allowed" = "未許可";
 "Permission Not Checked" = "未確認";
+"Permission Not Running" = "未起動";
 "Install CUI Confirmation" = "%@ をインストールしてよろしいですか？";
 "Uninstall CUI Confirmation" = "%@ をアンインストールしてよろしいですか？";
 "Admin password required" = "続行には管理者パスワードが必要です。";

@@ -50,22 +50,18 @@ enum PrivacyPermission: Equatable {
     /// The application that places generated files.
     static let illustratorBundleID = "com.adobe.illustrator"
 
-    /// The applications that pasting into the destination of this tag (that of the pop-up of Settings) controls. Each is
-    /// a list of the bundle identifiers that the name in the script may open: Pages, Numbers and Keynote of Creator
-    /// Studio have identifiers of their own, and the older ones those of iWork.
-    static func pasteBundleIDs(destination: Int) -> [[String]] {
-        let destinations: [Int: [String]] = [1: ["com.microsoft.Word"], 2: ["com.microsoft.Powerpoint"],
-                                             3: ["com.apple.Pages", "com.apple.iWork.Pages"],
-                                             4: ["com.apple.Numbers", "com.apple.iWork.Numbers"],
-                                             5: ["com.apple.Keynote", "com.apple.iWork.Keynote"]]
-        guard let destination = destinations[destination] else { return [] }
-        return [destination, [systemEventsBundleID]]
-    }
-
-    /// The applications that the settings turned on control: pasting (nil when it is off) and placing in Illustrator.
-    static func automationTargets(pasteDestination: Int?, placesInIllustrator: Bool) -> [[String]] {
-        (pasteDestination.map(pasteBundleIDs(destination:)) ?? []) + (placesInIllustrator ? [[illustratorBundleID]] : [])
-    }
+    /// The applications that pasting and placing control, in the order of the rows of Settings. Each has the bundle
+    /// identifiers that its name in the scripts may open: Pages, Numbers and Keynote of Creator Studio have identifiers of
+    /// their own, and the older ones those of iWork.
+    static let automationApplications: [(name: String, bundleIDs: [String])] = [
+        ("Microsoft Word", ["com.microsoft.Word"]),
+        ("Microsoft PowerPoint", ["com.microsoft.Powerpoint"]),
+        ("Pages", ["com.apple.Pages", "com.apple.iWork.Pages"]),
+        ("Numbers", ["com.apple.Numbers", "com.apple.iWork.Numbers"]),
+        ("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"]),
+        ("Adobe Illustrator", [illustratorBundleID]),
+        ("System Events", [systemEventsBundleID]),
+    ]
 
     /// The result of AEDeterminePermissionToAutomateTarget for an application that has several identifiers: that of the
     /// ones running (procNotFound when none runs); one that is not allowed wins, then one that is not known.
@@ -74,13 +70,16 @@ enum PrivacyPermission: Equatable {
         return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 } ?? running.first ?? -600
     }
 
-    /// The status of Automation for the results of AEDeterminePermissionToAutomateTarget for each application; nil when
-    /// no application is controlled. An application that is not running cannot be asked (procNotFound): unknown.
-    static func automationStatus(_ results: [Int32]) -> PermissionStatus? {
-        guard !results.isEmpty else { return nil }
+    /// The status of Automation for the result of AEDeterminePermissionToAutomateTarget for an application.
+    static func automationStatus(_ result: Int32) -> PermissionStatus {
+        switch result {
+        case 0: return .allowed
         // errAEEventNotPermitted: refused; errAEEventWouldRequireUserConsent: not allowed yet.
-        if results.contains(where: { $0 == -1743 || $0 == -1744 }) { return .notAllowed }
-        return results.allSatisfy { $0 == 0 } ? .allowed : .unknown
+        case -1743, -1744: return .notAllowed
+        // procNotFound: an application that is not running cannot be asked.
+        case -600: return .notRunning
+        default: return .unknown
+        }
     }
 }
 
@@ -88,6 +87,8 @@ enum PrivacyPermission: Equatable {
 enum PermissionStatus: Equatable {
     case allowed
     case notAllowed
-    /// Not known now: an application to control is not running.
+    /// Not known now: the application to control is not running.
+    case notRunning
+    /// The application did not answer.
     case unknown
 }

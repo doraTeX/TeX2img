@@ -91,12 +91,10 @@ final class ControllerG: NSObject {
     var cuiToolInstallButton: NSButton!
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
-    var automationStatusView: NSImageView!
-    var automationStatusTextField: NSTextField!
+    var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var permissionStatusGeneration = 0
-    var automationStatusTargets: [[String]] = []
     var themeChanges = 0
 
     @objc func preferencesChanged(_ sender: Any) { updateSettingsDependencies() }
@@ -317,30 +315,35 @@ check(controller.settingsDependentRows[.animationDelay]?.isEnabled == true && co
 check(controller.settingsDependentRows[.autoPaste]?.isEnabled == false && !controller.autoPasteCheckBox.isEnabled, "auto paste follows clipboard")
 check(controller.settingsDependentRows[.ungroup]?.isEnabled == false, "ungroup follows Illustrator")
 
-// The rows of the permissions have lamps; controlling other applications has none while nothing that needs it is on.
-func spinUntil(_ done: () -> Bool) {
-    let limit = Date(timeIntervalSinceNow: 5)
+// The rows of the permissions have lamps: sending keystrokes one, controlling other applications one for each
+// application, whatever is turned on.
+func spinUntil(seconds: TimeInterval = 5, _ done: () -> Bool) {
+    let limit = Date(timeIntervalSinceNow: seconds)
     while !done() && Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
 }
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-check(controller.automationStatusView.isHidden && controller.automationStatusTextField.isHidden, "no lamp for controlling other applications with nothing on")
 check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
       && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
-controller.toClipboardCheckBox.state = .on
-controller.autoPasteCheckBox.state = .on
-controller.embedInIllustratorCheckBox.state = .on
-controller.updateSettingsDependencies()
-spinUntil { !controller.automationStatusView.isHidden }
-check(!controller.automationStatusView.isHidden && controller.automationStatusView.image != nil
-      && !controller.automationStatusTextField.stringValue.isEmpty, "a lamp for controlling other applications with pasting on")
+controller.updatePermissionStatus()
+spinUntil(seconds: 20) { controller.automationStatusLamps.allSatisfy { $0.view.image != nil } }
+let applicationRows = all(SettingsRowView.self, in: afterGeneration).compactMap { row -> (String, String)? in
+    guard let lamp = controller.automationStatusLamps.first(where: { $0.view.isDescendant(of: row) }) else { return nil }
+    return (all(NSTextField.self, in: row).map(\.stringValue).first { !$0.isEmpty && $0 != lamp.text.stringValue } ?? "", lamp.text.stringValue)
+}
+let lampWords = ["Permission Allowed", "Permission Not Allowed", "Permission Not Running", "Permission Not Checked"].map { NSLocalizedString($0, comment: "") }
+check(applicationRows.map(\.0) == ["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote", "Adobe Illustrator", "System Events"]
+      && applicationRows.allSatisfy { lampWords.contains($0.1) }, "a lamp for each application to control: \(applicationRows)")
+// System Events is opened to be asked only while Settings is shown: not here, where it is hidden.
+func systemEventsRuns() -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systemevents").isEmpty }
+let systemEventsRanBefore = systemEventsRuns()
+controller.updatePermissionStatus(launchingSystemEvents: true)
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+check(controller.settingsWindowController.window?.isVisible == false && (systemEventsRanBefore || !systemEventsRuns()),
+      "System Events is not opened while Settings is hidden")
 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
     render(afterGeneration, width: paneWidth, appearance: appearance,
            to: output.appendingPathComponent("permissions-\(language)-\(appearance == .aqua ? "light" : "dark").png"))
 }
-controller.toClipboardCheckBox.state = .off
-controller.embedInIllustratorCheckBox.state = .off
-controller.updateSettingsDependencies()
-
 // Search finds rows by name, note, group and category, across width and kana differences.
 settings.setSearchQuery(language == "ja" ? "ゴースト" : "ghostscript")
 let entries = settings.categories.flatMap { SettingsWindowController.searchEntries(in: $0.view) }
