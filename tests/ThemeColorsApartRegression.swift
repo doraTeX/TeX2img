@@ -137,15 +137,42 @@ spin(0.3)
 textView.viewDidChangeEffectiveAppearance()
 check(same(textView.textColor, lightText), "the light theme's text color again")
 
-// A source that cannot be edited (input from a file) keeps the disabled text color while it is colored, also after
-// the theme changed, and takes the theme's color again when it is enabled.
+// A source that cannot be edited (input from a file) has its text halfway to the background while it is colored,
+// also after the theme changed, readable with a dark theme in a light appearance, and takes the theme's color again
+// when it is enabled.
+func luminance(_ color: NSColor) -> CGFloat {
+    let c = color.usingColorSpace(.sRGB)!
+    func channel(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) + 0.0722 * channel(c.blueComponent)
+}
+// The text drawn over the background (a translucent text color shows the background through), resolved in the light
+// appearance the app has here.
+func contrast(_ text: NSColor, _ ground: NSColor) -> CGFloat {
+    var resolved: (NSColor, NSColor)!
+    NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+        resolved = (text.usingColorSpace(.sRGB)!, ground.usingColorSpace(.sRGB)!)
+    }
+    let (t, g) = resolved!
+    let a = t.alphaComponent
+    let drawn = NSColor(srgbRed: t.redComponent * a + g.redComponent * (1 - a), green: t.greenComponent * a + g.greenComponent * (1 - a),
+                        blue: t.blueComponent * a + g.blueComponent * (1 - a), alpha: 1)
+    let (x, y) = (luminance(drawn), luminance(g))
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+func disabledText() -> NSColor { TeXTextView.disabledTextColor(theme(.text), on: theme(.background)) }
 textView.setEnabled(false)
-check(same(textView.textColor, .disabledControlTextColor), "the disabled text color")
+check(same(textView.textColor, disabledText()) && !same(textView.textColor, theme(.text)), "the disabled text color")
 textView.colorizeText()
 textView.scrollRangeToVisible(NSRange(location: 0, length: 0))
 spin(0.5)
+controller.profile[LightThemeKey] = ThemeStore.defaultDarkTitle  // a dark theme in the light appearance
 controller.themeColorsChanged()
-check(same(textView.textColor, .disabledControlTextColor), "the disabled text color stays")
+check(!NSApp.isDarkMode && same(textView.textColor, disabledText()), "the disabled text color stays, in the new theme")
+let shown = contrast(textView.textColor!, textView.backgroundColor)
+check(shown >= 3, "disabled text readable on a dark theme in the light appearance: \(shown) to 1")
+controller.profile[LightThemeKey] = ThemeStore.defaultLightTitle
+controller.themeColorsChanged()
+check(contrast(textView.textColor!, textView.backgroundColor) >= 3, "disabled text readable on the light theme")
 textView.setEnabled(true)
 check(same(textView.textColor, theme(.text)), "the theme's text color when enabled")
 

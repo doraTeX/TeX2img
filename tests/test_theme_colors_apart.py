@@ -23,7 +23,25 @@ SOURCES = sorted(glob.glob(os.path.join(ROOT, "Sources/Editor/*.swift"))) + [
     glob.glob(os.path.join(ROOT, "Sources/Extensions/AppKit/*.swift")))
 
 
+def check_launch_gives_colors():
+    """The launch gives both editors the theme's colors whatever profile was read, an empty one included."""
+    text = open(os.path.join(ROOT, "Sources/Controllers/ControllerG.swift"), encoding="utf-8").read()
+    start = text.index("if !loadLastProfileSuccess {")
+    end = text.index("commandCompletionList = completionList", start)
+    part = text[start:end]
+    # Past the branch of a launch without a profile: the line at the indentation of the if.
+    branch_end = part.index("\n        }\n")
+    after = part[branch_end:]
+    for view in ("sourceTextView", "preambleTextView"):
+        if view + ".applyThemeColors()" not in after:
+            print("FAIL: the launch does not give " + view + " the theme's colors after a profile was read")
+            return 1
+    return 0
+
+
 def main():
+    if check_launch_gives_colors():
+        return 1
     work = tempfile.mkdtemp(prefix="tex2img-theme-colors-apart-")
     try:
         main_file = os.path.join(work, "main.swift")

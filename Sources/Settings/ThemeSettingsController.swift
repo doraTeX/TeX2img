@@ -200,6 +200,7 @@ final class ThemeSettingsController: NSObject {
 
     func reloadThemeMenus() {
         savePendingColors()
+        let drawnBefore = drawnColors()
         library.invalidate()
         let titles = library.store.titles()
         let light = lightTitle, dark = darkTitle
@@ -210,6 +211,19 @@ final class ThemeSettingsController: NSObject {
         select(light: light, dark: dark)
         if let editing = editingTitle, !titles.contains(editing) { editingTitle = nil }
         reloadList()
+        // A theme in use that was changed in its file meanwhile (another copy of TeX2img, an editor): the editors take
+        // its colors now, as they do when its colors are changed here.
+        if drawnColors() != drawnBefore { colorsChanged?() }
+    }
+
+    /// The colors of the themes chosen, in both appearances, as the editors draw them.
+    private func drawnColors() -> [String] {
+        [false, true].flatMap { dark in
+            ThemeRole.allCases.map { role in
+                let color = library.color(role, lightTitle: lightTitle, darkTitle: darkTitle, dark: dark)
+                return color.usingColorSpace(.sRGB).map { "\($0.redComponent) \($0.greenComponent) \($0.blueComponent) \($0.alphaComponent)" } ?? color.description
+            }
+        }
     }
 
     /// Selects the themes of a profile, as TeXShop chooses them (TSPreferences-Color, TSColorSupport): a theme renamed

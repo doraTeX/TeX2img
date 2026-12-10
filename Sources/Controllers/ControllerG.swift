@@ -1376,6 +1376,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             themeColorsChanged()
         }
 
+        // A profile read without anything in it (an empty one saved automatically) gave the editors no colors.
+        sourceTextView.applyThemeColors()
+        preambleTextView.applyThemeColors()
+
         let completionPath = "~/Library/TeXShop/CommandCompletion/CommandCompletion.txt".expandingTildeInPath.standardizingPath
         if fileManager.fileExists(atPath: completionPath),
            let completionData = try? Data(contentsOf: URL(fileURLWithPath: completionPath)),

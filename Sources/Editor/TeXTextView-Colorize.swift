@@ -133,20 +133,30 @@ extension TeXTextView {
     }
 
     /// Gives the view the text, background, cursor and selection colors of the theme for the current appearance; a
-    /// source that cannot be edited (input from a file) has the disabled text color. Called when the theme, its colors,
+    /// source that cannot be edited (input from a file) has its text halfway to the background, readable on a dark
+    /// theme in a light appearance too (the system's disabled text color is drawn for the appearance, not the theme). Called when the theme, its colors,
     /// the appearance or the profile changes, and when the source is enabled or disabled, not by the coloring: giving
     /// the view its text color lays the whole text out again, which resizes the view and asks for coloring again
     /// (TeXShop sets these colors only when the theme or a setting changes, too).
     func applyThemeColors() {
         guard let controller else { return }
         let profile = controller.currentProfile()
-        textColor = isEditable ? UtilityG.foregroundColor(inProfile: profile) : .disabledControlTextColor
+        let foreground = UtilityG.foregroundColor(inProfile: profile)
+        let background = UtilityG.backgroundColor(inProfile: profile)
+        textColor = isEditable ? foreground : Self.disabledTextColor(foreground, on: background)
         // A background flash under way (a brace without a partner was typed) ends with its own timer, in the new color.
         if !backgroundFlashing {
-            backgroundColor = UtilityG.backgroundColor(inProfile: profile)
+            backgroundColor = background
         }
         insertionPointColor = UtilityG.cursorColor(inProfile: profile)
         ThemeSystemColor.setSelectionColor(UtilityG.selectionColor(inProfile: profile), of: self)
+    }
+
+    /// The text color of a source that cannot be edited: halfway from the theme's text color to its background.
+    static func disabledTextColor(_ foreground: NSColor, on background: NSColor) -> NSColor {
+        guard let text = foreground.usingColorSpace(.sRGB), let ground = background.usingColorSpace(.sRGB)?.withAlphaComponent(1),
+              let blended = text.blended(withFraction: 0.5, of: ground) else { return .disabledControlTextColor }
+        return blended
     }
 
     /// Removes the fullwidth backgrounds that the coloring gave (marked with fullwidthBackgroundMark); other

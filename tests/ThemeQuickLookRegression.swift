@@ -1093,5 +1093,25 @@ if let pinnedScreen {
     print("SCREEN SEEN \(Int(screenSeen?.width ?? 0)) \(Int(screenSeen?.height ?? 0)) \(style)")
 }
 
+// A theme in use changed in its file while Settings was closed (another copy of TeX2img, an editor): opening Settings
+// reads it again and tells the editors, which give their text color only then (12-10).
+do {
+    var told = 0
+    themes.colorsChanged = { told += 1 }
+    themes.prepareForDisplay(dark: false)
+    check(told == 0, "Settings opened with no theme changed told the editors \(told) times")
+    let title = themes.lightTitle
+    var colors = store.read(title: title) ?? [:]
+    colors[ThemeRole.text.key] = [0.91, 0.12, 0.13, 1]
+    try! store.write(colors, title: title)
+    themes.prepareForDisplay(dark: false)
+    check(told == 1, "the text color of \(title) changed in its file told the editors \(told) times")
+    check(same(library.color(.text, lightTitle: themes.lightTitle, darkTitle: themes.darkTitle, dark: false), NSColor(srgbRed: 0.91, green: 0.12, blue: 0.13, alpha: 1)),
+          "the new text color is drawn")
+    themes.prepareForDisplay(dark: true)
+    check(told == 1, "Settings opened again told the editors \(told) times")
+    themes.colorsChanged = nil
+}
+
 print(failures == 0 ? "PASS: theme quick look" : "FAIL: \(failures) check(s)")
 exit(failures == 0 ? 0 : 1)
