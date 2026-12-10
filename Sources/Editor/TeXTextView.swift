@@ -440,6 +440,15 @@ class TeXTextView: NSTextView {
         }
     }
 
+    /// The text as it was confirmed when the input method's current conversion began; what the settings save while
+    /// text is marked (read only while hasMarkedText()).
+    private(set) var textBeforeConversion = ""
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !hasMarkedText() { textBeforeConversion = self.string }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         guard let theString = string as? String else {
             super.insertText(string, replacementRange: replacementRange)

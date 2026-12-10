@@ -58,9 +58,9 @@ if search.count("firstLaunchSetupFinished()") != 2:
 profile_source = (ROOT / "Sources/Controllers/ProfileController.swift").read_text(encoding="utf-8")
 if "controllerG.saveSettings()" not in extract(profile_source, "func tableView(_ tableView: NSTableView,\n                   acceptDrop"):
     raise SystemExit("FAIL: moving presets does not save them")
-# The quit saves through the same method.
-if "        saveSettings()\n    }\n" not in extract(controller, "private func applicationWillTerminate() {"):
-    raise SystemExit("FAIL: the quit does not save with saveSettings()")
+# The quit saves through the same method, the current settings too, as TeX2img always did.
+if "        firstLaunchSetupPending = false\n        saveSettings()\n    }\n" not in extract(controller, "private func applicationWillTerminate() {"):
+    raise SystemExit("FAIL: the quit does not save the current settings with saveSettings() (also before the first launch's choice)")
 METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var readingSettingsForSaving",
     "private func integerValue(of field: NSTextField, savedAs key: String) -> Int {",
@@ -78,7 +78,12 @@ METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var savingSettingsOnChange",
     "private var settingsCheckScheduled",
     "private var firstLaunchSetupPending",
+    "private var settingsReadLast",
 ))
+# The editor records the confirmed text when a conversion begins, before the marked text goes in.
+editor_source = (ROOT / "Sources/Editor/TeXTextView.swift").read_text(encoding="utf-8")
+if "        if !hasMarkedText() { textBeforeConversion = self.string }\n        super.setMarkedText(" not in editor_source:
+    raise SystemExit("FAIL: the editor does not record the text as it was when a conversion began")
 
 MAIN = r'''
 import AppKit
@@ -88,9 +93,11 @@ let autoSavedProfileName = "*AutoSavedProfile*"
 let SourceBodyKey = "sourceBody"
 let PreambleKey = "preamble"
 
-/// A text view whose input method conversion the test turns on and off.
+/// A text view whose input method conversion the test turns on and off (TeXTextView records the text as it was when a
+/// conversion began; the source check above looks at that).
 final class EditorView: NSTextView {
     var converting = false
+    var textBeforeConversion = ""
     override func hasMarkedText() -> Bool { converting }
 }
 
@@ -279,13 +286,15 @@ fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 1.5, "the number typed is saved when its editing ends: \(String(describing: savedAuto()?["resolution"]))")
 
-// Text in the middle of an input method's conversion is not saved as typed text; other changes are (medium 5).
-controllerG.settings["sourceBody"] = "a仮c"
+// Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
+// (not saved yet) is; other changes are saved (1st audit medium 5, 2nd audit medium 3).
+controllerG.settings["sourceBody"] = "a仮cd"
+controllerG.sourceTextView?.textBeforeConversion = "abcd"
 controllerG.sourceTextView?.converting = true
 controllerG.settings["tabWidth"] = 10
 event()
 pump(0.8)
-check(savedAuto()?["sourceBody"] as? String == "xj" && savedAuto()?["tabWidth"] as? Int == 10,
+check(savedAuto()?["sourceBody"] as? String == "abcd" && savedAuto()?["tabWidth"] as? Int == 10,
       "during a conversion: \(String(describing: savedAuto()))")
 controllerG.settings["sourceBody"] = "a変c"
 controllerG.sourceTextView?.converting = false
@@ -319,17 +328,63 @@ let firstProfiles = ProfileController()
 firstProfiles.defaults = firstDefaults
 firstProfiles.setValue(first, forKey: "controllerG")
 first.profileController = firstProfiles
+let firstTable = NSTableView()
+firstTable.addTableColumn(NSTableColumn(identifier: .init("name")))
+firstTable.dataSource = firstProfiles
+firstProfiles.setValue(firstTable, forKey: "profilesTableView")
+let firstField = NSTextField()
+firstProfiles.setValue(firstField, forKey: "saveAsTextField")
+firstProfiles.setValue(NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true), forKey: "profilesWindow")
+first.resolutionTextField.formatter = formatter
+first.resolutionTextField.floatValue = 2
+first.resolutionTextField.frame = NSRect(x: 10, y: 10, width: 120, height: 22)
+let firstWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered,
+                           defer: false)
+firstWindow.isReleasedWhenClosed = false
+firstWindow.contentView?.addSubview(first.resolutionTextField)
 first.startSaving(firstLaunch: true)
 first.settings["tabWidth"] = 3
 event()
 pump(0.8)
 check(firstDefaults.profileWrites == 0, "the first launch saved before the programs were chosen")
+// A number being typed when the choice ends is not rewritten by that first save (2nd audit, medium 1).
+check(firstWindow.makeFirstResponder(first.resolutionTextField), "the number field takes the keyboard")
+guard let firstEditor = first.resolutionTextField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+firstEditor.selectAll(nil)
+firstEditor.insertText("1.", replacementRange: firstEditor.selectedRange())
+let writesBefore = firstDefaults.profileWrites
 first.endFirstLaunchSetup()
-check(firstDefaults.profileWrites == 1, "the choice made, the settings are saved")
+check(firstEditor.string == "1." && firstEditor.selectedRange().location == 2,
+      "the first save rewrote the number being typed: \"\(firstEditor.string)\"")
+check(firstDefaults.profileWrites == writesBefore + 1 && (firstDefaults.array(forKey: "profileNames") as? [String]) == [autoSavedProfileName],
+      "the choice made, the settings are saved with the presets")
+firstWindow.makeFirstResponder(nil)
 first.settings["tabWidth"] = 11
 event()
 pump(0.8)
-check(firstDefaults.profileWrites == 2, "and saved on change from then on")
+check(firstDefaults.profileWrites == writesBefore + 2, "and saved on change from then on")
+
+// A preset added before the choice of programs is saved, but not the current settings: the next launch is a first
+// launch again (2nd audit, medium 2).
+let presetDefaults = CountingDefaults()
+let presetFirst = ControllerG()
+let presetProfiles = ProfileController()
+presetProfiles.defaults = presetDefaults
+presetProfiles.setValue(presetFirst, forKey: "controllerG")
+let presetTable = NSTableView()
+presetTable.dataSource = presetProfiles
+presetProfiles.setValue(presetTable, forKey: "profilesTableView")
+let presetField = NSTextField()
+presetProfiles.setValue(presetField, forKey: "saveAsTextField")
+presetProfiles.setValue(NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true), forKey: "profilesWindow")
+presetFirst.profileController = presetProfiles
+presetFirst.startSaving(firstLaunch: true)
+presetField.stringValue = "Print"
+presetProfiles.addProfile(presetField)
+check((presetDefaults.array(forKey: "profileNames") as? [String]) == ["Print"],
+      "before the choice of programs, a preset is saved without the current settings: \(String(describing: presetDefaults.array(forKey: "profileNames")))")
+presetFirst.endFirstLaunchSetup()
+check((presetDefaults.array(forKey: "profileNames") as? [String]) == ["Print", autoSavedProfileName], "then with them")
 
 // The next launch reads the settings saved last.
 let next = ProfileController()

@@ -52,6 +52,7 @@ final class Stub: NSObject {
     let profileController = StubProfiles()
     func closeColorPanel() {}
     func closeFontPanel() {}
+    var firstLaunchSetupPending = false
     func saveSettings() { profileController.saved = true }
     func currentProfile() -> [String: Any] { [:] }
     __METHODS__

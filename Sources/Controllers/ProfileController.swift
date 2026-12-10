@@ -63,16 +63,18 @@ class ProfileController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         controllerG.saveSettings()
     }
 
-    /// Saves the presets, and after them the current settings under the name of the profile saved automatically, which
-    /// the next launch restores; that profile stays out of the list of presets while TeX2img runs.
-    func saveProfiles(withCurrentSettings current: Profile, named autoSavedName: String) {
+    /// Saves the presets, and after them the current settings (if given) under the name of the profile saved
+    /// automatically, which the next launch restores; that profile stays out of the list of presets while TeX2img runs.
+    func saveProfiles(withCurrentSettings current: Profile?, named autoSavedName: String) {
         var names = profileNames, saved = profiles
         while let index = names.firstIndex(of: autoSavedName) {
             names.remove(at: index)
             if saved.indices.contains(index) { saved.remove(at: index) }
         }
-        names.append(autoSavedName)
-        saved.append(current)
+        if let current {
+            names.append(autoSavedName)
+            saved.append(current)
+        }
         write([profileNamesKey: names, profilesKey: saved])
     }
 

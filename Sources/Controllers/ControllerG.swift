@@ -204,6 +204,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var notificationObservers = [NSObjectProtocol]()
     /// The settings as saved last (saveSettings).
     private var savedSettings: NSDictionary?
+    /// The settings as read last for saving them, saved or not (from the end of the launch on, also at the first launch,
+    /// before anything is saved): what a number being edited keeps meanwhile.
+    private var settingsReadLast: NSDictionary?
     /// Whether the settings are saved on change (from the end of the launch).
     private var savingSettingsOnChange = false
     private var settingsCheckScheduled = false
@@ -1042,15 +1045,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var readingSettingsForSaving = false
 
     /// The number in a field. While the settings are read for saving, a field being edited is not read: reading it (even
-    /// through its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); the number saved last
-    /// stands until the editing ends.
+    /// through its cell) validates the edit and rewrites it under the typing ("1." becoming "1"); the number read last
+    /// for saving stands until the editing ends.
     private func integerValue(of field: NSTextField, savedAs key: String) -> Int {
-        if readingSettingsForSaving, field.currentEditor() != nil, let saved = savedSettings?[key] as? Int { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Int { return saved }
         return field.integerValue
     }
 
     private func floatValue(of field: NSTextField, savedAs key: String) -> Float {
-        if readingSettingsForSaving, field.currentEditor() != nil, let saved = savedSettings?[key] as? Float { return saved }
+        if readingSettingsForSaving, field.currentEditor() != nil, let saved = settingsReadLast?[key] as? Float { return saved }
         return field.floatValue
     }
 
@@ -1537,6 +1540,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         if NSFontPanel.sharedFontPanelExists {
             closeFontPanel()
         }
+        // Quitting saves the current settings also before the first launch's choice of programs, as TeX2img always did.
+        firstLaunchSetupPending = false
         saveSettings()
     }
 
@@ -1547,21 +1552,28 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         save(settingsForSaving())
     }
 
+    /// Until the first launch has chosen the programs to use, only the presets are saved (their changes are kept), not
+    /// the current settings: the next launch is then a first launch again.
     private func save(_ settings: Profile) {
+        if firstLaunchSetupPending {
+            profileController.saveProfiles(withCurrentSettings: nil, named: autoSavedProfileName)
+            return
+        }
         profileController.saveProfiles(withCurrentSettings: settings, named: autoSavedProfileName)
         savedSettings = settings as NSDictionary
     }
 
     /// The current settings as they are saved. A number being typed counts from the end of its editing (see
-    /// integerValue(of:)); a source or preamble in the middle of an input method's conversion keeps the text saved last,
-    /// so that the next launch does not restore unconfirmed text as if it had been typed.
+    /// integerValue(of:savedAs:)); a source or preamble in the middle of an input method's conversion counts as it was
+    /// when the conversion began, so that the next launch does not restore unconfirmed text as if it had been typed.
     private func settingsForSaving() -> Profile {
         readingSettingsForSaving = true
         defer { readingSettingsForSaving = false }
         var settings = currentProfile()
-        for (view, key) in [(sourceTextView, SourceBodyKey), (preambleTextView, PreambleKey)] where view?.hasMarkedText() == true {
-            settings[key] = savedSettings?[key]
+        for (view, key) in [(sourceTextView, SourceBodyKey), (preambleTextView, PreambleKey)] {
+            if let view, view.hasMarkedText() { settings[key] = view.textBeforeConversion }
         }
+        settingsReadLast = settings as NSDictionary
         return settings
     }
 
@@ -1572,7 +1584,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// that a TeX2img stopped before then asks again at its next launch.
     private func saveSettingsOnChange() {
         savingSettingsOnChange = true
-        if firstLaunchSetupPending { return }
+        if firstLaunchSetupPending {
+            settingsReadLast = settingsForSaving() as NSDictionary  // what a number being edited keeps until then
+            return
+        }
         saveSettings()
     }
 
