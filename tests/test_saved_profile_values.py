@@ -33,6 +33,15 @@ func expect(_ name: String, _ ok: Bool) {
         expect("a frame at the bottom edge", frame(300, 0, 640, 480) == NSRect(x: 300, y: 0, width: 640, height: 480))
         expect("a frame at the bottom left corner", frame(0, 0, 640, 480) == NSRect(x: 0, y: 0, width: 640, height: 480))
         expect("no x saved", ["y": 60, "w": 640, "h": 480].windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
+        // A true or false is an NSNumber too, but no place: from a plist read back, as a damaged settings file gives.
+        let readBack = { (profile: [String: Any]) -> [String: Any] in
+            let data = try! PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+            return try! PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+        }
+        expect("x false", readBack(["x": false, "y": 0, "w": 640, "h": 480]).windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
+        expect("y true", readBack(["x": 0, "y": true, "w": 640, "h": 480]).windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
+        expect("width true", readBack(["x": 0, "y": 0, "w": true, "h": 480]).windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
+        expect("read back 0", readBack(["x": 0, "y": 0, "w": 640, "h": 480]).windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == NSRect(x: 0, y: 0, width: 640, height: 480))
         expect("no y saved", ["x": 60, "w": 640, "h": 480].windowFrame(xKey: "x", yKey: "y", widthKey: "w", heightKey: "h", screens: screens) == nil)
         for (name, values) in [("NaN x", [Double.nan, 1, 640, 480]), ("infinite y", [1, Double.infinity, 640, 480]),
                                ("infinite width", [1, 1, Double.infinity, 480]), ("NaN height", [1, 1, 640, Double.nan]),
@@ -73,6 +82,7 @@ func expect(_ name: String, _ ok: Bool) {
         expect("font size inf", size(Double.infinity) == nil)
         expect("font size NaN", size(Double.nan) == nil)
         expect("font size of text", size("12") == nil)
+        expect("font size true", size(true) == nil)
 
         for (saved, expected) in [(4, 4), (1, 1), (100, 100), (101, 100), (Int.max, 100), (0, 4), (-3, 4), (Int.min, 4)] {
             expect("tab width \(saved)", validTabWidth(saved) == expected)

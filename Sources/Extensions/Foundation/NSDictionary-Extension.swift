@@ -26,9 +26,16 @@ extension Dictionary where Key == String, Value == Any {
         self[aKey] as? [String: Any]
     }
 
+    /// A finite number, or nil: a profile can hold anything, and a true or false (also an NSNumber) is not a number.
+    private func finiteNumberForKey(_ aKey: String) -> Double? {
+        guard let number = self[aKey] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = number.doubleValue
+        return value.isFinite ? value : nil
+    }
+
     /// A finite number greater than zero, or nil: a profile can hold any number, and AppKit takes these as sizes.
     func positiveFiniteNumberForKey(_ aKey: String) -> CGFloat? {
-        guard let value = (self[aKey] as? NSNumber)?.doubleValue, value.isFinite, value > 0 else { return nil }
+        guard let value = finiteNumberForKey(aKey), value > 0 else { return nil }
         return CGFloat(value)
     }
 
@@ -37,8 +44,7 @@ extension Dictionary where Key == String, Value == Any {
     /// for a window placed that far, and one off every screen could not be seen. An origin of 0 is a place like any
     /// other (a window at the left or the bottom edge of the main screen); a frame not saved has no number.
     func windowFrame(xKey: String, yKey: String, widthKey: String, heightKey: String, screens: [NSRect]) -> NSRect? {
-        guard let x = (self[xKey] as? NSNumber)?.doubleValue, let y = (self[yKey] as? NSNumber)?.doubleValue,
-              x.isFinite, y.isFinite,
+        guard let x = finiteNumberForKey(xKey), let y = finiteNumberForKey(yKey),
               let width = positiveFiniteNumberForKey(widthKey), let height = positiveFiniteNumberForKey(heightKey),
               (x + width).isFinite, (y + height).isFinite else { return nil }
         let frame = NSRect(x: x, y: y, width: width, height: height)
