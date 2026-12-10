@@ -302,7 +302,7 @@ enum SettingsUI {
 
     /// A short right-aligned number field with an optional stepper and unit.
     static func makeNumberField(minimum: Double, maximum: Double, fractionDigits: Int = 0, width: CGFloat = 56) -> NSTextField {
-        let field = AutoSelectTextField(string: "0")
+        let field = NumberField(string: "0")
         field.alignment = .right
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal

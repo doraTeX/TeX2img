@@ -63,8 +63,8 @@ if "        firstLaunchSetupPending = false\n        saveSettings()\n    }\n" no
     raise SystemExit("FAIL: the quit does not save the current settings with saveSettings() (also before the first launch's choice)")
 METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var readingSettingsForSaving",
-    "private func integerValue(of field: NSTextField, savedAs key: String) -> Int {",
-    "private func floatValue(of field: NSTextField, savedAs key: String) -> Float {",
+    "private func integerValue(of field: NSTextField) -> Int {",
+    "private func floatValue(of field: NSTextField) -> Float {",
     "func saveSettings() {",
     "private func save(_ settings: Profile) {",
     "private func settingsForSaving() -> Profile {",
@@ -78,8 +78,6 @@ METHODS = "".join("    " + extract(controller, marker) for marker in (
     "private var savingSettingsOnChange",
     "private var settingsCheckScheduled",
     "private var firstLaunchSetupPending",
-    "private var settingsReadLast",
-    "private func numberBeingEdited(in field: NSTextField) -> NSNumber? {",
 ))
 # The editor records the confirmed text when a conversion begins, before the marked text goes in.
 editor_source = (ROOT / "Sources/Editor/TeXTextView.swift").read_text(encoding="utf-8")
@@ -117,12 +115,12 @@ final class ControllerG: NSObject {
     private var notificationObservers = [NSObjectProtocol]()
     let sourceTextView: EditorView? = EditorView()
     let preambleTextView: EditorView? = EditorView()
-    /// A number field as in the window (with a formatter), read as the product reads its numbers.
-    let resolutionTextField = NSTextField()
+    /// A number field as in the window (the product's NumberField with a formatter), read as the product reads it.
+    let resolutionTextField = NumberField()
     func currentProfile() -> Profile {
         settingsReads += 1
         var profile = settings
-        profile["resolution"] = floatValue(of: resolutionTextField, savedAs: "resolution")
+        profile["resolution"] = floatValue(of: resolutionTextField)
         return profile
     }
     func adoptProfile(_ profile: Profile) { settings = profile }
@@ -285,14 +283,14 @@ check(editor.string == "1." && editor.selectedRange().location == 2,
       "saving rewrote the number being typed: \"\(editor.string)\", caret at \(editor.selectedRange().location)")
 check(savedAuto()?["tabWidth"] as? Int == 9 && savedAuto()?["resolution"] as? Float == 1,
       "the other change is saved with the number the text shows: \(String(describing: savedAuto()))")
-// Text that is no number yet counts as the number read last.
+// Text that is no number yet counts as the number the field holds (set in it or confirmed).
 editor.selectAll(nil)
 editor.insertText("", replacementRange: editor.selectedRange())
 controllerG.saveSettings()
-check(editor.string == "" && savedAuto()?["resolution"] as? Float == 1, "an empty field: \(String(describing: savedAuto()?["resolution"]))")
+check(editor.string == "" && savedAuto()?["resolution"] as? Float == 2, "an empty field (the number held): \(String(describing: savedAuto()?["resolution"]))")
 editor.insertText("-", replacementRange: editor.selectedRange())
 controllerG.saveSettings()
-check(editor.string == "-" && savedAuto()?["resolution"] as? Float == 1, "a field with \"-\": \(String(describing: savedAuto()?["resolution"]))")
+check(editor.string == "-" && savedAuto()?["resolution"] as? Float == 2, "a field with \"-\": \(String(describing: savedAuto()?["resolution"]))")
 editor.selectAll(nil)
 editor.insertText("1.", replacementRange: editor.selectedRange())
 editor.insertText("5", replacementRange: editor.selectedRange())
@@ -342,6 +340,44 @@ controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == Float(Double(resolutionField.currentEditor()?.string ?? "") ?? -1),
       "a number put in a field being edited: field \"\(resolutionField.currentEditor()?.string ?? "")\", saved \(String(describing: savedAuto()?["resolution"]))")
 check(savedAuto()?["resolution"] as? Float == 8, "the number put in is saved: \(String(describing: savedAuto()?["resolution"]))")
+// Cleared after it: the number put in is what the field holds (7th audit, medium 1).
+editor5.selectAll(nil)
+editor5.insertText("", replacementRange: editor5.selectedRange())
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 8, "cleared after a number was put in: \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
+// A number typed and confirmed, then the field cleared at once: the confirmed number is saved.
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard to type")
+guard let editorTyped = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editorTyped.selectAll(nil)
+editorTyped.insertText("3", replacementRange: editorTyped.selectedRange())
+fieldWindow.makeFirstResponder(nil)
+check(fieldWindow.makeFirstResponder(resolutionField), "and again to clear it")
+guard let editorCleared = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editorCleared.selectAll(nil)
+editorCleared.insertText("", replacementRange: editorCleared.selectedRange())
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 3, "cleared after a number typed and confirmed: \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
+// A number set by the stepper, then the field cleared at once: the stepper's number is saved (7th audit, medium 1).
+resolutionField.floatValue = 6
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard after the stepper")
+guard let editor6 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor6.selectAll(nil)
+editor6.insertText("", replacementRange: editor6.selectedRange())
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 6, "cleared after the stepper: \(String(describing: savedAuto()?["resolution"]))")
+fieldWindow.makeFirstResponder(nil)
+// A number with more digits than the field shows: giving the field the keyboard does not round what is saved (7th
+// audit, medium 2).
+resolutionField.floatValue = 1.23456
+controllerG.saveSettings()
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for the rounded number")
+guard let editor7 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor7.selectAll(nil)
+controllerG.saveSettings()
+check(editor7.string == "1.235" && savedAuto()?["resolution"] as? Float == 1.23456,
+      "a number shown rounded: field \"\(editor7.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
@@ -463,7 +499,7 @@ def main():
         name = defaults_guard.unique_tool_name("save-settings")
         binary = work / name
         subprocess.run(["xcrun", "swiftc", "-module-name", "TeX2img", str(ROOT / "Sources/Controllers/ProfileController.swift"),
-                        str(main_file), "-o", str(binary)], check=True)
+                        str(ROOT / "Sources/Editor/AutoSelectTextField.swift"), str(main_file), "-o", str(binary)], check=True)
         home = work / "home"
         home.mkdir()
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), TMPDIR=str(work) + "/")

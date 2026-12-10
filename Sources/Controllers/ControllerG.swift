@@ -204,9 +204,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var notificationObservers = [NSObjectProtocol]()
     /// The settings as saved last (saveSettings).
     private var savedSettings: NSDictionary?
-    /// The settings as read last for saving them, saved or not (from the end of the launch on, also at the first launch,
-    /// before anything is saved): what a number being edited keeps meanwhile.
-    private var settingsReadLast: NSDictionary?
     /// Whether the settings are saved on change (from the end of the launch).
     private var savingSettingsOnChange = false
     private var settingsCheckScheduled = false
@@ -1044,36 +1041,16 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// True while the settings are read for saving them (saveSettings): a field being edited is not validated then.
     private var readingSettingsForSaving = false
 
-    /// The number in a field. While the settings are read for saving, a field being edited is not asked for it: asking
-    /// (even its cell) validates the edit and rewrites it under the typing ("1." becoming "1"). Its text is read as its
-    /// formatter reads it instead, the number shown whether typed, set by its stepper or by a preset; text that is no
-    /// number yet ("" or "-") counts as the number read last.
-    private func integerValue(of field: NSTextField, savedAs key: String) -> Int {
-        if readingSettingsForSaving, field.currentEditor() != nil {
-            if let number = numberBeingEdited(in: field) { return number.intValue }
-            if let saved = settingsReadLast?[key] as? Int { return saved }
-        }
+    /// The number in a field. While the settings are read for saving, a number field being edited is not asked for it
+    /// (asking validates the edit and rewrites it under the typing): it gives the number it shows (NumberField).
+    private func integerValue(of field: NSTextField) -> Int {
+        if readingSettingsForSaving, let number = (field as? NumberField)?.numberWhileEdited { return number.intValue }
         return field.integerValue
     }
 
-    private func floatValue(of field: NSTextField, savedAs key: String) -> Float {
-        if readingSettingsForSaving, field.currentEditor() != nil {
-            if let number = numberBeingEdited(in: field) { return number.floatValue }
-            if let saved = settingsReadLast?[key] as? Float { return saved }
-        }
+    private func floatValue(of field: NSTextField) -> Float {
+        if readingSettingsForSaving, let number = (field as? NumberField)?.numberWhileEdited { return number.floatValue }
         return field.floatValue
-    }
-
-    /// The number in the text of a field being edited, as its formatter reads it (nil if it reads none), without
-    /// touching the field or its editor.
-    private func numberBeingEdited(in field: NSTextField) -> NSNumber? {
-        guard let text = field.currentEditor()?.string else { return nil }
-        guard let formatter = field.formatter else {
-            return Double(text.trimmingCharacters(in: .whitespaces)).map { NSNumber(value: $0) }
-        }
-        var value: AnyObject?
-        guard formatter.getObjectValue(&value, for: text, errorDescription: nil) else { return nil }
-        return value as? NSNumber
     }
 
     private func buildCurrentProfile() -> Profile {
@@ -1108,15 +1085,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             currentProfile[DviDriverPathKey] = dviDriverPathTextField.stringValue
             currentProfile[GsPathKey] = gsPathTextField.stringValue
             currentProfile[GuessCompilationKey] = guessCompilationButton.state.rawValue
-            currentProfile[NumberOfCompilationKey] = integerValue(of: numberOfCompilationTextField, savedAs: NumberOfCompilationKey)
-            currentProfile[ResolutionKey] = floatValue(of: resolutionTextField, savedAs: ResolutionKey)
-            currentProfile[DPIKey] = floatValue(of: dpiTextField, savedAs: DPIKey)
-            currentProfile[LeftMarginKey] = integerValue(of: leftMarginTextField, savedAs: LeftMarginKey)
-            currentProfile[RightMarginKey] = integerValue(of: rightMarginTextField, savedAs: RightMarginKey)
-            currentProfile[TopMarginKey] = integerValue(of: topMarginTextField, savedAs: TopMarginKey)
-            currentProfile[BottomMarginKey] = integerValue(of: bottomMarginTextField, savedAs: BottomMarginKey)
+            currentProfile[NumberOfCompilationKey] = integerValue(of: numberOfCompilationTextField)
+            currentProfile[ResolutionKey] = floatValue(of: resolutionTextField)
+            currentProfile[DPIKey] = floatValue(of: dpiTextField)
+            currentProfile[LeftMarginKey] = integerValue(of: leftMarginTextField)
+            currentProfile[RightMarginKey] = integerValue(of: rightMarginTextField)
+            currentProfile[TopMarginKey] = integerValue(of: topMarginTextField)
+            currentProfile[BottomMarginKey] = integerValue(of: bottomMarginTextField)
 
-            currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField, savedAs: TabWidthKey))
+            currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField))
             currentProfile[TabIndentKey] = tabIndentCheckBox.state.rawValue
             currentProfile[WrapLineKey] = wrapLineCheckBox.state.rawValue
             currentProfile[UnitKey] = unitPopUp.selectedTag()
@@ -1128,8 +1105,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             currentProfile[ReturnCharacterKindKey] = returnCharacterKindPopUp.selectedTag()
             currentProfile[TabCharacterKindKey] = tabCharacterKindPopUp.selectedTag()
             currentProfile[PageBoxKey] = pageBoxPopUp.selectedTag()
-            currentProfile[DelayKey] = floatValue(of: delayTextField, savedAs: DelayKey)
-            currentProfile[LoopCountKey] = integerValue(of: loopCountTextField, savedAs: LoopCountKey)
+            currentProfile[DelayKey] = floatValue(of: delayTextField)
+            currentProfile[LoopCountKey] = integerValue(of: loopCountTextField)
             currentProfile[ConvertYenMarkKey] = convertYenMarkMenuItem.state.rawValue
             currentProfile[RichTextKey] = richTextMenuItem.state.rawValue
             currentProfile[FlashInMovingKey] = flashInMovingCheckBox.state.rawValue
@@ -1582,8 +1559,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         savedSettings = settings as NSDictionary
     }
 
-    /// The current settings as they are saved. A number being typed counts from the end of its editing (see
-    /// integerValue(of:savedAs:)); a source or preamble in the middle of an input method's conversion counts as it was
+    /// The current settings as they are saved. A number field being edited gives the number it shows (see
+    /// integerValue(of:)); a source or preamble in the middle of an input method's conversion counts as it was
     /// when the conversion began, so that the next launch does not restore unconfirmed text as if it had been typed.
     private func settingsForSaving() -> Profile {
         readingSettingsForSaving = true
@@ -1592,7 +1569,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         for (view, key) in [(sourceTextView, SourceBodyKey), (preambleTextView, PreambleKey)] {
             if let view, view.hasMarkedText() { settings[key] = view.textBeforeConversion }
         }
-        settingsReadLast = settings as NSDictionary
         return settings
     }
 
@@ -1603,10 +1579,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// that a TeX2img stopped before then asks again at its next launch.
     private func saveSettingsOnChange() {
         savingSettingsOnChange = true
-        if firstLaunchSetupPending {
-            settingsReadLast = settingsForSaving() as NSDictionary  // what a number being edited keeps until then
-            return
-        }
+        if firstLaunchSetupPending { return }
         saveSettings()
     }
 

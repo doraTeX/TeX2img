@@ -102,7 +102,7 @@ USES = {
         'profile.positiveFiniteNumberForKey(SourceFontSizeKey) ?? 13',
         'let size = size.isFinite && size > 0 ? size : 13',
         'tabWidthTextField.integerValue = validTabWidth(aProfile.integerForKey(TabWidthKey))',
-        'currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField, savedAs: TabWidthKey))',
+        'currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField))',
     ],
     'Sources/Editor/TeXTextView.swift': [
         'CGFloat(validTabWidth(currentProfile.integerForKey(TabWidthKey)))',
