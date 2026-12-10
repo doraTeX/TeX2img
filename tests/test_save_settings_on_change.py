@@ -368,31 +368,67 @@ editor6.insertText("", replacementRange: editor6.selectedRange())
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 6, "cleared after the stepper: \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
-// A number with more digits than the field shows: giving the field the keyboard does not round what is saved (7th
-// audit, medium 2).
+// A number with more digits than the field shows is rounded to them when set: the field holds what it shows, so giving
+// it the keyboard, taking it away without typing, its stepper, typing the number shown and undoing all agree (7th
+// audit medium 2, 8th audit mediums 1-2, 9th audit mediums 1-3).
+let resolutionStepper = NSStepper()
+resolutionStepper.minValue = 1; resolutionStepper.maxValue = 100; resolutionStepper.increment = 1
+resolutionStepper.target = resolutionField; resolutionStepper.action = #selector(NSControl.takeFloatValueFrom(_:))
+resolutionField.target = resolutionStepper; resolutionField.action = #selector(NSControl.takeFloatValueFrom(_:))
+fieldWindow.contentView?.addSubview(resolutionStepper)
+func savedResolution() -> String { String(describing: savedAuto()?["resolution"]) }
 resolutionField.floatValue = 1.23456
 controllerG.saveSettings()
+check(resolutionField.stringValue == "1.235" && savedAuto()?["resolution"] as? Float == 1.235,
+      "a number set with more digits: field \(resolutionField.stringValue), saved \(savedResolution())")
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for the rounded number")
 guard let editor7 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
 editor7.selectAll(nil)
 controllerG.saveSettings()
-check(editor7.string == "1.235" && savedAuto()?["resolution"] as? Float == 1.23456,
-      "a number shown rounded: field \"\(editor7.string)\", saved \(String(describing: savedAuto()?["resolution"]))")
-// Nor does taking the keyboard away without typing: the field keeps the number (8th audit, medium 1).
+check(editor7.string == "1.235" && savedAuto()?["resolution"] as? Float == 1.235, "keyboard only: saved \(savedResolution())")
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
-check(resolutionField.floatValue == 1.23456 && savedAuto()?["resolution"] as? Float == 1.23456,
-      "after an editing without typing: field \(resolutionField.floatValue), saved \(String(describing: savedAuto()?["resolution"]))")
-// The rounded number typed on purpose is the number then, while typed and once confirmed (8th audit, medium 2).
-check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard to type the rounded number")
+check(resolutionField.floatValue == 1.235 && savedAuto()?["resolution"] as? Float == 1.235,
+      "after an editing without typing: field \(resolutionField.floatValue), saved \(savedResolution())")
+resolutionStepper.takeFloatValueFrom(resolutionField)
+resolutionStepper.doubleValue += resolutionStepper.increment
+resolutionField.takeFloatValueFrom(resolutionStepper)
+controllerG.saveSettings()
+check(resolutionField.stringValue == "2.235" && savedAuto()?["resolution"] as? Float == 2.235,
+      "the stepper after it: field \(resolutionField.stringValue), saved \(savedResolution())")
+// Typed, then undone back to the text shown before: the number shown.
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard to type and undo")
 guard let editor8 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+editor8.allowsUndo = true
 editor8.selectAll(nil)
-editor8.insertText("1.235", replacementRange: editor8.selectedRange())
+editor8.insertText("3", replacementRange: editor8.selectedRange())
 controllerG.saveSettings()
-check(savedAuto()?["resolution"] as? Float == 1.235, "the rounded number typed: saved \(String(describing: savedAuto()?["resolution"]))")
+check(savedAuto()?["resolution"] as? Float == 3, "typed 3: saved \(savedResolution())")
+editor8.undoManager?.undo()
+controllerG.saveSettings()
+check(editor8.string == "2.235" && savedAuto()?["resolution"] as? Float == 2.235,
+      "undone: field \"\(editor8.string)\", saved \(savedResolution())")
+// A preset with more digits taken while the field is edited after typing: the number it shows.
+editor8.insertText("4", replacementRange: editor8.selectedRange())
+resolutionField.floatValue = 1.34567
+controllerG.saveSettings()
+check(editor8.string == "1.346" && savedAuto()?["resolution"] as? Float == 1.346,
+      "a preset taken while typed: field \"\(editor8.string)\", saved \(savedResolution())")
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
-check(savedAuto()?["resolution"] as? Float == 1.235, "and confirmed: saved \(String(describing: savedAuto()?["resolution"]))")
+check(resolutionField.floatValue == 1.346 && savedAuto()?["resolution"] as? Float == 1.346, "and confirmed: saved \(savedResolution())")
+// Set as an object, the same; and set so while edited, then cleared: the number set.
+resolutionField.objectValue = NSNumber(value: 1.23456)
+check(resolutionField.stringValue == "1.235" && resolutionField.floatValue == 1.235,
+      "a number set as an object: field \(resolutionField.stringValue), \(resolutionField.floatValue)")
+check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for an object set")
+guard let editor9 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+resolutionField.objectValue = NSNumber(value: 5)
+editor9.selectAll(nil)
+editor9.insertText("", replacementRange: editor9.selectedRange())
+controllerG.saveSettings()
+check(savedAuto()?["resolution"] as? Float == 5, "an object set while edited, then cleared: saved \(savedResolution())")
+fieldWindow.makeFirstResponder(nil)
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
 // (not saved yet) is; other changes are saved (1st audit medium 5, 2nd audit medium 3).
