@@ -201,6 +201,10 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Error] \(message): \(permission.settingsURL.absoluteString)\n")
     }
 
+    func showIllustratorPlacementError(_ detail: String) {
+        UtilityC.printStdErr("tex2img: [Error] Could not place the generated files in Adobe Illustrator.\n\(detail)\n")
+    }
+
     func appendOutputAndScroll(_ str: String, quiet: Bool) {
         if !quiet {
             print(str, terminator: "")

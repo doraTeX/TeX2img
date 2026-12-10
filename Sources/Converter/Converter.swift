@@ -27,6 +27,8 @@ protocol OutputController: AnyObject {
     func showCompileError()
     func showImageSizeError()
     func showPermissionError(_ permission: PrivacyPermission, appName: String?)
+    /// Placing in Illustrator failed; the detail is the message of the script (the files and the errors of each way).
+    func showIllustratorPlacementError(_ detail: String)
     func appendOutputAndScroll(_ str: String, quiet: Bool)
     func prepareOutputTextView()
     func releaseOutputTextView()
@@ -1776,11 +1778,17 @@ class Converter: NSObject {
 
         return true
     }
-    private func runAppleScript(_ script: String) {
+    /// Runs the script and shows the permission that it failed for lack of. With reportsFailure, it also shows any other
+    /// error of the script (placing in Illustrator); pasting stays quiet then, as before.
+    private func runAppleScript(_ script: String, reportsFailure: Bool = false) {
         var errorInfo: NSDictionary?
-        guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil,
-              let missing = PrivacyPermission.from(appleScriptError: errorInfo) else { return }
-        controller?.showPermissionError(missing.permission, appName: missing.appName)
+        guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil else { return }
+        if let missing = PrivacyPermission.from(appleScriptError: errorInfo) {
+            controller?.showPermissionError(missing.permission, appName: missing.appName)
+        } else if reportsFailure, (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue != -128 {
+            let message = errorInfo?[NSAppleScript.errorMessage] as? String ?? ""
+            controller?.showIllustratorPlacementError(message)
+        }
     }
 
     private func compileAndConvertWithCheck() -> Bool {
@@ -1896,16 +1904,9 @@ class Converter: NSObject {
         }
 
         if status && embedInIllustratorFlag && !generatedFiles.isEmpty {
-            var script = "tell application \"Adobe Illustrator\"\nactivate\n"
-            for filePath in generatedFiles {
-                script += String(format: "embed (make new placed item in current document with properties {file path:(POSIX file %@)})\n", filePath.quotingForAppleScript())
-                if ungroupFlag {
-                    script += "move page items of selection of current document to end of current document\n"
-                }
-            }
-            script += "end tell\n"
+            let script = AutoPasteScript.illustrator(generatedFiles, ungroup: ungroupFlag)
             DispatchQueue.main.async { [weak self] in
-                self?.runAppleScript(script)
+                self?.runAppleScript(script, reportsFailure: true)
             }
         }
 

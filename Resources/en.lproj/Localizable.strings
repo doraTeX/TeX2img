@@ -26,6 +26,7 @@
 "automationPermissionErrorInfo" = "Allow this in Automation.";
 "accessibilityPermissionErrorMsg" = "TeX2img is not allowed to send keystrokes to paste.";
 "accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility.";
+"illustratorPlacementErrorMsg" = "Could not place the generated files in Adobe Illustrator. Check that a document is open in Illustrator and that its current layer is not locked or hidden.";
 "Open System Settings" = "Open System Settings";
 "notificationPermissionErrorMsg" = "TeX2img is not allowed to send notifications.";
 "notificationPermissionErrorInfo" = "Allow notifications from TeX2img in Notifications, or turn off “Send a notification” in the settings of TeX2img.";

@@ -26,6 +26,7 @@
 "automationPermissionErrorInfo" = "「オートメーション」でTeX2imgによる操作を許可してください。";
 "accessibilityPermissionErrorMsg" = "TeX2imgには貼り付けのキー入力を送る許可がありません。";
 "accessibilityPermissionErrorInfo" = "「アクセシビリティ」でTeX2imgを許可してください。";
+"illustratorPlacementErrorMsg" = "生成ファイルをAdobe Illustratorに配置できませんでした。Illustratorで書類が開いていて，現在のレイヤーがロック・非表示になっていないか確認してください。";
 "Open System Settings" = "システム設定を開く";
 "notificationPermissionErrorMsg" = "TeX2imgには通知を送る許可がありません。";
 "notificationPermissionErrorInfo" = "「通知」でTeX2imgの通知を許可するか，TeX2imgの設定で「結果を通知」を切ってください。";

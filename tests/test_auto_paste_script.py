@@ -15,6 +15,8 @@ let paths = CommandLine.arguments.dropFirst(2).map { String($0) }
 switch CommandLine.arguments[1] {
 case "word": print(AutoPasteScript.word(paths), terminator: "")
 case "powerpoint": print(AutoPasteScript.powerPoint(paths), terminator: "")
+case "illustrator": print(AutoPasteScript.illustrator(paths, ungroup: false), terminator: "")
+case "illustrator-ungroup": print(AutoPasteScript.illustrator(paths, ungroup: true), terminator: "")
 default: print(AutoPasteScript.iWork(CommandLine.arguments[1]), terminator: "")
 }
 '''
@@ -52,6 +54,40 @@ def expected_iwork(app):
     return "".join(line + "\n" for line in lines)
 
 
+ILLUSTRATOR_PATHS = ["/tmp/a b/out-1.eps", '/tmp/q"uote\\back/out-2.eps']
+MOVE = "move page items of selection of current document to end of current document"
+
+
+def check_illustrator(binary):
+    """The Illustrator script compiles, tries an alias first and the old POSIX file in the tell block last for each file,
+    hides dialogs and puts the level back, and moves the embedded items only when ungrouping."""
+    problems = []
+    for mode, moves in (("illustrator", 0), ("illustrator-ungroup", len(ILLUSTRATOR_PATHS))):
+        script = subprocess.run([binary, mode] + ILLUSTRATOR_PATHS, capture_output=True, text=True, check=True).stdout
+        compiled = subprocess.run(["osacompile", "-o", os.devnull, "-e", script], capture_output=True, text=True)
+        if compiled.returncode != 0:
+            problems.append("%s does not compile: %s" % (mode, compiled.stderr.strip()))
+        lines = script.splitlines()
+        for path in ILLUSTRATOR_PATHS:
+            quoted = '"%s"' % path.replace("\\", "\\\\").replace('"', '\\"')
+            ways = [lines.index(line) for line in (
+                "set placedFile to (POSIX file %s) as alias" % quoted,
+                "set placedFile to POSIX file %s" % quoted,
+                "set placedFile to %s" % quoted,
+                "set placedItem to make new placed item in current document with properties {file path:(POSIX file %s)}" % quoted,
+            ) if line in lines]
+            if len(ways) != 4 or ways != sorted(ways):
+                problems.append("%s: the four ways for %s are not alias, file, path, POSIX file in order" % (mode, path))
+        if script.count(MOVE) != moves:
+            problems.append("%s moves %d times" % (mode, script.count(MOVE)))
+        if "set user interaction level to never interact" not in lines or \
+                lines.count('tell application "Adobe Illustrator" to set user interaction level to previousInteractionLevel') != 2:
+            problems.append("%s does not hide dialogs and put the level back on both ends" % mode)
+        if "if errorNumber is in {-128, -1743, -1744} then error errorMessage number errorNumber" not in lines:
+            problems.append("%s does not stop at errors of permission or cancelling" % mode)
+    return problems
+
+
 def main():
     work = tempfile.mkdtemp(prefix="tex2img-autopaste-")
     try:
@@ -71,6 +107,9 @@ def main():
             if actual != expected:
                 failures += 1
                 print("FAIL: %s\n--- expected\n%s--- actual\n%s" % (args[0], expected, actual), file=sys.stderr)
+        for problem in check_illustrator(binary):
+            failures += 1
+            print("FAIL: " + problem, file=sys.stderr)
         if failures:
             return 1
         print("Auto-paste script tests passed")

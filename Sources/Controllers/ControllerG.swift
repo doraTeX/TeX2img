@@ -678,6 +678,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    func showIllustratorPlacementError(_ detail: String) {
+        performOnMainThread(waitUntilDone: false) {
+            let message = NSLocalizedString("illustratorPlacementErrorMsg", comment: "")
+            UtilityG.runErrorPanel(message: detail.isEmpty ? message : message + "\n\n" + detail)
+        }
+    }
+
     func showErrorsIgnoredWarning() {
         if generationWasAborted() { return }
         performOnMainThread {
