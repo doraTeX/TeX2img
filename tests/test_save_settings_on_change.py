@@ -116,7 +116,7 @@ final class ControllerG: NSObject {
     let sourceTextView: EditorView? = EditorView()
     let preambleTextView: EditorView? = EditorView()
     /// A number field as in the window (the product's NumberField with a formatter), read as the product reads it.
-    let resolutionTextField = NumberField()
+    let resolutionTextField = SettingsUI.makeNumberField(minimum: 1, maximum: 100, fractionDigits: 3) as! NumberField
     func currentProfile() -> Profile {
         settingsReads += 1
         var profile = settings
@@ -171,10 +171,7 @@ final class CountingDefaults: UserDefaults {
 }
 let defaults = CountingDefaults()
 let controllerG = ControllerG()
-let formatter = NumberFormatter()
-formatter.numberStyle = .decimal
-formatter.locale = Locale(identifier: "en_US")
-controllerG.resolutionTextField.formatter = formatter
+(controllerG.resolutionTextField.formatter as! NumberFormatter).locale = Locale(identifier: "en_US")
 controllerG.resolutionTextField.floatValue = 2
 let fieldWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered,
                            defer: false)
@@ -368,9 +365,9 @@ editor6.insertText("", replacementRange: editor6.selectedRange())
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 6, "cleared after the stepper: \(String(describing: savedAuto()?["resolution"]))")
 fieldWindow.makeFirstResponder(nil)
-// A number with more digits than the field shows is rounded to them when set: the field holds what it shows, so giving
-// it the keyboard, taking it away without typing, its stepper, typing the number shown and undoing all agree (7th
-// audit medium 2, 8th audit mediums 1-2, 9th audit mediums 1-3).
+// A number with decimals shows the digits it has: the field holds what it shows, so giving it the keyboard, taking it
+// away without typing, its stepper, undoing and a preset taken while typing all keep it (7th audit medium 2, 8th audit
+// mediums 1-2, 9th audit mediums 1-3, 10th audit medium 1).
 let resolutionStepper = NSStepper()
 resolutionStepper.minValue = 1; resolutionStepper.maxValue = 100; resolutionStepper.increment = 1
 resolutionStepper.target = resolutionField; resolutionStepper.action = #selector(NSControl.takeFloatValueFrom(_:))
@@ -379,22 +376,22 @@ fieldWindow.contentView?.addSubview(resolutionStepper)
 func savedResolution() -> String { String(describing: savedAuto()?["resolution"]) }
 resolutionField.floatValue = 1.23456
 controllerG.saveSettings()
-check(resolutionField.stringValue == "1.235" && savedAuto()?["resolution"] as? Float == 1.235,
+check(resolutionField.stringValue == "1.23456" && savedAuto()?["resolution"] as? Float == 1.23456,
       "a number set with more digits: field \(resolutionField.stringValue), saved \(savedResolution())")
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for the rounded number")
 guard let editor7 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
 editor7.selectAll(nil)
 controllerG.saveSettings()
-check(editor7.string == "1.235" && savedAuto()?["resolution"] as? Float == 1.235, "keyboard only: saved \(savedResolution())")
+check(editor7.string == "1.23456" && savedAuto()?["resolution"] as? Float == 1.23456, "keyboard only: saved \(savedResolution())")
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
-check(resolutionField.floatValue == 1.235 && savedAuto()?["resolution"] as? Float == 1.235,
+check(resolutionField.floatValue == 1.23456 && savedAuto()?["resolution"] as? Float == 1.23456,
       "after an editing without typing: field \(resolutionField.floatValue), saved \(savedResolution())")
 resolutionStepper.takeFloatValueFrom(resolutionField)
 resolutionStepper.doubleValue += resolutionStepper.increment
 resolutionField.takeFloatValueFrom(resolutionStepper)
 controllerG.saveSettings()
-check(resolutionField.stringValue == "2.235" && savedAuto()?["resolution"] as? Float == 2.235,
+check(resolutionField.stringValue == "2.23456" && savedAuto()?["resolution"] as? Float == 2.23456,
       "the stepper after it: field \(resolutionField.stringValue), saved \(savedResolution())")
 // Typed, then undone back to the text shown before: the number shown.
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard to type and undo")
@@ -406,20 +403,20 @@ controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 3, "typed 3: saved \(savedResolution())")
 editor8.undoManager?.undo()
 controllerG.saveSettings()
-check(editor8.string == "2.235" && savedAuto()?["resolution"] as? Float == 2.235,
+check(editor8.string == "2.23456" && savedAuto()?["resolution"] as? Float == 2.23456,
       "undone: field \"\(editor8.string)\", saved \(savedResolution())")
 // A preset with more digits taken while the field is edited after typing: the number it shows.
 editor8.insertText("4", replacementRange: editor8.selectedRange())
 resolutionField.floatValue = 1.34567
 controllerG.saveSettings()
-check(editor8.string == "1.346" && savedAuto()?["resolution"] as? Float == 1.346,
+check(editor8.string == "1.34567" && savedAuto()?["resolution"] as? Float == 1.34567,
       "a preset taken while typed: field \"\(editor8.string)\", saved \(savedResolution())")
 fieldWindow.makeFirstResponder(nil)
 controllerG.saveSettings()
-check(resolutionField.floatValue == 1.346 && savedAuto()?["resolution"] as? Float == 1.346, "and confirmed: saved \(savedResolution())")
+check(resolutionField.floatValue == 1.34567 && savedAuto()?["resolution"] as? Float == 1.34567, "and confirmed: saved \(savedResolution())")
 // Set as an object, the same; and set so while edited, then cleared: the number set.
 resolutionField.objectValue = NSNumber(value: 1.23456)
-check(resolutionField.stringValue == "1.235" && resolutionField.floatValue == 1.235,
+check(resolutionField.stringValue == "1.23456" && resolutionField.floatValue == 1.23456,
       "a number set as an object: field \(resolutionField.stringValue), \(resolutionField.floatValue)")
 check(fieldWindow.makeFirstResponder(resolutionField), "the number field takes the keyboard for an object set")
 guard let editor9 = resolutionField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
@@ -429,6 +426,43 @@ editor9.insertText("", replacementRange: editor9.selectedRange())
 controllerG.saveSettings()
 check(savedAuto()?["resolution"] as? Float == 5, "an object set while edited, then cleared: saved \(savedResolution())")
 fieldWindow.makeFirstResponder(nil)
+// Numbers saved by earlier versions keep their digits (10th audit medium 1): a small delay, a DPI just under a whole
+// number; a whole-number field shows (and gives) the whole part, as earlier versions read it, also from typed decimals,
+// and its stepper gets the same (10th audit medium 2).
+let delayField = SettingsUI.makeNumberField(minimum: 0, maximum: 9999, fractionDigits: 3) as! NumberField
+(delayField.formatter as! NumberFormatter).locale = Locale(identifier: "en_US")
+delayField.floatValue = 0.0004
+check(delayField.floatValue == 0.0004 && delayField.stringValue == "0.0004", "a small delay: \(delayField.stringValue)")
+delayField.floatValue = 1.2345678
+check(delayField.stringValue == "1.234568" && delayField.floatValue == 1.234568,
+      "more digits than a Float keeps are rounded to the ones shown: \(delayField.stringValue), \(delayField.floatValue)")
+let dpiField = SettingsUI.makeNumberField(minimum: 1, maximum: 10000, fractionDigits: 3) as! NumberField
+(dpiField.formatter as! NumberFormatter).locale = Locale(identifier: "en_US")
+dpiField.floatValue = 143.9996
+check(dpiField.floatValue == 143.9996 && dpiField.stringValue == "143.9996", "a DPI under 144: \(dpiField.stringValue)")
+let loopField = SettingsUI.makeNumberField(minimum: 0, maximum: 9999) as! NumberField
+(loopField.formatter as! NumberFormatter).locale = Locale(identifier: "en_US")
+let loopStepper = NSStepper()
+loopStepper.minValue = 0; loopStepper.maxValue = 9999; loopStepper.increment = 1
+loopStepper.target = loopField; loopStepper.action = #selector(NSControl.takeIntValueFrom(_:))
+loopField.target = loopStepper; loopField.action = #selector(NSControl.takeIntValueFrom(_:))
+loopField.floatValue = 12.9
+check(loopField.integerValue == 12 && loopField.stringValue == "12", "a whole number saved as 12.9: \(loopField.stringValue)")
+loopField.translatesAutoresizingMaskIntoConstraints = true
+loopField.frame = NSRect(x: 140, y: 10, width: 50, height: 22)
+fieldWindow.contentView?.addSubview(loopField)
+fieldWindow.contentView?.addSubview(loopStepper)
+check(fieldWindow.makeFirstResponder(loopField), "the whole-number field takes the keyboard")
+guard let loopEditor = loopField.currentEditor() as? NSTextView else { check(false, "no field editor"); exit(1) }
+loopEditor.selectAll(nil)
+loopEditor.insertText("12.9", replacementRange: loopEditor.selectedRange())
+loopField.sendAction(loopField.action, to: loopField.target)
+fieldWindow.makeFirstResponder(nil)
+check(loopField.integerValue == 12 && loopField.stringValue == "12" && loopStepper.integerValue == 12,
+      "12.9 typed in a whole-number field: field \(loopField.stringValue), stepper \(loopStepper.integerValue)")
+loopStepper.integerValue += 1
+loopField.takeIntValueFrom(loopStepper)
+check(loopField.stringValue == "13", "its stepper after it: \(loopField.stringValue)")
 
 // Text in the middle of an input method's conversion is not saved as typed text, but the text confirmed before it
 // (not saved yet) is; other changes are saved (1st audit medium 5, 2nd audit medium 3).
@@ -479,7 +513,7 @@ firstProfiles.setValue(firstTable, forKey: "profilesTableView")
 let firstField = NSTextField()
 firstProfiles.setValue(firstField, forKey: "saveAsTextField")
 firstProfiles.setValue(NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true), forKey: "profilesWindow")
-first.resolutionTextField.formatter = formatter
+(first.resolutionTextField.formatter as! NumberFormatter).locale = Locale(identifier: "en_US")
 first.resolutionTextField.floatValue = 2
 first.resolutionTextField.frame = NSRect(x: 10, y: 10, width: 120, height: 22)
 let firstWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered,
@@ -549,7 +583,8 @@ def main():
         name = defaults_guard.unique_tool_name("save-settings")
         binary = work / name
         subprocess.run(["xcrun", "swiftc", "-module-name", "TeX2img", str(ROOT / "Sources/Controllers/ProfileController.swift"),
-                        str(ROOT / "Sources/Editor/AutoSelectTextField.swift"), str(main_file), "-o", str(binary)], check=True)
+                        str(ROOT / "Sources/Editor/AutoSelectTextField.swift"), str(ROOT / "Sources/Settings/SettingsUI.swift"),
+                        str(main_file), "-o", str(binary)], check=True)
         home = work / "home"
         home.mkdir()
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), TMPDIR=str(work) + "/")

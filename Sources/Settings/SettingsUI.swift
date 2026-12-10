@@ -309,7 +309,18 @@ enum SettingsUI {
         formatter.usesGroupingSeparator = false
         formatter.minimum = NSNumber(value: minimum)
         formatter.maximum = NSNumber(value: maximum)
-        formatter.maximumFractionDigits = fractionDigits
+        if fractionDigits > 0 {
+            // A number with decimals shows the digits a saved number (a Float) has, so that showing it does not round
+            // it: the field holds what it shows (NumberField).
+            formatter.usesSignificantDigits = true
+            formatter.minimumSignificantDigits = 1
+            formatter.maximumSignificantDigits = 7
+        } else {
+            // A whole number shows the number read from it (integerValue): 12.9 (typed or saved by an earlier version)
+            // is 12.
+            formatter.maximumFractionDigits = 0
+            formatter.roundingMode = .down
+        }
         formatter.minimumIntegerDigits = 1
         field.formatter = formatter
         field.translatesAutoresizingMaskIntoConstraints = false
