@@ -783,6 +783,33 @@ do {
         check(!store.contains(title: untitled) && store.contains(title: "Moved Elsewhere"), "a theme gone elsewhere is not written again")
         check(messages == [String(format: NSLocalizedString("“%@” is no longer in the Themes folder.", comment: ""), untitled)]
               && themes.editingTitle != untitled, "the user is told, and another theme is edited: \(messages) \(String(describing: themes.editingTitle))")
+
+        // A color of a theme in use waiting to be saved, and the other theme in use changed outside with a theme added,
+        // when TeX2img is active again: both are drawn, and the sources are recolored once (12-10).
+        let savedLight = try! Data(contentsOf: store.url(forTitle: "PreTeXt-Dark")!)
+        let savedDark = try! Data(contentsOf: store.url(forTitle: "SolarizedDark")!)
+        themes.reloadThemeMenus()
+        themes.select(light: "PreTeXt-Dark", dark: "SolarizedDark")
+        themes.chooseTheme("PreTeXt-Dark")
+        controller.themeColorsChanged()
+        let before = controller.themeChanges
+        let textWell = themes.wells[.text]!
+        textWell.color = NSColor(srgbRed: 0.4, green: 0.5, blue: 0.6, alpha: 1)
+        NSApp.sendAction(textWell.action!, to: textWell.target, from: textWell)
+        var outside = store.read(title: "SolarizedDark")!
+        outside["EditorText"] = [0.7, 0.7, 0.7, 1]
+        try! store.write(outside, title: "SolarizedDark")
+        try! store.write(outside, title: "Outside Three")
+        themes.themesMayHaveChangedOutside()
+        let drawnLight = ThemeLibrary.shared.color(.text, lightTitle: "PreTeXt-Dark", darkTitle: nil, dark: false).usingColorSpace(.sRGB)!
+        let drawnDark = ThemeLibrary.shared.color(.text, lightTitle: nil, darkTitle: "SolarizedDark", dark: true).usingColorSpace(.sRGB)!
+        check(abs(drawnLight.blueComponent - 0.6) < 0.002 && abs(drawnDark.redComponent - 0.7) < 0.002,
+              "the color waiting and the theme changed outside are both drawn: \(drawnLight) \(drawnDark)")
+        check(controller.themeChanges == before + 1, "a color waiting and a theme in use changed outside recolor once: \(controller.themeChanges - before) times")
+        try! savedLight.write(to: store.url(forTitle: "PreTeXt-Dark")!)
+        try! savedDark.write(to: store.url(forTitle: "SolarizedDark")!)
+        try! FileManager.default.removeItem(at: store.url(forTitle: "Outside Three")!)
+        themes.themesMayHaveChangedOutside()
     }
     for title in [untitled, "\(untitled) 2", "SolarizedDark 2", "Moved Elsewhere", "x"] {
         if let url = store.url(forTitle: title) { try? FileManager.default.removeItem(at: url) }

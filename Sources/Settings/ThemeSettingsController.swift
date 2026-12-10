@@ -71,6 +71,12 @@ final class ThemeSettingsController: NSObject {
     var colorsMayHaveChanged: (() -> Void)?
     /// The themes are being read again because TeX2img is active again; the editors compare their colors once, after.
     private var readingAfterActivation = false
+
+    /// Tells the editors that the colors of a theme in use changed; while the themes are read again because TeX2img is
+    /// active again, they compare their colors once at the end instead.
+    private func tellColorsChanged() {
+        if !readingAfterActivation { colorsChanged?() }
+    }
     /// Called after a theme is renamed in the list: the saved profiles that name it follow.
     var themeRenamed: ((_ old: String, _ new: String) -> Void)?
     weak var window: NSWindow?
@@ -350,9 +356,10 @@ final class ThemeSettingsController: NSObject {
     /// is edited when it is gone (the theme of the window's appearance, as when Settings opens); in both cases no color
     /// well stays active for the color panel.
     @objc func themesMayHaveChangedOutside() {
-        savePendingColors()
+        // The colors waiting to be saved are saved first; the editors compare once, at the end.
         readingAfterActivation = true
         defer { readingAfterActivation = false }
+        savePendingColors()
         _ = library.refreshAfterActivation(using: [lightTitle, darkTitle])
         if heldLight != nil || heldDark != nil {
             // A theme that stayed chosen is looked for again, with Settings open or not; the names chosen are taken
@@ -498,7 +505,7 @@ final class ThemeSettingsController: NSObject {
         }
         library.invalidate(title: title)
         refreshListRow(title)
-        if title == lightTitle || title == darkTitle { colorsChanged?() }
+        if title == lightTitle || title == darkTitle { tellColorsChanged() }
     }
 
     // MARK: List
@@ -683,7 +690,7 @@ final class ThemeSettingsController: NSObject {
         select(light: light, dark: dark)
         reloadList()
         chooseTheme(choose.flatMap { listTitles.contains($0) ? $0 : nil } ?? editingTitle ?? (listTitles.contains(light) ? light : listTitles.first))
-        if usedChanged { colorsChanged?() }
+        if usedChanged { tellColorsChanged() }
     }
 
     /// The theme being edited is no longer in the folder (renamed or deleted elsewhere): says so, and edits another.
@@ -914,7 +921,7 @@ final class ThemeSettingsController: NSObject {
             }
             self.library.invalidate(title: saved)
             self.themeListChanged(from: nil, to: saved, choose: saved)
-            if saved == self.lightTitle || saved == self.darkTitle { self.colorsChanged?() }
+            if saved == self.lightTitle || saved == self.darkTitle { self.tellColorsChanged() }
         }
         guard library.store.contains(title: title), let window else { write(); return }
         DispatchQueue.main.async {
