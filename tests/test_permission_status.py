@@ -62,7 +62,7 @@ def static_failures():
          "the lamps are not read when Settings comes to the front"),
         ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
          "the lamps do not follow the applications that start and quit, System Events included"),
-        ("let changed = (change.newValue ?? []) + (change.oldValue ?? [])", "an application that quits is not followed"),
+        ("let changed = before.symmetricDifference(after)", "an application that quits is not followed, or the others ask again"),
         ("DispatchQueue.main.async { self?.updatePermissionStatus() }", "an application that starts or quits opens System Events"),
         ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
     ]:

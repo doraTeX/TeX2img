@@ -1333,10 +1333,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         // An application to control that starts or quits changes its lamp. The running applications are observed, not
         // the notifications of launching and quitting, which do not come for System Events (it has no Dock icon).
         runningApplicationsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
-            let changed = (change.newValue ?? []) + (change.oldValue ?? [])
-            guard changed.contains(where: { application in
-                PrivacyPermission.automationApplications.contains { $0.bundleIDs.contains(application.bundleIdentifier ?? "") }
-            }) else { return }
+            // Those that started or quit: the change may give the inserted and removed ones, or the lists before and after.
+            let before = Set((change.oldValue ?? []).compactMap(\.bundleIdentifier))
+            let after = Set((change.newValue ?? []).compactMap(\.bundleIdentifier))
+            let changed = before.symmetricDifference(after)
+            guard PrivacyPermission.automationApplications.contains(where: { !changed.isDisjoint(with: $0.bundleIDs) }) else { return }
             DispatchQueue.main.async { self?.updatePermissionStatus() }
         }
         observeNotification(forName: NSWindow.didBecomeKeyNotification, object: colorPalleteWindow) { [weak self] notification in
