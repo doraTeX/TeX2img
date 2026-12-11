@@ -1,0 +1,112 @@
+import AppKit
+
+/// The lock of the ratio of the margins (Settings › Image › Margins), as Preview keeps the ratio of width and height.
+/// While it is locked, a margin changed (typed or stepped) changes the others by the ratio of the margins when it was
+/// locked (the reference). The reference is kept, so rounding does not add up: a margin changed and changed back gives
+/// the others back.
+final class MarginRatioLock: NSObject {
+    /// The lock: closed while the ratio is kept.
+    let button: NSButton
+    /// The margins when the lock was closed or a profile was taken; the ratio kept.
+    private(set) var reference: [Int]
+    private let fields: [NSTextField]
+    private let steppers: [NSStepper]
+    private let maximum: Int
+    private var observers: [NSObjectProtocol] = []
+    /// A margin whose reference was 0 and that changes alone (the others had a ratio): its reference follows it until
+    /// another margin changes, and the others then keep the new ratio.
+    private var marginChangedAlone: Int?
+
+    /// fields and steppers are those of the margins, in the same order. Each field keeps its stepper as target (its
+    /// action gives the stepper its number); the steppers come here and give their field the number.
+    init(fields: [NSTextField], steppers: [NSStepper], maximum: Int, title: String) {
+        precondition(fields.count == steppers.count)
+        self.fields = fields
+        self.steppers = steppers
+        self.maximum = maximum
+        reference = fields.map(\.integerValue)
+        let open = NSImage(systemSymbolName: "lock.open", accessibilityDescription: title)
+        let closed = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: title)
+        button = NSButton(title: "", image: open ?? NSImage(), target: nil, action: nil)
+        super.init()
+        button.setButtonType(.toggle)
+        button.alternateImage = closed
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.toolTip = title
+        button.setAccessibilityLabel(title)
+        button.state = .off
+        button.target = self
+        button.action = #selector(lockChanged(_:))
+        for stepper in steppers {
+            stepper.target = self
+            stepper.action = #selector(stepperChanged(_:))
+        }
+        for (index, field) in fields.enumerated() {
+            observers.append(NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: field,
+                                                                    queue: nil) { [weak self] _ in
+                self?.marginChanged(at: index)
+            })
+        }
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    /// Whether the ratio is kept. Locking takes the margins shown as the reference.
+    var isLocked: Bool {
+        get { button.state == .on }
+        set {
+            button.state = newValue ? .on : .off
+            if newValue { takeReference() }
+        }
+    }
+
+    /// Takes the margins shown as the reference (a profile taken while locked).
+    func takeReference() {
+        reference = fields.map(\.integerValue)
+        marginChangedAlone = nil
+    }
+
+    @objc private func lockChanged(_ sender: NSButton) {
+        if isLocked { takeReference() }
+    }
+
+    @objc private func stepperChanged(_ sender: NSStepper) {
+        guard let index = steppers.firstIndex(where: { $0 === sender }) else { return }
+        fields[index].takeIntValueFrom(sender)
+        marginChanged(at: index)
+    }
+
+    /// A margin was changed in Settings: while locked, the others follow the reference.
+    func marginChanged(at index: Int) {
+        guard isLocked else { return }
+        // The number the field shows (a NumberField gives it while typed, without rewriting the text).
+        let value = min(max(fields[index].integerValue, 0), maximum)
+        if marginChangedAlone == index {
+            reference[index] = value
+            return
+        }
+        marginChangedAlone = nil
+        let base = reference[index]
+        if base > 0 {
+            for other in fields.indices where other != index {
+                let scaled = (Double(reference[other]) * Double(value) / Double(base)).rounded(.toNearestOrAwayFromZero)
+                set(Int(min(max(scaled, 0), Double(maximum))), at: other)
+            }
+        } else if reference.allSatisfy({ $0 == 0 }) {
+            // No ratio yet (all 0): the margins change together.
+            for other in fields.indices where other != index { set(value, at: other) }
+        } else {
+            // No number times 0 gives this margin: it changes alone, and its value joins the ratio.
+            reference[index] = value
+            marginChangedAlone = index
+        }
+    }
+
+    private func set(_ value: Int, at index: Int) {
+        if fields[index].integerValue != value { fields[index].integerValue = value }
+        steppers[index].integerValue = value
+    }
+}

@@ -120,6 +120,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var rightMarginStepper: NSStepper!
     var topMarginStepper: NSStepper!
     var bottomMarginStepper: NSStepper!
+    var marginRatioLock: MarginRatioLock!
 
     var latexPathTextField: NSTextField!
     var dviDriverPathTextField: NSTextField!
@@ -927,6 +928,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         rightMarginStepper.integerValue = rightMarginTextField.integerValue
         topMarginStepper.integerValue = topMarginTextField.integerValue
         bottomMarginStepper.integerValue = bottomMarginTextField.integerValue
+        // Locked, the margins taken are the ratio kept.
+        marginRatioLock.isLocked = aProfile.boolForKey(MarginRatioLockedKey)
 
         numberOfCompilationTextField.integerValue = max(1, aProfile.integerForKey(NumberOfCompilationKey))
         numberOfCompilationStepper.integerValue = numberOfCompilationTextField.integerValue
@@ -1098,6 +1101,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             currentProfile[RightMarginKey] = integerValue(of: rightMarginTextField)
             currentProfile[TopMarginKey] = integerValue(of: topMarginTextField)
             currentProfile[BottomMarginKey] = integerValue(of: bottomMarginTextField)
+            currentProfile[MarginRatioLockedKey] = marginRatioLock.button.state.rawValue
 
             currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField))
             currentProfile[TabIndentKey] = tabIndentCheckBox.state.rawValue

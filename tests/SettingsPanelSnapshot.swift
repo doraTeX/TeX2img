@@ -56,6 +56,7 @@ final class ControllerG: NSObject {
     var rightMarginStepper: NSStepper!
     var topMarginStepper: NSStepper!
     var bottomMarginStepper: NSStepper!
+    var marginRatioLock: MarginRatioLock!
     var latexPathTextField: NSTextField!
     var dviDriverPathTextField: NSTextField!
     var gsPathTextField: NSTextField!
@@ -214,6 +215,12 @@ check(defaultOff.allSatisfy { $0.state == .off }, "switches off by default")
 check(controller.fillColorWell.color.usingColorSpace(.sRGB).map { $0.redComponent > 0.99 && $0.greenComponent > 0.99 && $0.blueComponent > 0.99 } == true,
       "white fill by default")
 check(settings.window?.isVisible == false, "the settings window stays hidden")
+// The lock of the ratio of the margins (issue #107) is a row of its own in Margins, open by default.
+let marginLock = controller.marginRatioLock!
+check(!marginLock.isLocked && marginLock.button.image != nil && marginLock.button.alternateImage != nil, "the margin lock is open by default")
+check(all(NSButton.self, in: settings.category("Image")!.view).contains { $0 === marginLock.button }, "the margin lock is in Image")
+check([controller.topMarginStepper, controller.bottomMarginStepper, controller.leftMarginStepper, controller.rightMarginStepper]
+      .allSatisfy { $0!.target === marginLock }, "the margin steppers go through the lock")
 check(settings.categories.map(\.identifier) == ["General", "Image", "Conversion", "After Generation", "Editor", "Keyboard", "Appearance"],
       "category order: Keyboard after Editor, as in TeXShop 6.00")
 

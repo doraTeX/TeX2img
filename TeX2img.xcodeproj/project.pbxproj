@@ -14,6 +14,7 @@
 		348D584BD5174A3704C074C8 /* ShortcutPaneController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348ADEB4B0BAAC187EB5E55E /* ShortcutPaneController.swift */; };
 		34C757B62ED415957ABE89FC /* KeyboardShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3462623E0B8DD5A391EF5A69 /* KeyboardShortcuts.swift */; };
 		34D0D596777D08134C74BD06 /* SettingsUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */; };
+		C89CA152642E06F1E4D5193C /* MarginRatioLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9EC5281468F4C46EEA0CEF9 /* MarginRatioLock.swift */; };
 		34A35042392694E9140FF3F4 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */; };
 		34547A9A90F4F2A3735BEADE /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */; };
 		3C5CA83FEC12210C1AC458A5 /* ThemeSamplePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */; };
@@ -166,6 +167,7 @@
 		348ADEB4B0BAAC187EB5E55E /* ShortcutPaneController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShortcutPaneController.swift"; sourceTree = "<group>"; };
 		3462623E0B8DD5A391EF5A69 /* KeyboardShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyboardShortcuts.swift"; sourceTree = "<group>"; };
 		34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsUI.swift"; sourceTree = "<group>"; };
+		B9EC5281468F4C46EEA0CEF9 /* MarginRatioLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MarginRatioLock.swift"; sourceTree = "<group>"; };
 		3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsWindowController.swift"; sourceTree = "<group>"; };
 		34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ThemeStore.swift"; sourceTree = "<group>"; };
 		D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ThemeSamplePreview.swift"; sourceTree = "<group>"; };
@@ -432,6 +434,7 @@
 				348ADEB4B0BAAC187EB5E55E /* ShortcutPaneController.swift */,
 				3462623E0B8DD5A391EF5A69 /* KeyboardShortcuts.swift */,
 				34BBCC5033A3922EA47F1AD5 /* SettingsUI.swift */,
+				B9EC5281468F4C46EEA0CEF9 /* MarginRatioLock.swift */,
 				3479DE6EDBF7AC5AFBFBB0FF /* SettingsWindowController.swift */,
 				34BE2C29C9ADEC5F499ED929 /* ThemeStore.swift */,
 				D9E413968C613D2D1639F6FC /* ThemeSamplePreview.swift */,
@@ -772,6 +775,7 @@
 				348D584BD5174A3704C074C8 /* ShortcutPaneController.swift in Sources */,
 				34C757B62ED415957ABE89FC /* KeyboardShortcuts.swift in Sources */,
 				34D0D596777D08134C74BD06 /* SettingsUI.swift in Sources */,
+				C89CA152642E06F1E4D5193C /* MarginRatioLock.swift in Sources */,
 				34A35042392694E9140FF3F4 /* SettingsWindowController.swift in Sources */,
 				34547A9A90F4F2A3735BEADE /* ThemeStore.swift in Sources */,
 				3C5CA83FEC12210C1AC458A5 /* ThemeSamplePreview.swift in Sources */,
