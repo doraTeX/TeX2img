@@ -1498,7 +1498,8 @@ class Converter: NSObject {
             controller?.showExecError("Ghostscript")
             return false
         }
-        // Ghostscript rounds the size it writes: a page made too small to have a size is an error.
+        // Ghostscript rounds the size it writes (to 0.01 bp): a page made so small that a side is off by more than 1 %
+        // (0 included, or a changed ratio of the sides) is an error.
         guard let scaledDocument = CGPDFDocument(URL(fileURLWithPath: scaledFilePath) as CFURL),
               let scaledPage = scaledDocument.page(at: 1) else {
             controller?.showFileGenerationError(outputPath)
@@ -1507,7 +1508,16 @@ class Converter: NSObject {
         let scaledMediaBox = scaledPage.getBoxRect(.mediaBox)
         let scaledShownBox = scaledPage.getBoxRect(.cropBox).intersection(scaledMediaBox)
         let scaledBox = scaledShownBox.isNull || scaledShownBox.isEmpty ? scaledMediaBox : scaledShownBox
-        guard scaledBox.width > 0, scaledBox.height > 0 else {
+        var scaledUserUnit: CGPDFReal = 1
+        if let dictionary = scaledPage.dictionary, CGPDFDictionaryGetNumber(dictionary, "UserUnit", &scaledUserUnit),
+           scaledUserUnit.isFinite, scaledUserUnit > 0 {
+        } else {
+            scaledUserUnit = 1
+        }
+        let scaledTurned = ((scaledPage.rotationAngle % 360) + 360) % 360 % 180 == 90
+        let scaledWidth = (scaledTurned ? scaledBox.height : scaledBox.width) * scaledUserUnit
+        let scaledHeight = (scaledTurned ? scaledBox.width : scaledBox.height) * scaledUserUnit
+        guard abs(scaledWidth - width) <= width * 0.01, abs(scaledHeight - height) <= height * 0.01 else {
             try? fileManager.removeItem(atPath: scaledFilePath)
             controller?.showImageSizeError()
             return false
