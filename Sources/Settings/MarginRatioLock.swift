@@ -16,6 +16,9 @@ final class MarginRatioLock: NSObject {
     /// A margin whose reference was 0 and that changes alone (the others had a ratio): the margins shown then are the
     /// reference, and this margin's follows it until another margin changes.
     private var marginChangedAlone: Int?
+    /// The margins as last taken or set while locked: a change to the same number (a field emptied or out of range
+    /// gives the number it holds, or the same number typed again) changes nothing.
+    private var lastValues: [Int]
 
     /// fields and steppers are those of the margins, in the same order. Each field keeps its stepper as target (its
     /// action gives the stepper its number); the steppers come here and give their field the number.
@@ -25,6 +28,7 @@ final class MarginRatioLock: NSObject {
         self.steppers = steppers
         self.maximum = maximum
         reference = fields.map(\.integerValue)
+        lastValues = reference
         let open = NSImage(systemSymbolName: "lock.open", accessibilityDescription: title)
         let closed = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: title)
         button = NSButton(title: "", image: open ?? NSImage(), target: nil, action: nil)
@@ -66,6 +70,7 @@ final class MarginRatioLock: NSObject {
     /// Takes the margins shown as the reference (a profile taken while locked).
     func takeReference() {
         reference = fields.map(\.integerValue)
+        lastValues = reference
         marginChangedAlone = nil
     }
 
@@ -84,14 +89,14 @@ final class MarginRatioLock: NSObject {
         guard isLocked else { return }
         // The number the field shows (a NumberField gives it while typed, without rewriting the text).
         let value = min(max(fields[index].integerValue, 0), maximum)
+        if value == lastValues[index] { return }
+        lastValues[index] = value
         if marginChangedAlone == index {
             reference[index] = value
             return
         }
         let base = reference[index]
         let noRatioYet = reference.allSatisfy { $0 == 0 }
-        // A margin of 0 left at 0 (emptied, 0, out of range) among others with a ratio changes nothing.
-        if base == 0 && value == 0 && !noRatioYet { return }
         marginChangedAlone = nil
         if base > 0 {
             for other in fields.indices where other != index {
@@ -111,6 +116,7 @@ final class MarginRatioLock: NSObject {
     }
 
     private func set(_ value: Int, at index: Int) {
+        lastValues[index] = value
         if fields[index].integerValue != value { fields[index].integerValue = value }
         steppers[index].integerValue = value
     }

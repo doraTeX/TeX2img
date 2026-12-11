@@ -165,6 +165,24 @@ do {
     window.makeFirstResponder(nil)
     step(steppers[2], by: 1)
     expect("another 0 margin left at 0", values(fields) == [10, 3, 2, 0], "\(values(fields))")
+    // The same number again (emptied, typed again, out of range) changes nothing.
+    set([10, 3, 0, 0], fields, steppers)
+    lock.isLocked = true
+    type("1", into: fields[2])
+    window.makeFirstResponder(nil)
+    type("", into: fields[0])
+    type("10", into: fields[0])
+    window.makeFirstResponder(nil)
+    step(steppers[2], by: 1)
+    expect("the same number again keeps the margin changing alone", values(fields) == [10, 3, 2, 0], "\(values(fields))")
+    set([10, 3, 0, 0], fields, steppers)
+    lock.isLocked = true
+    step(steppers[0], by: -9)
+    expect("rounded to 0", values(fields) == [1, 0, 0, 0], "\(values(fields))")
+    type("", into: fields[1])
+    window.makeFirstResponder(nil)
+    expect("a margin rounded to 0 and emptied changes nothing", values(fields) == [1, 0, 0, 0], "\(values(fields))")
+
     // All 0: typed 0, the margins go back to 0 together.
     set([0, 0, 0, 0], fields, steppers)
     lock.isLocked = true
@@ -243,14 +261,15 @@ def run(lock_source):
 
 MUTATIONS = [
     ("        if base > 0 {\n", "        if base > 0 && false {\n", "the others do not follow"),
-    ("        reference = fields.map(\\.integerValue)\n        marginChangedAlone = nil\n", "        marginChangedAlone = nil\n",
+    ("        reference = fields.map(\\.integerValue)\n        lastValues = reference\n        marginChangedAlone = nil\n",
+     "        lastValues = fields.map(\\.integerValue)\n        marginChangedAlone = nil\n",
      "locking takes no reference"),
     ("        guard isLocked else { return }\n", "", "open, the others follow too"),
     (".rounded(.toNearestOrAwayFromZero)", ".rounded(.down)", "rounded down"),
     ("            reference[index] = value\n            return\n", "            return\n", "a margin changed alone does not join the ratio"),
     ("            marginChangedAlone = index\n", "", "the digits typed in a margin of 0 multiply"),
-    ("        if base == 0 && value == 0 && !noRatioYet { return }\n", "", "a 0 margin left at 0 takes the reference"),
-    ("value == 0 && !noRatioYet", "value == 0", "all 0: the margins do not go back to 0 together"),
+    ("        if value == lastValues[index] { return }\n", "", "the same number again scales the others"),
+    ("        lastValues[index] = value\n        if fields[index]", "        if fields[index]", "the margins set are not remembered"),
     ("            takeReference()\n            reference[index] = value\n", "            reference[index] = value\n", "the ratio of two references mixed"),
     ("            for other in fields.indices where other != index { set(value, at: other) }\n", "", "all 0: the others stay"),
 ]
