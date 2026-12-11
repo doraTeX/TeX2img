@@ -287,6 +287,25 @@ with tempfile.TemporaryDirectory(prefix='tex2img-vector-scale-') as tmp:
             if factor == 1:
                 check('/AcroForm' in reader.trailer['/Root'], f'level {level}: the form is kept')
 
+    # A page in units of 2 bp (/UserUnit): 100 x 50 units is 200 x 100 bp, scaled to 600 x 300 bp at level 15.
+    writer = PdfWriter()
+    page = page_with(writer, [0, 0, 100, 50], '0 0 1 rg 10 10 80 30 re f')
+    page[NameObject('/UserUnit')] = FloatObject(2)
+    writer.pdf_header = b'%PDF-1.7'
+    writer.write(root / 'unit.pdf')
+    sizes = {}
+    for level in ('5', '15'):
+        output = root / f'{level}-unit.pdf'
+        result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'unit.pdf', output.name)
+        check(result.returncode == 0 and output.exists(), f'level {level}: a page with /UserUnit', result)
+        if output.exists():
+            page = PdfReader(output).pages[0]
+            box = [float(v) for v in page.cropbox]
+            unit = float(page.get('/UserUnit', 1))
+            sizes[level] = [(box[2] - box[0]) * unit, (box[3] - box[1]) * unit]
+    check(close(sizes.get('5'), [200, 100], 0.01) and close(sizes.get('15'), [600, 300], 0.01),
+          f'a page with /UserUnit 2 is scaled in bp: {sizes}')
+
     # The source is embedded after scaling, in the PDF (a note) and in the extended attribute.
     source = '\\documentclass{article}\\pagestyle{empty}\\begin{document}Scaled source\n\\end{document}\n'
     (root / 'source.tex').write_text(source)
@@ -332,10 +351,12 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
         (root / 'restore.swift').write_text(harness)
         subprocess.run(['xcrun', 'swiftc', str(root / 'restore.swift'), '-o', str(root / 'restore')], check=True,
                        env=dict(os.environ))
-        restored = subprocess.run([str(root / 'restore'), str(root / 'again.pdf')], capture_output=True, text=True)
-        lines = restored.stdout.split('\n', 1)
-        check(lines[0] == 'CR', f'Ghostscript writes the note with CR (the case to restore): {lines[0]}')
-        check(len(lines) == 2 and lines[1] == source, f'the source restored with LF: {restored.stdout!r}')
+        # As bytes: text=True would turn CR into LF before the comparison.
+        restored = subprocess.run([str(root / 'restore'), str(root / 'again.pdf')], capture_output=True)
+        lines = restored.stdout.split(b'\n', 1)
+        check(lines[0] == b'CR', f'Ghostscript writes the note with CR (the case to restore): {lines[0]!r}')
+        check(len(lines) == 2 and lines[1] == source.encode('utf-8'),
+              f'the source restored with LF, byte for byte: {restored.stdout!r}')
 
     # A factor that is not a finite positive number, and too large an image, are errors before any output.
     for level in ('nan', 'inf', '0', '-5'):
@@ -349,6 +370,22 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
         result = run('--resolution', level, 'rect.pdf', output.name)
         check(result.returncode != 0 and not output.exists() and 'image size may be too large' in result.stderr,
               f'--resolution {level} to {name} is too large', result)
+
+    writer = PdfWriter()
+    page_with(writer, [0, 0, 100, 50], '0 0 1 rg 10 10 80 30 re f')
+    writer.write(root / 'box.pdf')
+    # A factor so small that Ghostscript writes a page of no size (0.006 x 0.003 bp, rounded to 2 decimals): an error, no output.
+    for level in ('0.0003', '0.000003'):
+        output = root / f'tiny{level}.pdf'
+        result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
+        check(result.returncode != 0 and not output.exists() and 'image size may be too large' in result.stderr,
+              f'--resolution {level} makes a page of no size: an error', result)
+    # The integer BoundingBox of an EPS file from the decimal numbers: 100 x 50 at 1.1 is 110 x 55, not 111 x 56.
+    output = root / 'box.eps'
+    result = run('--resolution', '5.5', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
+    check(result.returncode == 0 and output.exists() and eps_box(output) == [0, 0, 110, 55]
+          and close(eps_box(output, hires=True), [0, 0, 110, 55], 0.0001),
+          f'--resolution 5.5: the EPS box is 0 0 110 55: {output.exists() and eps_box(output)}', result)
 
     # The resolution of the speed priority outline: floor(720 s), from 72 to 20016.
     for level, resolution, factor in (('0.1', 72, 0.02), ('15', 2160, 3), ('200', 20016, 40)):

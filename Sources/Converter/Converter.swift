@@ -1450,8 +1450,15 @@ class Converter: NSObject {
         let useCropBox = !shownBox.isNull && !shownBox.isEmpty
         let box = useCropBox ? shownBox : mediaBox
         let turned = ((page.rotationAngle % 360) + 360) % 360 % 180 == 90
-        let width = (turned ? box.height : box.width) * scale
-        let height = (turned ? box.width : box.height) * scale
+        // A page in units larger than 1 bp (/UserUnit, PDF 1.6): its size in bp is the box times the unit.
+        var userUnit: CGPDFReal = 1
+        if let dictionary = page.dictionary, CGPDFDictionaryGetNumber(dictionary, "UserUnit", &userUnit),
+           userUnit.isFinite, userUnit > 0 {
+        } else {
+            userUnit = 1
+        }
+        let width = (turned ? box.height : box.width) * userUnit * scale
+        let height = (turned ? box.width : box.height) * userUnit * scale
         // At least the smallest number written for Ghostscript (six decimals): 0 is not a size.
         guard width.isFinite, height.isFinite, width >= 0.000_001, height >= 0.000_001,
               width <= maximumScaledPDFSide, height <= maximumScaledPDFSide else {
@@ -1489,6 +1496,20 @@ class Converter: NSObject {
         controller?.appendOutputAndScroll("\n", quiet: quietFlag)
         guard status, fileManager.fileExists(atPath: scaledFilePath) else {
             controller?.showExecError("Ghostscript")
+            return false
+        }
+        // Ghostscript rounds the size it writes: a page made too small to have a size is an error.
+        guard let scaledDocument = CGPDFDocument(URL(fileURLWithPath: scaledFilePath) as CFURL),
+              let scaledPage = scaledDocument.page(at: 1) else {
+            controller?.showFileGenerationError(outputPath)
+            return false
+        }
+        let scaledMediaBox = scaledPage.getBoxRect(.mediaBox)
+        let scaledShownBox = scaledPage.getBoxRect(.cropBox).intersection(scaledMediaBox)
+        let scaledBox = scaledShownBox.isNull || scaledShownBox.isEmpty ? scaledMediaBox : scaledShownBox
+        guard scaledBox.width > 0, scaledBox.height > 0 else {
+            try? fileManager.removeItem(atPath: scaledFilePath)
+            controller?.showImageSizeError()
             return false
         }
         try? fileManager.removeItem(atPath: path)

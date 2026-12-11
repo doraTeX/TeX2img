@@ -113,6 +113,15 @@ func text(_ result: EPSScaleResult) -> String? {
             expect("binary body", false)
         }
         // A box out of the integers of PostScript.
+        // The integer box from the decimal numbers: 100 x 1.1 is 110, not 111 (binary 110.00000000000001).
+        expect("decimal box: \(text(eps("%!PS\n%%BoundingBox: -5 0 100 50\n%%EndComments\n%%EOF\n", 1.1, "1.1")) ?? "nil")",
+               text(eps("%!PS\n%%BoundingBox: -5 0 100 50\n%%EndComments\n%%EOF\n", 1.1, "1.1"))?
+                .hasPrefix("%!PS\n%%BoundingBox: -6 0 110 55\n") == true)
+        // A tiny factor: the HiRes box is not written as 0.
+        let tiny = text(eps("%!PS\n%%BoundingBox: 0 0 100 50\n%%HiResBoundingBox: 0 0 100 50\n%%EndComments\n%%EOF\n", 3e-9, "3e-09"))
+        expect("tiny: \(tiny ?? "nil")", tiny?.hasPrefix("%!PS\n%%BoundingBox: 0 0 1 1\n%%HiResBoundingBox: 0.000000 0.000000 3e-07 1.5e-07\n") == true)
+        expect("tiny svg", scaledSVG("<svg width=\"100\" height=\"50\">", by: 3e-9) == .scaled("<svg width=\"3e-07\" height=\"1.5e-07\">"))
+        expect("svg too small", scaledSVG("<svg width=\"1\" height=\"1\">", by: 1e-50) == .tooLarge)
         expect("too large", eps("%!PS\n%%BoundingBox: 0 0 10 10\n%%EndComments\n%%EOF\n", 1e9, "1e+09") == .tooLarge)
         expect("too large hires", eps("%!PS\n%%BoundingBox: 0 0 1 1\n%%HiResBoundingBox: 0 0 10 10\n%%EndComments\n%%EOF\n", 1e9, "1e+09") == .tooLarge)
 
@@ -132,7 +141,8 @@ func text(_ result: EPSScaleResult) -> String? {
         expect("svg with a percentage", scaledSVG("<svg width=\"100%\" height=\"10\">", by: 3) == .unreadable)
         expect("no svg", scaledSVG("<html/>", by: 3) == .unreadable)
         expect("svg too large", scaledSVG("<svg width=\"1e38\" height=\"1\">", by: 10) == .tooLarge)
-        expect("svg number", svgNumberString(360) == "360" && svgNumberString(0.5) == "0.5" && svgNumberString(-0.0000001) == "0")
+        expect("svg number", svgNumberString(360) == "360" && svgNumberString(0.5) == "0.5" && svgNumberString(-0.0000001) == "-1e-07"
+               && svgNumberString(0.000123456789) == "0.000123457" && svgNumberString(0.0012345) == "0.001234")
 
         if failures > 0 { exit(1) }
         print("OK")

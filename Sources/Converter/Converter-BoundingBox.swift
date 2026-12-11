@@ -429,8 +429,19 @@ func scaledEPS(_ data: Data, by scale: Double, scaleText: String) -> EPSScaleRes
     }
 
     guard let box = numbers(boundingBox) else { return .unreadable }
-    let scaledBox = [floor(box[0] * scale), floor(box[1] * scale), ceil(box[2] * scale), ceil(box[3] * scale)]
-    guard scaledBox.allSatisfy({ $0.isFinite && abs($0) <= Double(Int32.max) }) else { return .tooLarge }
+    // In decimal, from the numbers as written: 100 times 1.1 is 110, not the 110.00000000000001 of binary.
+    let boxFields = String(decoding: data[boundingBox], as: UTF8.self).split(whereSeparator: { $0 == " " || $0 == "\t" })
+    guard let decimalScale = Decimal(string: scaleText, locale: Locale(identifier: "en_US_POSIX")) else { return .tooLarge }
+    var scaledBox: [Double] = []
+    for (index, field) in boxFields.enumerated() {
+        guard let value = Decimal(string: String(field), locale: Locale(identifier: "en_US_POSIX")) else { return .unreadable }
+        var product = value * decimalScale
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &product, 0, index < 2 ? .down : .up)
+        scaledBox.append(Double(truncating: rounded as NSNumber))
+    }
+    guard box.count == 4, scaledBox.count == 4,
+          scaledBox.allSatisfy({ $0.isFinite && abs($0) <= Double(Int32.max) }) else { return .tooLarge }
     let boxText = scaledBox.map { String(Int($0)) }.joined(separator: " ")
 
     var hiresText: String?
@@ -438,7 +449,11 @@ func scaledEPS(_ data: Data, by scale: Double, scaleText: String) -> EPSScaleRes
         guard let hires = numbers(hiresBoundingBox) else { return .unreadable }
         let scaledHires = hires.map { $0 * scale }
         guard scaledHires.allSatisfy({ $0.isFinite && abs($0) <= Double(Int32.max) }) else { return .tooLarge }
-        hiresText = scaledHires.map { String(format: "%f", $0) }.joined(separator: " ")
+        // A size made too small to write (0 for a number that is not) is an error.
+        guard zip(hires, scaledHires).allSatisfy({ $0.0 == 0 || $0.1 != 0 }) else { return .tooLarge }
+        // As Ghostscript writes it (six decimals), and a number under 0.001 with six significant digits.
+        hiresText = scaledHires.map { $0 != 0 && abs($0) < 0.001 ? String(format: "%.6g", $0) : String(format: "%f", $0) }
+            .joined(separator: " ")
     }
 
     // From the end, so that the earlier indexes still hold.
@@ -490,8 +505,12 @@ func outerSVGSize(of svg: String) -> (width: Double, height: Double)? {
     return (width, height)
 }
 
-/// A number for an SVG file: decimal, without an exponent, with at most six digits after the point.
+/// A number for an SVG file: decimal with at most six digits after the point; a number under 0.001 with six
+/// significant digits, with an exponent when it needs one, so that it is not 0.
 func svgNumberString(_ value: Double) -> String {
+    if value != 0, abs(value) < 0.001 {
+        return String(format: "%.6g", value)
+    }
     var text = String(format: "%.6f", value)
     while text.hasSuffix("0") { text.removeLast() }
     if text.hasSuffix(".") { text.removeLast() }
@@ -506,7 +525,8 @@ func scaledSVG(_ svg: String, by scale: Double) -> SVGScaleResult {
     for attribute in attributes.sorted(by: { $0.range.location > $1.range.location }) {
         guard let value = attribute.value else { return .unreadable }
         let scaled = value * scale
-        guard scaled.isFinite, abs(scaled) <= Double(Float.greatestFiniteMagnitude) else { return .tooLarge }
+        guard scaled.isFinite, abs(scaled) <= Double(Float.greatestFiniteMagnitude),
+              value == 0 || abs(scaled) >= Double(Float.leastNormalMagnitude) else { return .tooLarge }
         result = result.replacingCharacters(in: attribute.range, with: svgNumberString(scaled)) as NSString
     }
     return .scaled(result as String)
