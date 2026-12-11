@@ -156,8 +156,15 @@ check(L.errors(inOutput: "(/t.tex\nRunaway argument?\n{(abc\n! Paragraph ended b
 check(L.errors(inOutput: "(/t.tex\nMissing character: There is no ( in font nullfont!\n! E.\nl.3 \\undefinedA\n")
       == [L.OutputError(line: 3, context: "\\undefinedA")], "a missing character warning's parenthesis")
 check(L.errors(inOutput: "(/t.tex (./a)b.tex\n! E.\nl.2 \\inChild\n\n)\n! E.\nl.4 \\undefinedA\n")
-      == [L.OutputError(line: 2, context: "\\inChild"), L.OutputError(line: 4, context: "\\undefinedA")],
-      "a file name with a parenthesis keeps the errors after it")
+      == [L.OutputError(line: 4, context: "\\undefinedA")], "a file name with a )")
+check(L.errors(inOutput: "(/t.tex (./a(b.tex)\n! E.\nl.4 \\undefinedA\n") == [L.OutputError(line: 4, context: "\\undefinedA")],
+      "a file name with a (")
+check(L.errors(inOutput: "(/t.tex (\"./child file.tex\"\n! E.\nl.4 \\badChild\n\n)\n! E.\nl.3 \\undefinedA\n")
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "a name in quotation marks")
+check(L.errors(inOutput: "(\"/my dir/t.tex\" (./child.tex\n! E.\nl.4 \\badChild\n\n)\n! E.\nl.3 \\undefinedA\n")
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "the compiled file in quotation marks")
+check(L.errors(inOutput: "(/t.tex [1 (./x.tex)] (./y.tex){/map/pdftex.map}\n! E.\nl.3 \\undefinedA\n")
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "a file closed before ] or {")
 check(L.errors(inOutput: "(/x(y/t.tex\n! E.\nl.4 \\undefinedA\n") == [L.OutputError(line: 4, context: "\\undefinedA")],
       "a ( in the path of the compiled file")
 check(L.errors(inOutput: "(/t.tex (/sty/a.sty (./b.tex\n! E.\nl.2 x\n\n))\n! E.\nl.3 y\n") == [L.OutputError(line: 3, context: "y")],

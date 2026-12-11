@@ -52,14 +52,19 @@ def main():
         if subprocess.run([binary]).returncode != 0:
             failures.append("CompileErrorLocatorRegression")
 
-        for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE), ("lualatex", PDFLATEX_CASE)):
-            candidates = engine_candidates(engine)
-            path = next((c for i, c in enumerate(candidates)
-                         if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
+        cases = 0
+        engines = {}
+        for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE), ("lualatex", PDFLATEX_CASE),
+                             ("uplatex", NAMES_CASE), ("pdflatex", NAMES_CASE), ("lualatex", NAMES_CASE)):
+            if engine not in engines:
+                engines[engine] = next((c for i, c in enumerate(engine_candidates(engine))
+                                        if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
+            path = engines[engine]
             if path is None:
                 print("SKIP: no %s that compiles a plain document; its real output is not checked" % engine)
             else:
-                failures += check_real_output(binary, path, work, engine, *case)
+                failures += check_real_output(binary, path, work, "%s-%d" % (engine, cases), *case)
+                cases += 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -99,6 +104,18 @@ PDFLATEX_CASE = (
         "body:8\t",
         "body:9\t\\undefinedG",
         "body:10\ts=2 \\setbox0=\\hbox{\\nullfont (}\\undefinedH",
+    ],
+)
+
+# Files whose names have a space (written in quotation marks by LuaTeX) or a parenthesis. Line 4 of "child file.tex"
+# has an error, and line 4 of the compiled file is a comment with the same text.
+NAMES_CASE = (
+    "\\documentclass{article}",
+    "\\input{\"child file.tex\"}\n% \\badChild\n\\undefinedA\n\\input{a(b}\n\\undefinedB",
+    {"child file.tex": "x\n" * 3 + "\\badChild\n", "a(b.tex": "% a comment\n"},
+    [
+        "body:3\t\\undefinedA",
+        "body:5\t\\undefinedB",
     ],
 )
 

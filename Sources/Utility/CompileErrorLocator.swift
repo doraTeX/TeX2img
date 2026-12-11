@@ -163,13 +163,16 @@ enum CompileErrorLocator {
             // line is the user's text, and its pair, if any, closes a file.
             let units = Array(line.utf16)
             var otherOpen = 0
-            for (i, unit) in units.enumerated() {
+            var i = 0
+            while i < units.count {
+                let unit = units[i]
+                if unit == 0x28, let end = Self.fileNameEnd(units, after: i) {
+                    openFiles += 1
+                    i = end
+                    continue
+                }
                 if unit == 0x28 {
-                    if Self.beginsPath(units, at: i + 1) {
-                        openFiles += 1
-                    } else {
-                        otherOpen += 1
-                    }
+                    otherOpen += 1
                 } else if unit == 0x29 {
                     if otherOpen > 0 {
                         otherOpen -= 1
@@ -177,7 +180,33 @@ enum CompileErrorLocator {
                         openFiles -= 1
                     }
                 }
+                i += 1
             }
+        }
+
+        /// If the "(" at `open` begins a file (followed by a path, or by a double quotation mark and a path), where
+        /// its name ends: after the closing quotation mark, or at the space or tab after the name, or at a ")" that
+        /// a letter, digit, ".", "-" or "_" does not follow. So the parentheses in a name ("(./a(b.tex)",
+        /// "(./a)b.tex") do not count, and those that close files right after it ("(./size10.clo))", "(./x.tex)]")
+        /// do.
+        private static func fileNameEnd(_ units: [UInt16], after open: Int) -> Int? {
+            let quote: UInt16 = 0x22, space: UInt16 = 0x20, tab: UInt16 = 0x09, close: UInt16 = 0x29
+            if open + 1 < units.count, units[open + 1] == quote, beginsPath(units, at: open + 2) {
+                var k = open + 2
+                while k < units.count, units[k] != quote { k += 1 }
+                return min(k + 1, units.count)
+            }
+            guard beginsPath(units, at: open + 1) else { return nil }
+            func continuesName(_ k: Int) -> Bool {
+                guard k < units.count, let scalar = Unicode.Scalar(units[k]) else { return false }
+                return CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
+            }
+            var k = open + 1
+            while k < units.count, units[k] != space, units[k] != tab {
+                if units[k] == close && !continuesName(k + 1) { break }
+                k += 1
+            }
+            return k
         }
 
         /// Whether a path begins there: "/", "./", "../" or "~".
