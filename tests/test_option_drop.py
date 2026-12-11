@@ -269,6 +269,66 @@ struct Main {
         switching.draggingExited(info)
         info.pasteboard.releaseGlobally()
 
+        // A drop that stops being an insertion before it is performed is not read unless a drop without the Option
+        // key would read it: two files where one is gone, or the Option key released over the preamble.
+        let goneView = makeView()
+        let gone = file("gone.png")
+        let goneInfo = drag([file("first.tex"), gone])
+        goneView.option = true
+        check("two files entered", goneView.draggingEntered(goneInfo) == .copy)
+        try! FileManager.default.removeItem(atPath: gone)
+        check("gone not performed", !goneView.performDragOperation(goneInfo))
+        check("gone not read", controller.dropped.isEmpty, "\(controller.dropped)")
+        check("gone not inserted", goneView.string == "AB\nCD")
+        goneInfo.pasteboard.releaseGlobally()
+        let releasedView = makeView(source: false)
+        let releasedInfo = drag([file("released.tex")])
+        releasedView.option = true
+        check("preamble entered", releasedView.draggingEntered(releasedInfo) == .copy)
+        releasedView.option = false
+        check("released not performed", !releasedView.performDragOperation(releasedInfo))
+        check("released not read", controller.dropped.isEmpty, "\(controller.dropped)")
+        releasedInfo.pasteboard.releaseGlobally()
+        _ = makeView()  // the source view again
+
+        // PDF data (not a file): restored only in the source view and only with the annotation of TeX2img, with or
+        // without the Option key, as before.
+        for annotated in [true, false] {
+            let document = PDFDocument()
+            let image = NSImage(size: NSSize(width: 10, height: 10))
+            image.lockFocus(); NSColor.black.setFill(); NSRect(x: 0, y: 0, width: 10, height: 10).fill(); image.unlockFocus()
+            let page = PDFPage(image: image)!
+            if annotated {
+                let annotation = PDFAnnotation(bounds: NSRect(x: 0, y: 0, width: 1, height: 1), forType: .text, withProperties: nil)
+                annotation.contents = "tex2img"
+                page.addAnnotation(annotation)
+            }
+            document.insert(page, at: 0)
+            let data = document.dataRepresentation()!
+            for inSource in [true, false] {
+                for option in [false, true] {
+                    let pdfView = makeView(source: inSource)
+                    if !inSource { _ = makeView(); controller.sourceTextView = nil }
+                    let board = NSPasteboard(name: NSPasteboard.Name("tex2img-drop-test-\(UUID().uuidString)"))
+                    board.clearContents()
+                    board.setData(data, forType: .pdf)
+                    let info = FakeDrag(pasteboard: board)
+                    pdfView.option = option
+                    let name = "pdf annotated=\(annotated) source=\(inSource) option=\(option)"
+                    let operation = pdfView.draggingEntered(info)
+                    let expected = annotated && inSource
+                    check("\(name) accepted", operation == (expected ? .copy : []), "\(operation)")
+                    if expected {
+                        check("\(name) performed", pdfView.performDragOperation(info))
+                        check("\(name) restored", controller.dropped.count == 1 && controller.dropped[0] is PDFDocument, "\(controller.dropped)")
+                    }
+                    check("\(name) not inserted", pdfView.string == "AB\nCD")
+                    controller.dropped.removeAll()
+                    board.releaseGlobally()
+                }
+            }
+        }
+
         if failures > 0 { print("\(failures) failure(s)"); exit(1) }
         print("option drop: all checks passed")
     }
@@ -341,6 +401,9 @@ def main():
          "    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {\n        currentDragOperation"),
         ("preamble reads files", "        guard self === controller.sourceTextView else { return [] }\n\n        let pboard",
          "        let pboard"),
+        ("a drop no longer inserted is read", "        guard !importOperation(for: sender).isEmpty else { return false }\n", ""),
+        ("PDF data without the annotation", "            for annotation in page.annotations where Utility.isTeX2imgAnnotation(annotation) {\n                return .copy\n            }\n            return []",
+         "            return .copy"),
         ("Option drop reads the file", "        if let files = filesToInsert(sender) {\n            let index",
          "        if false, let files = filesToInsert(sender) {\n            let index"),
     ]
