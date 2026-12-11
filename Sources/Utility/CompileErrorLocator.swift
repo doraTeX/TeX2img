@@ -192,7 +192,7 @@ enum CompileErrorLocator {
             }
             if line.utf8.count >= Self.brokenLineBytes {
                 brokenLines += line
-                brokenLineEnds.append(brokenLines.utf16.count)
+                brokenLineEnds.append((brokenLineEnds.last ?? 0) + line.utf16.count)
                 return
             }
             count(brokenLines + line, lineEnds: brokenLineEnds)
