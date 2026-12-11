@@ -78,6 +78,14 @@ def check_illustrator(binary):
             ) if line in lines]
             if len(ways) != 4 or ways != sorted(ways):
                 problems.append("%s: the four ways for %s are not alias, file, path, POSIX file in order" % (mode, path))
+        if lines.count("repeat with placementMethod from 1 to 4") != len(ILLUSTRATOR_PATHS):
+            problems.append("%s does not try all four ways for every file" % mode)
+        delete = ("if (count page items of current layer of current document) > itemCount and class of page item 1 of "
+                  "current layer of current document is placed item then delete page item 1 of current layer of current document")
+        refused = [i for i, line in enumerate(lines) if line == "on error errorMessage number errorNumber"]
+        deletes = [i for i, line in enumerate(lines) if line == delete]
+        if len(deletes) != len(ILLUSTRATOR_PATHS) or any(not any(r < d < r + 8 for r in refused) for d in deletes):
+            problems.append("%s does not delete the empty placed item that a refused way leaves" % mode)
         if script.count(MOVE) != moves:
             problems.append("%s moves %d times" % (mode, script.count(MOVE)))
         if "set user interaction level to never interact" not in lines or \
