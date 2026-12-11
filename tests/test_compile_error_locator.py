@@ -56,7 +56,8 @@ def main():
         engines = {}
         for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE), ("lualatex", PDFLATEX_CASE),
                              ("uplatex", NAMES_CASE), ("pdflatex", NAMES_CASE), ("lualatex", NAMES_CASE),
-                             ("uplatex", STRAY_CASE), ("pdflatex", STRAY_CASE), ("lualatex", STRAY_CASE)):
+                             ("uplatex", STRAY_CASE), ("pdflatex", STRAY_CASE), ("lualatex", STRAY_CASE),
+                             ("uplatex", PAIR_CASE), ("pdflatex", PAIR_CASE), ("lualatex", PAIR_CASE)):
             if engine not in engines:
                 engines[engine] = next((c for i, c in enumerate(engine_candidates(engine))
                                         if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
@@ -139,6 +140,21 @@ STRAY_CASE = (
     [
         "body:2\t\\undefinedA",
         "body:4\t\\undefinedB",
+    ],
+)
+
+# Lines of 76 bytes or more that TeX did not break, ending with an unclosed "(", before a file opened and closed in
+# the next line: the ")" closes the file, not the "(" of the line before.
+PAIR_CASE = (
+    "\\documentclass{article}",
+    "\\immediate\\write16{" + "a" * 75 + "(}\n\\input{child}\n\\undefinedB\n"
+    "\\immediate\\write16{" + "あ" * 25 + "(}\n\\input{child}\n\\undefinedC\n"
+    "\\hbox to 1pt{" + "a" * 61 + "(}\n\\input{child}\n\\undefinedD",
+    {"child.tex": "% a comment\n"},
+    [
+        "body:3\t\\undefinedB",
+        "body:6\t\\undefinedC",
+        "body:9\t\\undefinedD",
     ],
 )
 

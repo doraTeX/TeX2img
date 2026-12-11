@@ -101,6 +101,8 @@ enum CompileErrorLocator {
         /// A line this long (in UTF-8 bytes) was probably broken by TeX at max_print_line (79): ConsoleOutputDecoder
         /// moves a character that TeX broke (up to 3 bytes) to the next line.
         private static let brokenLineBytes = 76
+        /// The longest name looked for as a file (PATH_MAX).
+        private static let maximumNameLength = 1024
 
         private var result: [OutputError] = []
         private var openFiles = 0
@@ -108,8 +110,9 @@ enum CompileErrorLocator {
         private var showLines = 0
         /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
         private var pending = ""
-        /// Lines TeX broke, to be counted with the next line.
+        /// Lines TeX broke, to be counted with the next line, and where each of them ends in it (UTF-16).
         private var brokenLines = ""
+        private var brokenLineEnds: [Int] = []
         /// TeX's working folder, for the names relative to it ("./child.tex").
         private let workingDirectory: String?
         private let fileExists: (String) -> Bool
@@ -154,6 +157,7 @@ enum CompileErrorLocator {
                 openFiles = 0
                 inShow = false
                 brokenLines = ""
+                brokenLineEnds = []
                 filesSeen = [:]
                 return
             }
@@ -161,8 +165,9 @@ enum CompileErrorLocator {
             let errorStart = line.hasPrefix("!") || CompileErrorLocator.fileLineErrorExpression.firstMatch(in: line, range: whole) != nil
             if (lineError != nil || errorStart || line.hasPrefix("> ")) && !brokenLines.isEmpty {
                 // A diagnostic begins a line of its own: the line before was not broken.
-                count(brokenLines)
+                count(brokenLines, lineEnds: brokenLineEnds)
                 brokenLines = ""
+                brokenLineEnds = []
             }
             if let match = lineError, let number = Int((line as NSString).substring(with: match.range(at: 1))), number > 0 {
                 if !inShow && openFiles < 2 {
@@ -187,18 +192,26 @@ enum CompileErrorLocator {
             }
             if line.utf8.count >= Self.brokenLineBytes {
                 brokenLines += line
+                brokenLineEnds.append(brokenLines.utf16.count)
                 return
             }
-            count(brokenLines + line)
+            count(brokenLines + line, lineEnds: brokenLineEnds)
             brokenLines = ""
+            brokenLineEnds = []
         }
 
-        /// Counts the files opened and closed in a line (lines TeX broke joined).
-        private mutating func count(_ line: String) {
+        /// Counts the files opened and closed in a line, lines TeX broke joined (`lineEnds`: where each of them
+        /// ends). A name may go on past the end of a line, but other parentheses are paired in their own line.
+        private mutating func count(_ line: String, lineEnds: [Int]) {
             let units = Array(line.utf16)
             var otherOpen = 0
+            var nextLineEnd = 0
             var i = 0
             while i < units.count {
+                while nextLineEnd < lineEnds.count && lineEnds[nextLineEnd] <= i {
+                    otherOpen = 0
+                    nextLineEnd += 1
+                }
                 let unit = units[i]
                 if unit == 0x28, i + 1 < units.count, units[i + 1] == 0x22, Self.beginsPath(units, at: i + 2) {
                     openFiles += 1
@@ -237,15 +250,24 @@ enum CompileErrorLocator {
                 guard k < units.count, let scalar = Unicode.Scalar(units[k]) else { return false }
                 return CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
             }
+            func isEnd(_ k: Int) -> Bool {
+                k == units.count || units[k] == 0x20 || units[k] == 0x09 || units[k] == 0x29
+            }
+            // A name is not longer than a path can be.
+            let limit = min(units.count, start + Self.maximumNameLength)
             var ends: [Int] = []
-            for k in start...units.count where k == units.count || units[k] == 0x20 || units[k] == 0x09 || units[k] == 0x29 {
+            for k in start...limit where isEnd(k) {
                 ends.append(k)
             }
             for end in ends.reversed() where end > start && units[end - 1] != 0x29
                 && isFile(String(utf16CodeUnits: Array(units[start..<end]), count: end - start)) {
                 return end
             }
-            return ends.first { $0 == units.count || units[$0] != 0x29 || !continuesName($0 + 1) } ?? units.count
+            var k = start
+            while k < units.count && !(isEnd(k) && (units[k] != 0x29 || !continuesName(k + 1))) {
+                k += 1
+            }
+            return k
         }
 
         private mutating func isFile(_ name: String) -> Bool {
