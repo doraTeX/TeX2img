@@ -13,6 +13,9 @@ private let mergeableExtensions = ["pdf", "tiff", "gif", "svg", "svgz"]
 private let vectorExtensions = ["pdf", "eps", "svg", "svgz"]
 /// The largest side of a page, in bp, that Ghostscript's pdfwrite takes (2^23 pixels at its 720 dpi).
 private let maximumScaledPDFSide = 838_860.0
+/// The shortest side of a scaled PDF page (bp): Ghostscript writes the size to 0.01 bp, which would change a shorter
+/// side by more than 5 %.
+private let minimumScaledPDFSide = 0.1
 
 /// Why a vector image cannot be scaled (a resolution level other than 5).
 enum VectorScaleError {
@@ -22,6 +25,8 @@ enum VectorScaleError {
     case unreadableEPS(String)
     /// An SVG file whose outer <svg> element or its size cannot be read.
     case unreadableSVG(String)
+    /// A PDF page whose shorter side would be under 0.1 bp, too short for Ghostscript to write it.
+    case tooSmallPDF(String)
 }
 
 protocol OutputController: AnyObject {
@@ -1459,10 +1464,12 @@ class Converter: NSObject {
         }
         let width = (turned ? box.height : box.width) * userUnit * scale
         let height = (turned ? box.width : box.height) * userUnit * scale
-        // At least the smallest number written for Ghostscript (six decimals): 0 is not a size.
-        guard width.isFinite, height.isFinite, width >= 0.000_001, height >= 0.000_001,
-              width <= maximumScaledPDFSide, height <= maximumScaledPDFSide else {
+        guard width.isFinite, height.isFinite, width <= maximumScaledPDFSide, height <= maximumScaledPDFSide else {
             controller?.showImageSizeError()
+            return false
+        }
+        guard width >= minimumScaledPDFSide, height >= minimumScaledPDFSide else {
+            controller?.showVectorScaleError(.tooSmallPDF(outputPath))
             return false
         }
 
@@ -1498,8 +1505,7 @@ class Converter: NSObject {
             controller?.showExecError("Ghostscript")
             return false
         }
-        // Ghostscript rounds the size it writes (to 0.01 bp): a page made so small that a side is off by more than 1 %
-        // (0 included, or a changed ratio of the sides) is an error.
+        // Ghostscript rounds the size it writes to 0.01 bp: a side off by more than that (and 1 % of it) is an error.
         guard let scaledDocument = CGPDFDocument(URL(fileURLWithPath: scaledFilePath) as CFURL),
               let scaledPage = scaledDocument.page(at: 1) else {
             controller?.showFileGenerationError(outputPath)
@@ -1517,9 +1523,10 @@ class Converter: NSObject {
         let scaledTurned = ((scaledPage.rotationAngle % 360) + 360) % 360 % 180 == 90
         let scaledWidth = (scaledTurned ? scaledBox.height : scaledBox.width) * scaledUserUnit
         let scaledHeight = (scaledTurned ? scaledBox.width : scaledBox.height) * scaledUserUnit
-        guard abs(scaledWidth - width) <= width * 0.01, abs(scaledHeight - height) <= height * 0.01 else {
+        let tolerance = { (side: Double) in max(0.005 + 1e-9, side * 0.01) }
+        guard abs(scaledWidth - width) <= tolerance(width), abs(scaledHeight - height) <= tolerance(height) else {
             try? fileManager.removeItem(atPath: scaledFilePath)
-            controller?.showImageSizeError()
+            controller?.showFileGenerationError(outputPath)
             return false
         }
         try? fileManager.removeItem(atPath: path)

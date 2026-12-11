@@ -198,6 +198,8 @@ class ControllerC: NSObject, OutputController {
             UtilityC.printStdErr(String(format: "tex2img: [Error] %@ cannot be scaled.\nThe header of the EPS file (%%%%BoundingBox and the like) or its last line, %%%%EOF, cannot be read.\nTry the resolution level 5 (actual size).\n", path))
         case .unreadableSVG(let path):
             UtilityC.printStdErr(String(format: "tex2img: [Error] %@ cannot be scaled.\nThe width and height of the SVG file cannot be read.\nTry the resolution level 5 (actual size).\n", path))
+        case .tooSmallPDF(let path):
+            UtilityC.printStdErr(String(format: "tex2img: [Error] %@ cannot be scaled.\nA side of the PDF page would be shorter than 0.1 bp, too short for Ghostscript to write.\nRaise the resolution level.\n", path))
         }
     }
 

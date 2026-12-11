@@ -167,6 +167,8 @@ func text(_ result: EPSScaleResult) -> String? {
 
 SCALE_HARNESS = r'''import Quartz
 let maximumScaledPDFSide = 838_860.0
+let minimumScaledPDFSide = 0.1
+enum VectorScaleError { case tooSmallPDF(String) }
 extension String {
     var pathExtension: String { (self as NSString).pathExtension }
     func appendingPathComponent(_ a: String) -> String { (self as NSString).appendingPathComponent(a) }
@@ -175,6 +177,7 @@ extension String {
 final class Controller {
     var errors = [String]()
     func showImageSizeError() { errors.append("size") }
+    func showVectorScaleError(_ error: VectorScaleError) { errors.append("small") }
     func showExecError(_ command: String) { errors.append("exec") }
     func showFileGenerationError(_ path: String) { errors.append("file") }
     func appendOutputAndScroll(_ text: String, quiet: Bool) {}

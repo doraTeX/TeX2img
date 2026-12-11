@@ -36,6 +36,7 @@
 "imageSizeErrorMsg" = "An image format error occurred.\nThe image size may be too large.\nTry lower the resolution level.";
 "oldGhostscriptScaleErrorMsg" = "This Ghostscript is too old to scale vector images.\nSet the resolution level to 5 (actual size), or use Ghostscript 9.15 or later.";
 "unreadableEPSScaleErrorMsg" = "%@ cannot be scaled.\nThe header of the EPS file (%%%%BoundingBox and the like) or its last line, %%%%EOF, cannot be read.\nTry the resolution level 5 (actual size).";
+"tooSmallPDFScaleErrorMsg" = "%@ cannot be scaled.\nA side of the PDF page would be shorter than 0.1 bp, too short for Ghostscript to write.\nRaise the resolution level.";
 "unreadableSVGScaleErrorMsg" = "%@ cannot be scaled.\nThe width and height of the SVG file cannot be read.\nTry the resolution level 5 (actual size).";
 "initSettingsMsg" = "Initial Settings";
 "autoDetectionResult" = "Auto Detection Result";

@@ -671,6 +671,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             message = String(format: NSLocalizedString("unreadableEPSScaleErrorMsg", comment: ""), path)
         case .unreadableSVG(let path):
             message = String(format: NSLocalizedString("unreadableSVGScaleErrorMsg", comment: ""), path)
+        case .tooSmallPDF(let path):
+            message = String(format: NSLocalizedString("tooSmallPDFScaleErrorMsg", comment: ""), path)
         }
         performOnMainThread {
             UtilityG.runErrorPanel(message: message)

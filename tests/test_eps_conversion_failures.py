@@ -32,7 +32,7 @@ extension Data {
     init?(filePath: String) { try? self.init(contentsOf: URL(fileURLWithPath: filePath)) }
     func writeToPath(_ p: String) -> Bool { (try? self.write(to: URL(fileURLWithPath: p))) != nil }
 }
-enum VectorScaleError { case oldGhostscript, unreadableEPS(String), unreadableSVG(String) }
+enum VectorScaleError { case oldGhostscript, unreadableEPS(String), unreadableSVG(String), tooSmallPDF(String) }
 final class FakeController {
     var errors = [String]()
     var scaleErrors = [String]()

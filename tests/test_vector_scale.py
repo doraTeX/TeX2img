@@ -374,18 +374,26 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
     writer = PdfWriter()
     page_with(writer, [0, 0, 100, 50], '0 0 1 rg 10 10 80 30 re f')
     writer.write(root / 'box.pdf')
-    # A factor so small that Ghostscript writes a page of no size (0.006 x 0.003 bp, rounded to 2 decimals): an error, no output.
-    # 0.0006: 0.012 x 0.006 bp, written as 0.01 x 0.01 (the ratio of the sides changed).
-    for level in ('0.0003', '0.000003', '0.0006'):
+    # A side under 0.1 bp: Ghostscript would write it to 0.01 bp (0.012 x 0.006 as 0.01 x 0.01): an error, no output.
+    for level in ('0.0003', '0.000003', '0.0006', '0.004'):
         output = root / f'tiny{level}.pdf'
         result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
-        check(result.returncode != 0 and not output.exists() and 'image size may be too large' in result.stderr,
-              f'--resolution {level} makes a page of no size (or of another shape): an error', result)
+        check(result.returncode != 0 and not output.exists() and 'shorter than 0.1 bp' in result.stderr,
+              f'--resolution {level} makes a side under 0.1 bp: an error', result)
     # 0.1: 2 x 1 bp, small but written as it is.
     output = root / 'small0.1.pdf'
     result = run('--resolution', '0.1', '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
     check(result.returncode == 0 and output.exists() and close(size_of(output), [2, 1], 0.001),
           f'--resolution 0.1: a page of 2 x 1 bp: {output.exists() and size_of(output)}', result)
+    # A rule (101 x 1 bp at level 5) at about 1/3 and 1/5: its short side is rounded to 0.01 bp, but written.
+    writer = PdfWriter()
+    page_with(writer, [0, 0, 101, 1], '0 g 0 0 101 1 re f')
+    writer.write(root / 'rule.pdf')
+    for level, factor in (('1.666667', 1.666667 / 5), ('1.02', 1.02 / 5), ('1', 0.2)):
+        output = root / f'rule{level}.pdf'
+        result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'rule.pdf', output.name)
+        check(result.returncode == 0 and output.exists() and close(size_of(output), [101 * factor, factor], 0.0051),
+              f'--resolution {level}: a rule of {101 * factor} x {factor} bp: {output.exists() and size_of(output)}', result)
     # The integer BoundingBox of an EPS file from the decimal numbers: 100 x 50 at 1.1 is 110 x 55, not 111 x 56.
     output = root / 'box.eps'
     result = run('--resolution', '5.5', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
