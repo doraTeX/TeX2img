@@ -170,6 +170,22 @@ check(L.errors(inOutput: "(/x(y/t.tex\n! E.\nl.4 \\undefinedA\n") == [L.OutputEr
 check(L.errors(inOutput: "(/t.tex (/sty/a.sty (./b.tex\n! E.\nl.2 x\n\n))\n! E.\nl.3 y\n") == [L.OutputError(line: 3, context: "y")],
       "files in files")
 
+// A file name broken by TeX at the end of a line goes on in the next.
+let longStart = "(/t.tex (\"./a " + String(repeating: "b", count: 70)
+check(L.errors(inOutput: "\(longStart)\nbbbbbb(c.tex\")\n! E.\nl.3 \\undefinedA\n") == [L.OutputError(line: 3, context: "\\undefinedA")],
+      "a quoted name on two lines")
+let unquoted = "(/t.tex (./" + String(repeating: "d", count: 79 - 11)
+check(unquoted.utf8.count == 79, "a broken line is 79 bytes")
+check(L.errors(inOutput: "\(unquoted)\nddd(e.tex)\n! E.\nl.3 \\undefinedA\n") == [L.OutputError(line: 3, context: "\\undefinedA")],
+      "a name without quotation marks on two lines")
+check(L.errors(inOutput: "(/t.tex (./short.tex\n(x\n! E.\nl.3 \\undefinedA\n") == [],
+      "a name in a line that is not broken does not go on")
+
+check(L.errors(inOutput: "(/t.tex (./a b(c.tex)\n! E.\nl.3 \\undefinedA\n") == [L.OutputError(line: 3, context: "\\undefinedA")],
+      "a name with a space, without quotation marks")
+check(L.errors(inOutput: "(/t.tex (./x.tex [1] (./y.tex)\n! E.\nl.3 \\inX\n") == [],
+      "a space and [ end a name")
+
 // Read as it comes: the beginning dropped by the output window still counts, and a CR LF may come in two pieces.
 var reader = L.OutputReader()
 for piece in ["$ uplatex t.tex\r", "\n(/t.tex (./child", ".tex\r", "\n! E.\r\nl.2 \\inChild\r\n\r\n)\r\n! E.\r\nl.", "4 \\undefinedA"] {

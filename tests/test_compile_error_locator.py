@@ -107,15 +107,20 @@ PDFLATEX_CASE = (
     ],
 )
 
-# Files whose names have a space (written in quotation marks by LuaTeX) or a parenthesis. Line 4 of "child file.tex"
+# Files whose names have a space (written in quotation marks by LuaTeX) or a parenthesis, and long names that
+# TeX breaks at the end of a line. Line 4 of "child file.tex"
 # has an error, and line 4 of the compiled file is a comment with the same text.
 NAMES_CASE = (
     "\\documentclass{article}",
-    "\\input{\"child file.tex\"}\n% \\badChild\n\\undefinedA\n\\input{a(b}\n\\undefinedB",
-    {"child file.tex": "x\n" * 3 + "\\badChild\n", "a(b.tex": "% a comment\n"},
+    "\\input{\"child file.tex\"}\n% \\badChild\n\\undefinedA\n\\input{a(b}\n\\undefinedB\n"
+    "\\input{\"a " + "b" * 86 + "(c.tex\"}\n\\undefinedC\n\\input{" + "d" * 86 + "(e}\n\\undefinedD",
+    {"child file.tex": "x\n" * 3 + "\\badChild\n", "a(b.tex": "% a comment\n",
+     "a " + "b" * 86 + "(c.tex": "% a comment\n", "d" * 86 + "(e.tex": "% a comment\n"},
     [
         "body:3\t\\undefinedA",
         "body:5\t\\undefinedB",
+        "body:7\t\\undefinedC",
+        "body:9\t\\undefinedD",
     ],
 )
 

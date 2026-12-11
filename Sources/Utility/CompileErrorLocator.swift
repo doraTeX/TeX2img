@@ -99,6 +99,15 @@ enum CompileErrorLocator {
         private var openFiles = 0
         private var inShow = false
         private var showLines = 0
+        /// A file name that runs to the end of a line TeX broke (at max_print_line), and goes on in the next line.
+        private var nameGoesOn = NameGoesOn.none
+        private enum NameGoesOn {
+            case none
+            case quoted
+            case unquoted
+        }
+        /// TeX's max_print_line: a line this long (in bytes) was broken by TeX.
+        private static let maximumPrintLine = 79
         /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
         private var pending = ""
 
@@ -135,6 +144,7 @@ enum CompileErrorLocator {
             if line.hasPrefix("$ ") {
                 openFiles = 0
                 inShow = false
+                nameGoesOn = .none
                 return
             }
             if let match = CompileErrorLocator.lineErrorExpression.firstMatch(in: line, range: whole),
@@ -162,13 +172,32 @@ enum CompileErrorLocator {
             // Other parentheses are paired in the line ("(based on LaTeX2e ...)"); one left open at the end of the
             // line is the user's text, and its pair, if any, closes a file.
             let units = Array(line.utf16)
+            let wrapped = line.utf8.count >= Self.maximumPrintLine
             var otherOpen = 0
             var i = 0
+            // A file name that TeX broke at the end of the last line goes on here.
+            switch nameGoesOn {
+            case .none:
+                break
+            case .quoted:
+                i = Self.quotedNameEnd(units, from: 0)
+                nameGoesOn = i > units.count ? .quoted : .none
+            case .unquoted:
+                i = Self.unquotedNameEnd(units, from: 0)
+                nameGoesOn = i == units.count && wrapped ? .unquoted : .none
+            }
             while i < units.count {
                 let unit = units[i]
-                if unit == 0x28, let end = Self.fileNameEnd(units, after: i) {
+                if unit == 0x28, i + 1 < units.count, units[i + 1] == 0x22, Self.beginsPath(units, at: i + 2) {
                     openFiles += 1
-                    i = end
+                    i = Self.quotedNameEnd(units, from: i + 2)
+                    if i > units.count { nameGoesOn = .quoted }
+                    continue
+                }
+                if unit == 0x28, Self.beginsPath(units, at: i + 1) {
+                    openFiles += 1
+                    i = Self.unquotedNameEnd(units, from: i + 1)
+                    if i == units.count && wrapped { nameGoesOn = .unquoted }
                     continue
                 }
                 if unit == 0x28 {
@@ -184,26 +213,25 @@ enum CompileErrorLocator {
             }
         }
 
-        /// If the "(" at `open` begins a file (followed by a path, or by a double quotation mark and a path), where
-        /// its name ends: after the closing quotation mark, or at the space or tab after the name, or at a ")" that
-        /// a letter, digit, ".", "-" or "_" does not follow. So the parentheses in a name ("(./a(b.tex)",
-        /// "(./a)b.tex") do not count, and those that close files right after it ("(./size10.clo))", "(./x.tex)]")
-        /// do.
-        private static func fileNameEnd(_ units: [UInt16], after open: Int) -> Int? {
-            let quote: UInt16 = 0x22, space: UInt16 = 0x20, tab: UInt16 = 0x09, close: UInt16 = 0x29
-            if open + 1 < units.count, units[open + 1] == quote, beginsPath(units, at: open + 2) {
-                var k = open + 2
-                while k < units.count, units[k] != quote { k += 1 }
-                return min(k + 1, units.count)
-            }
-            guard beginsPath(units, at: open + 1) else { return nil }
+        /// After the closing quotation mark of a name, or past the end of the line (units.count + 1) if it has none.
+        private static func quotedNameEnd(_ units: [UInt16], from start: Int) -> Int {
+            var k = start
+            while k < units.count, units[k] != 0x22 { k += 1 }
+            return k + 1
+        }
+
+        /// Where a name without quotation marks ends: at a space, tab or ")" that a letter, digit, ".", "-" or "_"
+        /// does not follow (TeX writes a name with a space without quotation marks too: "(./a b.tex"). So the
+        /// parentheses in a name ("(./a(b.tex)", "(./a)b.tex") do not count, and those that close files right after
+        /// it ("(./size10.clo))", "(./x.tex)]", "(./x.tex [1]") do.
+        private static func unquotedNameEnd(_ units: [UInt16], from start: Int) -> Int {
             func continuesName(_ k: Int) -> Bool {
                 guard k < units.count, let scalar = Unicode.Scalar(units[k]) else { return false }
                 return CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
             }
-            var k = open + 1
-            while k < units.count, units[k] != space, units[k] != tab {
-                if units[k] == close && !continuesName(k + 1) { break }
+            var k = start
+            while k < units.count {
+                if (units[k] == 0x29 || units[k] == 0x20 || units[k] == 0x09) && !continuesName(k + 1) { break }
                 k += 1
             }
             return k
