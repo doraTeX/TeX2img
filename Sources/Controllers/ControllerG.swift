@@ -199,6 +199,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var errorJumpInput: (preamble: String, body: String, utfExport: Bool, encoding: String.Encoding)?
     /// errorJumpInput read for Go to Error, the first time it is used.
     private var errorJumpLocatorInput: CompileErrorLocator.Input?
+    /// The errors of the output of the last generation, read as it comes (the output window drops its beginning).
+    private var errorOutputReader = CompileErrorLocator.OutputReader()
     private var errorJumpIndex = 0
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
@@ -443,6 +445,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         guard !str.isEmpty, let textStorage = outputTextView.textStorage else { return }
         let selection = outputTextView.selectedRanges.map(\.rangeValue)
         let selecting = selection.contains { $0.length > 0 }
+        errorOutputReader.append(str)
         textStorage.beginEditing()
         textStorage.append(NSAttributedString(string: str, attributes: outputTextAttributes()))
         var removed = 0
@@ -2442,6 +2445,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         converter = Converter.converter(withProfile: profile)
         resetPendingOutput()
         outputTextView.textStorage?.mutableString.setString("")
+        errorOutputReader = CompileErrorLocator.OutputReader()
         printCurrentStatus(profile)
 
         errorJumpIndex = 0
@@ -2553,7 +2557,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             locatorInput = CompileErrorLocator.Input(preamble: input.preamble, body: input.body, sources: sources)
             errorJumpLocatorInput = locatorInput
         }
-        let targets = CompileErrorLocator.targets(inOutput: outputTextView.string, input: locatorInput)
+        let targets = CompileErrorLocator.targets(for: errorOutputReader.errorsSoFar(), input: locatorInput)
         guard !targets.isEmpty else {
             NSSound.beep()
             return

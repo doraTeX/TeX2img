@@ -139,16 +139,38 @@ check(L.errors(inOutput: "(/t.tex\n! Error.\nl.3\n") == [L.OutputError(line: 3, 
 check(L.errors(inOutput: "(/t.tex\n! Error.\nl.3 ...\u{FFFD}\u{FFFD}abc\n") == [L.OutputError(line: 3, context: "abc")],
       "a character cut by ... is dropped")
 check(L.errors(inOutput: "(/t.tex\n! Error.\nl.12a\n") == [], "l. needs a number and a space")
-check(L.errors(inOutput: "! Error.\nl.3 x\n") == [], "an error before the file is opened")
+check(L.errors(inOutput: "! Error.\nl.3 x\n") == [L.OutputError(line: 3, context: "x")],
+      "no file seen open: the error is kept, for its text to decide")
 // A file-line-error header that TeX broke in two: the l.N line still counts.
 check(L.errors(inOutput: "(/very/long/path/temp.tex\n/very/long/path/temp.\ntex:3: Undefined control sequence.\nl.3 \\badOne\n")
       == [L.OutputError(line: 3, context: "\\badOne")], "a broken file-line-error header")
-// The contents of a long box are on more than one line.
-let longBox = String(repeating: "a", count: 78) + "("
-check(L.errors(inOutput: "(/t.tex\nOverfull \\hbox (1pt too wide) in paragraph at lines 1--1\n\(longBox)\n(b\n! E.\nl.1 x\n")
-      == [L.OutputError(line: 1, context: "x")], "the line after a wrapped box line is the box's")
+// Only a parenthesis followed by a path opens a file; a ")" with no file open is ignored.
+let box76 = "\\OT1/cmr/m/n/10 " + String(repeating: "a", count: 60)
+check(box76.utf8.count == 76, "a box line of 76 bytes")
+check(L.errors(inOutput: "(/t.tex\nOverfull \\hbox (1pt too wide) detected at line 4\n\(box76)\n(./child.tex\n! E.\nl.5 \\badChild\n\n)\n! E.\nl.7 \\undefinedB\n")
+      == [L.OutputError(line: 7, context: "\\undefinedB")], "only the line after a box is its contents")
 check(L.errors(inOutput: "(/t.tex\nOverfull \\hbox (1pt too wide) in paragraph at lines 1--1\n[]x (\n(./b.tex\n! E.\nl.1 x\n") == [],
-      "the line after a short box is counted")
+      "the line after a box line is counted")
+check(L.errors(inOutput: "(/t.tex\nRunaway argument?\n{(abc\n! Paragraph ended before \\test was complete.\n<to be read again>\n                   \\par\nl.6\n\n! E.\nl.7 \\undefinedA\n")
+      == [L.OutputError(line: 6, context: ""), L.OutputError(line: 7, context: "\\undefinedA")], "a runaway argument's parenthesis")
+check(L.errors(inOutput: "(/t.tex\nMissing character: There is no ( in font nullfont!\n! E.\nl.3 \\undefinedA\n")
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "a missing character warning's parenthesis")
+check(L.errors(inOutput: "(/t.tex (./a)b.tex\n! E.\nl.2 \\inChild\n\n)\n! E.\nl.4 \\undefinedA\n")
+      == [L.OutputError(line: 2, context: "\\inChild"), L.OutputError(line: 4, context: "\\undefinedA")],
+      "a file name with a parenthesis keeps the errors after it")
+check(L.errors(inOutput: "(/x(y/t.tex\n! E.\nl.4 \\undefinedA\n") == [L.OutputError(line: 4, context: "\\undefinedA")],
+      "a ( in the path of the compiled file")
+check(L.errors(inOutput: "(/t.tex (/sty/a.sty (./b.tex\n! E.\nl.2 x\n\n))\n! E.\nl.3 y\n") == [L.OutputError(line: 3, context: "y")],
+      "files in files")
+
+// Read as it comes: the beginning dropped by the output window still counts, and a CR LF may come in two pieces.
+var reader = L.OutputReader()
+for piece in ["$ uplatex t.tex\r", "\n(/t.tex (./child", ".tex\r", "\n! E.\r\nl.2 \\inChild\r\n\r\n)\r\n! E.\r\nl.", "4 \\undefinedA"] {
+    reader.append(piece)
+}
+check(reader.errorsSoFar() == [L.OutputError(line: 4, context: "\\undefinedA")], "pieces: \(reader.errorsSoFar())")
+reader.append("\r\n\r\n! E.\nl.4 \\undefinedA\n")
+check(reader.errorsSoFar() == [L.OutputError(line: 4, context: "\\undefinedA")], "the line not yet ended is read once")
 
 // The ^^ notation.
 check(L.decodingCaretNotation("^^c3^^a9x") == "\u{00E9}x", "^^ bytes from 80 on are UTF-8")

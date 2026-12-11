@@ -2,7 +2,7 @@
 """Checks Go to Error (issue #81): CompileErrorLocator reads the errors of the output, keeps those in the input, and
 finds their places in the preamble and the body (tests/CompileErrorLocatorRegression.swift). Then, if uplatex is
 found, compiles a document with errors in the preamble, the body, at \\end{document} and in a style file it loads,
-and reads its real output (and pdflatex's). Converter must still compose the file as CompileErrorLocator.composedSource does.
+and reads its real output (and that of pdflatex and lualatex). Converter must still compose the file as CompileErrorLocator.composedSource does.
 No window is shown; TeX runs in a temporary folder with HOME and TMPDIR there.
 """
 import glob
@@ -52,7 +52,7 @@ def main():
         if subprocess.run([binary]).returncode != 0:
             failures.append("CompileErrorLocatorRegression")
 
-        for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE)):
+        for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE), ("lualatex", PDFLATEX_CASE)):
             candidates = engine_candidates(engine)
             path = next((c for i, c in enumerate(candidates)
                          if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
@@ -73,6 +73,7 @@ def main():
 # Line 5 of the style file has an error, as has line 5 of the compiled file (body line 1). Line 10 of child.tex has
 # an error, and line 10 of the compiled file is a comment with the same text. The preamble ends with a CR, which
 # ends one line with the LF after it. A box has parentheses that are not closed, and \show is not an error.
+# A runaway argument and a missing character print a parenthesis that is not closed.
 UPLATEX_CASE = (
     "\\documentclass{article}\n\\usepackage{bad}\n\\newcommand{\\foo}{}\\undefinedA\r",
     "Hello \\undefinedB world\r\n\\begin{itemize}\\item a\n¥undefinedC x\n日本語\\undefinedD\n\\input{child}\n"
@@ -89,11 +90,15 @@ UPLATEX_CASE = (
 )
 PDFLATEX_CASE = (
     "\\documentclass{article}\n\\usepackage{bad}\r",
-    "é\\undefinedE\n\\input{child}\n% \\childError\n\\hbox to 1pt{(((}\n\\undefinedF",
+    "é\\undefinedE\n\\input{child}\n% \\childError\n\\hbox to 1pt{(((}\n\\undefinedF\n\\def\\test#1{}\n\\test{(abc\n\n"
+    "\\undefinedG\n\\tracinglostchars=2 \\setbox0=\\hbox{\\nullfont (}\\undefinedH",
     {"child.tex": "x\n" * 5 + "\\childError\n"},
     [
         "body:1\té\\undefinedE",
         "body:5\t\\undefinedF",
+        "body:8\t",
+        "body:9\t\\undefinedG",
+        "body:10\ts=2 \\setbox0=\\hbox{\\nullfont (}\\undefinedH",
     ],
 )
 

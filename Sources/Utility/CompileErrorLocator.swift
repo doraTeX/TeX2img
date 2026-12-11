@@ -69,105 +69,131 @@ enum CompileErrorLocator {
 
     // MARK: - Reading the output
 
-    private static let lineErrorExpression = try! NSRegularExpression(pattern: "^l\\.([0-9]+)(?: (.*))?\\z", options: .dotMatchesLineSeparators)
-    private static let fileLineErrorExpression = try! NSRegularExpression(pattern: "^.+:[0-9]+: ")
-    /// Lines that TeX's line breaking at max_print_line (79) has probably continued on the next line.
-    private static let wrappedLineBytes = 76
-    /// The most lines of an error message and its context (LaTeX's messages are a few lines).
-    private static let maximumBlockLines = 100
+    fileprivate static let lineErrorExpression = try! NSRegularExpression(pattern: "^l\\.([0-9]+)(?: (.*))?\\z", options: .dotMatchesLineSeparators)
+    fileprivate static let fileLineErrorExpression = try! NSRegularExpression(pattern: "^.+:[0-9]+: ")
 
-    private enum Block {
-        case none
-        case error
-        case show
-        case shortDisplay
+    /// The errors of the output, in order, each (line, text) once (OutputReader).
+    static func errors(inOutput output: String) -> [OutputError] {
+        var reader = OutputReader()
+        reader.append(output)
+        return reader.errorsSoFar()
     }
 
-    /// The errors of the output in the compiled file, in order, each (line, text) once.
+    /// Reads the output as it comes, so that what the output window drops from its beginning still counts.
     ///
     /// The place of an error is its first `l.N` line; the `l.N` of \show and the like (a block that begins with
-    /// "> ") is not an error. An error is in the compiled file when TeX had only that file open: the parentheses
-    /// TeX prints when it opens and closes a file are counted from each command ("$ " line, ControllerG.execCommand),
-    /// and an error at depth 1 is in the first file TeX opened. Parentheses of the user's text are not counted:
-    /// those of error messages and their context (up to the `l.N` or `<*>` line and the line after it), of \show
-    /// blocks, and of the line after an Overfull or Underfull box (its contents).
-    static func errors(inOutput output: String) -> [OutputError] {
-        var result: [OutputError] = []
-        var depth = 0
-        var block = Block.none
-        var blockLines = 0
-        var skipNext = false
-        let text = output as NSString
-        for range in lineRanges(of: output) {
-            let line = text.substring(with: range)
-            let whole = NSRange(location: 0, length: range.length)
+    /// "> ") is not an error. An error is not in the compiled file when TeX had another file open on it: from each
+    /// command ("$ " line, ControllerG.execCommand), the files TeX opens ("(" followed by a path: "/", "./", "../" or
+    /// "~") and closes (")") are counted, and an `l.N` while two or more are open (the compiled file and one it
+    /// read, such as a style file or a file of \input) is left out. Other parentheses are paired in their line, and
+    /// one left open at the end of the line is dropped; a ")" with no pair and no file open is ignored. So a
+    /// parenthesis of the user's text, anywhere in the output, can only make an error of another file be kept (and
+    /// then checked by its text), not an error of the compiled file be left out (but for a "(" followed by a path,
+    /// or a ")" in the line after an unclosed one of the user's text). TeX writes a file it opens on the same line as other output, the rest of a line of
+    /// context included, so every line is counted.
+    struct OutputReader {
+        /// The most lines of a \show block (the meaning of a long macro).
+        private static let maximumShowLines = 100
+
+        private var result: [OutputError] = []
+        private var openFiles = 0
+        private var inShow = false
+        private var showLines = 0
+        /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
+        private var pending = ""
+
+        init() {}
+
+        mutating func append(_ text: String) {
+            pending += text
+            var ranges = CompileErrorLocator.lineRanges(of: pending)
+            var rest = ranges.removeLast()
+            if pending.utf16.last == 0x0D, let last = ranges.popLast() {
+                // A CR at the end: the LF that may come next ends the same line.
+                rest = NSRange(location: last.location, length: (pending as NSString).length - last.location)
+            }
+            let string = pending as NSString
+            for range in ranges {
+                read(string.substring(with: range))
+            }
+            pending = string.substring(with: rest)
+        }
+
+        /// The errors so far, the line not yet ended included.
+        func errorsSoFar() -> [OutputError] {
+            var copy = self
+            let last = copy.pending.hasSuffix("\r") ? String(copy.pending.dropLast()) : copy.pending
+            copy.pending = ""
+            if !last.isEmpty {
+                copy.read(last)
+            }
+            return copy.result
+        }
+
+        private mutating func read(_ line: String) {
+            let whole = NSRange(location: 0, length: (line as NSString).length)
             if line.hasPrefix("$ ") {
-                depth = 0
-                block = .none
-                skipNext = false
-                continue
+                openFiles = 0
+                inShow = false
+                return
             }
-            if skipNext {
-                skipNext = false
-                if block == .shortDisplay {
-                    skipNext = line.utf8.count >= wrappedLineBytes
-                    if !skipNext { block = .none }
-                }
-                continue
-            }
-            if let match = lineErrorExpression.firstMatch(in: line, range: whole),
-               let number = Int(text.substring(with: NSRange(location: range.location + match.range(at: 1).location,
-                                                               length: match.range(at: 1).length))), number > 0 {
-                if block != .show && depth == 1 {
+            if let match = CompileErrorLocator.lineErrorExpression.firstMatch(in: line, range: whole),
+               let number = Int((line as NSString).substring(with: match.range(at: 1))), number > 0 {
+                if !inShow && openFiles < 2 {
                     let textRange = match.range(at: 2)
                     let context = textRange.location == NSNotFound ? "" : (line as NSString).substring(with: textRange)
-                    let error = OutputError(line: number, context: trimmedContext(context))
+                    let error = OutputError(line: number, context: CompileErrorLocator.trimmedContext(context))
                     if !result.contains(error) {
                         result.append(error)
                     }
                 }
-                block = .none
-                skipNext = true
-                continue
-            }
-            if line.hasPrefix("!") || fileLineErrorExpression.firstMatch(in: line, range: whole) != nil {
-                block = .error
-                blockLines = 0
-                continue
-            }
-            if block == .error || block == .show {
-                blockLines += 1
-                if line.hasPrefix("<*>") {
-                    block = .none
-                    skipNext = true
-                    continue
+                inShow = false
+            } else if line.hasPrefix("!") || CompileErrorLocator.fileLineErrorExpression.firstMatch(in: line, range: whole) != nil {
+                inShow = false
+            } else if line.hasPrefix("> ") {
+                inShow = true
+                showLines = 0
+            } else if inShow {
+                showLines += 1
+                if line.hasPrefix("<*>") || showLines > Self.maximumShowLines {
+                    inShow = false
                 }
-                if blockLines <= maximumBlockLines { continue }
-                block = .none
             }
-            if line.hasPrefix("> ") {
-                block = .show
-                blockLines = 0
-                continue
-            }
-            if line.hasPrefix("Overfull \\") || line.hasPrefix("Underfull \\") {
-                block = .shortDisplay
-                skipNext = true
-                continue
-            }
-            for unit in line.utf16 {
+            // Other parentheses are paired in the line ("(based on LaTeX2e ...)"); one left open at the end of the
+            // line is the user's text, and its pair, if any, closes a file.
+            let units = Array(line.utf16)
+            var otherOpen = 0
+            for (i, unit) in units.enumerated() {
                 if unit == 0x28 {
-                    depth += 1
+                    if Self.beginsPath(units, at: i + 1) {
+                        openFiles += 1
+                    } else {
+                        otherOpen += 1
+                    }
                 } else if unit == 0x29 {
-                    depth = max(0, depth - 1)
+                    if otherOpen > 0 {
+                        otherOpen -= 1
+                    } else if openFiles > 0 {
+                        openFiles -= 1
+                    }
                 }
             }
         }
-        return result
+
+        /// Whether a path begins there: "/", "./", "../" or "~".
+        private static func beginsPath(_ units: [UInt16], at i: Int) -> Bool {
+            func unit(_ k: Int) -> UInt16? { k < units.count ? units[k] : nil }
+            let slash: UInt16 = 0x2F, dot: UInt16 = 0x2E, tilde: UInt16 = 0x7E
+            switch unit(i) {
+            case slash, tilde: return true
+            case dot: return unit(i + 1) == slash || (unit(i + 1) == dot && unit(i + 2) == slash)
+            default: return false
+            }
+        }
     }
 
     /// The text after `l.N`: a beginning cut by "..." (a long line) loses the "..." and a character it cut.
-    private static func trimmedContext(_ context: String) -> String {
+    fileprivate static func trimmedContext(_ context: String) -> String {
         guard context.hasPrefix("...") else { return context }
         return String(context.dropFirst(3).drop { $0 == "\u{FFFD}" })
     }
@@ -299,7 +325,11 @@ enum CompileErrorLocator {
 
     /// The places of the errors of the output that are in the compiled file.
     static func targets(inOutput output: String, input: Input) -> [Target] {
-        errors(inOutput: output).compactMap { error in
+        targets(for: errors(inOutput: output), input: input)
+    }
+
+    static func targets(for errors: [OutputError], input: Input) -> [Target] {
+        errors.compactMap { error in
             guard input.contextMatches(error.context, line: error.line),
                   let (field, place) = input.place(ofLine: error.line) else { return nil }
             return Target(field: field, place: place, context: error.context)
