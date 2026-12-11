@@ -191,6 +191,11 @@ class ControllerC: NSObject, OutputController {
                              + reasons.joined(separator: "; ") + ".\nInstall it, or specify the \(role) with \(option).\n")
     }
 
+    func resolvedCommand(_ command: String) -> String {
+        guard let path = UtilityC.getPath(command.programPath) else { return command }
+        return path.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(command.argumentsString)
+    }
+
     func showDefaultCompilerHint() {
         UtilityC.printStdErr("""
             tex2img: The LaTeX compiler was the default, pdflatex. For another compiler, write a directive such as \

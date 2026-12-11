@@ -299,7 +299,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     help_text = subprocess.run([cli, '--help'], capture_output=True, text=True, env=env).stdout
     for text in ('Choosing the compiler:', 'export TEX2IMG_LATEX=platex', '--latex platex', 'TEX2IMG_DVIDRIVER',
                  '% LaTeX compiler: NAME', '% !TEX program = NAME', '% DVI driver: NAME', 'default: pdflatex',
-                 'Unlike TeXShop', 'first 20 lines'):
+                 'Unlike TeXShop', 'first 20 lines', 'checked before compiling'):
         check(text in help_text, f'the help tells {text!r}')
 
 if failures:

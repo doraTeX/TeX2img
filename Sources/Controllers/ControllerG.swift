@@ -212,13 +212,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var preambleImportedDuringFirstLaunchSearch = false
     /// The first launch is searching the programs: the preamble cannot be changed, by typing or by a template (C2-1).
     private var firstLaunchSearchRunning = false
-    /// The folders of the files whose sources were opened (imported), newest last: a directive in such a source
-    /// never runs a program in them (B2-5), also after the next launch, which restores the preamble.
+    /// The folders of all the files whose sources were opened (imported), as given and as they really are: a
+    /// directive never runs a program in them (B2-5). None is ever forgotten, and they are saved: the preamble that
+    /// a source put in may come back (Undo, the next launch) whatever was opened since.
     private var importedSourceFolders = [String]()
-    private static let importedSourceFoldersLimit = 32
-    /// The folders of the file that the current preamble came from (as given and as it really is): kept, and saved,
-    /// as long as no other source puts its preamble in, however many sources are opened in the meantime.
-    private var preambleSourceFolders = [String]()
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -693,6 +690,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    /// The app's settings hold the programs as they are run.
+    func resolvedCommand(_ command: String) -> String {
+        command
+    }
+
     func showDefaultCompilerHint() {}
 
     func epstopdfExists() -> Bool { true }
@@ -1071,10 +1073,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         loadSetting(for: preambleTextView, from: aProfile, key: PreambleKey)
         // A preset adds its folders: those of sources opened in this session are kept.
         for folder in aProfile[ImportedSourceFoldersKey] as? [String] ?? [] { rememberImportedSourceFolder(folder) }
-        if aProfile[PreambleKey] != nil {
-            // The preamble of the profile, with the folders it came from.
-            preambleSourceFolders = aProfile[PreambleSourceFoldersKey] as? [String] ?? []
-        }
         refreshOutputTextView(usingProfile: aProfile)
 
         sourceTextView.fixupTabs()
@@ -1243,7 +1241,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             }
             currentProfile[PreambleKey] = preambleTextView.textStorage?.string ?? ""
             currentProfile[ImportedSourceFoldersKey] = importedSourceFolders
-            currentProfile[PreambleSourceFoldersKey] = preambleSourceFolders
             currentProfile[SourceBodyKey] = sourceTextView.textStorage?.string ?? ""
             currentProfile[InputMethodKey] = directInputButton.state == .on ? InputMethod.direct.rawValue : InputMethod.fromFile.rawValue
             currentProfile[InputSourceFilePathKey] = inputSourceFileTextField.stringValue
@@ -1792,8 +1789,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return ["", contents]
     }
 
-    /// - Parameter folders: the folders of the file that the source came from (as given and as it really is).
-    private func placeImportedSource(_ contents: String, folders: [String]) {
+    private func placeImportedSource(_ contents: String) {
         // Windows (CRLF) and old Mac (CR) line breaks become LF, as TeXShop does when opening a file.
         // \UTF commands that \UTF output wrote (TeX2img's embedded source, or a file saved by TeXShop) become
         // characters again, as TeXShop does when opening a file; \CID commands are kept.
@@ -1802,7 +1798,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let parts = analyzeContents(contents)
         if !parts[0].isEmpty {
             preambleTextView.replaceEntireContents(with: parts[0])
-            preambleSourceFolders = folders
             preambleImportedDuringFirstLaunchSearch = true
         }
         if !parts[1].isEmpty {
@@ -1814,12 +1809,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     private func rememberImportedSourceFolder(_ folder: String) {
-        guard !folder.isEmpty else { return }
-        importedSourceFolders.removeAll { $0 == folder }
+        guard !folder.isEmpty, !importedSourceFolders.contains(folder) else { return }
         importedSourceFolders.append(folder)
-        if importedSourceFolders.count > Self.importedSourceFoldersLimit {
-            importedSourceFolders.removeFirst(importedSourceFolders.count - Self.importedSourceFoldersLimit)
-        }
     }
 
     private func stringEncoding(from option: String?) -> String.Encoding {
@@ -1908,14 +1899,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         if let contents {
             if skipConfirm || UtilityG.runConfirmPanel(message: NSLocalizedString("overwriteContentsWarningMsg", comment: "")) {
-                var folders = [String]()
                 if let inputPath = input as? String {
                     // The folder of the file as given and as it really is (a link to a file elsewhere, a linked folder).
-                    folders = [Utility.getFullPath(inputPath)?.deletingLastPathComponent,
-                               DirectedProgramResolver.realPath(inputPath)?.deletingLastPathComponent].compactMap { $0 }
-                    folders.forEach(rememberImportedSourceFolder)
+                    [Utility.getFullPath(inputPath)?.deletingLastPathComponent,
+                     DirectedProgramResolver.realPath(inputPath)?.deletingLastPathComponent].compactMap { $0 }
+                        .forEach(rememberImportedSourceFolder)
                 }
-                placeImportedSource(contents, folders: folders)
+                placeImportedSource(contents)
                 if let outputFilePath {
                     outputFileTextField.stringValue = outputFilePath
                 }

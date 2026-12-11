@@ -23,6 +23,8 @@ protocol OutputController: AnyObject {
     func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String])
     /// The command-line tool compiled with its fixed default (pdflatex), and the compilation failed.
     func showDefaultCompilerHint()
+    /// The command with its program as it is run (the command-line tool looks for it on PATH when a DVI file needs it).
+    func resolvedCommand(_ command: String) -> String
     func epstopdfExists() -> Bool
     func mudrawExists() -> Bool
     func pdftopsExists() -> Bool
@@ -142,8 +144,6 @@ class Converter: NSObject {
     private var directOutputKanji: String?
     /// The folders of the sources that the app opened: a directive never runs a program in them.
     private var importedSourceFolders = [String]()
-    /// The folders of the sources that the app's current preamble came from: a directive never runs a program in them.
-    private var preambleSourceFolders = [String]()
     /// The folder of the input file as it really is (when the file is a link).
     private var inputRealFolder: String?
     /// The DVI driver that a directive names, looked for when a DVI file needs it.
@@ -207,7 +207,6 @@ class Converter: NSObject {
         engineName = latexPath.programName
         sourceEncoding = encoding
         importedSourceFolders = aProfile[ImportedSourceFoldersKey] as? [String] ?? []
-        preambleSourceFolders = aProfile[PreambleSourceFoldersKey] as? [String] ?? []
 
         switch workingDirectoryType {
         case Int(WorkingDirectoryCurrent):
@@ -1491,6 +1490,8 @@ class Converter: NSObject {
             }
 
             if requireDviDriver {
+                // The DVI driver of the settings is looked for now (the folder where that of a directive is looked for).
+                dviDriverPath = controller?.resolvedCommand(dviDriverPath) ?? dviDriverPath
                 if let name = pendingDirectedDviDriver {
                     switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath,
                                                            excludedFolders: excludedFoldersForDirectives) {
@@ -1954,10 +1955,10 @@ class Converter: NSObject {
     }
 
     /// The folders whose programs a directive never runs: the folder of the source (as given and as it really is), the
-    /// folders that the app's preamble and the sources it opened came from, the working folder and TeX2img's
+    /// folders of the sources that the app opened, the working folder and TeX2img's
     /// temporary folder.
     private var excludedFoldersForDirectives: [String] {
-        [additionalInputPath ?? "", inputRealFolder ?? ""] + preambleSourceFolders + importedSourceFolders
+        [additionalInputPath ?? "", inputRealFolder ?? ""] + importedSourceFolders
             + [workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
     }
 

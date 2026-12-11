@@ -2,8 +2,7 @@
 """Checks, with the product's Converter, how the directives of a source that the app makes (its preamble and body,
 compileAndConvert(withBody:)) are followed (issue #99):
 
-- the folders of the sources that the app opened (ImportedSourceFolders) and the folders that its preamble came from
-  (PreambleSourceFolders) are never searched, also through a link;
+- the folders of the sources that the app opened (ImportedSourceFolders) are never searched, also through a link;
 - a source with a directive for an engine that reads UTF-8 is written in UTF-8, whatever the encoding of Settings, so
   that characters that Shift JIS lacks do not stop the conversion (B2-7).
 
@@ -46,8 +45,7 @@ let realGs = CommandLine.arguments[3]
 let fm = FileManager.default
 let controller = ControllerC()
 
-func convert(latex: String, preamble: String, body: String, encoding: String, imported: [String], output: String,
-             preambleFolders: [String] = []) -> Bool {
+func convert(latex: String, preamble: String, body: String, encoding: String, imported: [String], output: String) -> Bool {
     var profile: Profile = [:]
     profile[LatexPathKey] = latex
     profile[DviDriverPathKey] = "dvipdfmx"
@@ -65,7 +63,6 @@ func convert(latex: String, preamble: String, body: String, encoding: String, im
     profile[ControllerKey] = controller
     profile[WorkingDirectoryTypeKey] = Int(WorkingDirectoryTmp)
     profile[ImportedSourceFoldersKey] = imported
-    profile[PreambleSourceFoldersKey] = preambleFolders
     let converter = Converter(profile: profile)
     return withExtendedLifetime(controller) { converter.compileAndConvert(withBody: body) }
 }
@@ -95,11 +92,6 @@ check(!fm.fileExists(atPath: marker), "the xelatex that leads into the folder of
 _ = convert(latex: bin + "/uplatex", preamble: preambleXe, body: "$x$", encoding: "utf8", imported: [],
             output: root + "/xe2.pdf")
 check(fm.fileExists(atPath: marker), "without the opened folder, the link is followed")
-try! fm.removeItem(atPath: marker)
-// The folder that the preamble came from, also when it is no longer among the sources opened last.
-_ = convert(latex: bin + "/uplatex", preamble: preambleXe, body: "$x$", encoding: "utf8", imported: [],
-            output: root + "/xe3.pdf", preambleFolders: [opened])
-check(!fm.fileExists(atPath: marker), "the xelatex that leads into the folder that the preamble came from is not run")
 
 // MARK: The source is written in the encoding of the engine that the directive chose
 

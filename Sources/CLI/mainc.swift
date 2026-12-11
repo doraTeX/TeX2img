@@ -386,7 +386,6 @@ struct Tex2imgCommand: ParsableCommand {
             UtilityC.suggestLatexOption()
             throw Tex2imgCLIError.failed
         }
-        let dviDriverPath = UtilityC.getPath(dviDriver.programPath)
         guard let gsPath = UtilityC.getPath(gs.programPath) else {
             controller.showNotFoundError(gs.programName)
             throw Tex2imgCLIError.failed
@@ -406,7 +405,8 @@ struct Tex2imgCommand: ParsableCommand {
         // The path found is written as one word of the command (it may have a space); a program not found is kept
         // as it was given.
         profile[LatexPathKey] = latexPath.map { $0.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(latex.argumentsString) } ?? latex
-        profile[DviDriverPathKey] = dviDriverPath.map { $0.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(dviDriver.argumentsString) } ?? dviDriver
+        // The DVI driver is kept as it was given: it is looked for when it is checked or a DVI file needs it.
+        profile[DviDriverPathKey] = dviDriver
         profile[LatexSourceKey] = latexSource.rawValue
         profile[DviDriverSourceKey] = dviDriverSource.rawValue
         profile[GsPathKey] = gsPath.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(gs.argumentsString)
@@ -833,7 +833,9 @@ private func printUsage() {
     print("                                             : the same name; uplatex -synctex=1 compiles")
     print("      TEX2IMG_LATEX='uplatex -synctex=1' and \"% LaTeX compiler: lualatex\"")
     print("                                             : lualatex compiles, without -synctex=1")
-    print("    A DVI driver is looked for only when the compiler has made a DVI file.")
+    print("    With a directive that is followed (for the compiler or the DVI driver, even with the same name), the DVI")
+    print("    driver is looked for only when the compiler has made a DVI file; without one, a DVI driver from an option or")
+    print("    the environment is checked before compiling.")
     print("    -kanji is given only to platex and uplatex that a directive chose.")
     print("  The output tells where the compiler and the DVI driver were taken from.")
     print("")

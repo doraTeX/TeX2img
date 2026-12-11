@@ -210,8 +210,6 @@ let DviDriverSourceKey = "DviDriverSource"
 /// The profile key with which the app tells the converter the folders of the sources it opened (an array of paths):
 /// a directive never runs a program in them.
 let ImportedSourceFoldersKey = "ImportedSourceFolders"
-/// The folders that the app's current preamble came from (an array of paths): kept as long as the preamble is.
-let PreambleSourceFoldersKey = "PreambleSourceFolders"
 
 /// Where the command-line tool took a program from, in the order in which they win (C2-3).
 enum CommandSource: String {
