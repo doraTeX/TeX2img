@@ -1,6 +1,10 @@
 import Foundation
 
 class ControllerC: NSObject, OutputController {
+    /// The folder in which tex2img was started: programs are looked for on PATH from there, as the options are read,
+    /// also after the conversion has moved to its working folder.
+    private let launchDirectory = FileManager.default.currentDirectoryPath
+
     var mudrawPath = "mudraw"
     private static let runningTaskLock = NSLock()
     private static var runningTask: Process?
@@ -192,7 +196,9 @@ class ControllerC: NSObject, OutputController {
     }
 
     func resolvedCommand(_ command: String) -> String {
-        guard let path = UtilityC.getPath(command.programPath) else { return command }
+        guard let found = UtilityC.getPath(command.programPath, atDirectory: launchDirectory) else { return command }
+        // A relative folder of PATH gives a path from the folder where tex2img was started.
+        let path = found.hasPrefix("/") ? found : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
         return path.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(command.argumentsString)
     }
 

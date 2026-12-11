@@ -1490,8 +1490,11 @@ class Converter: NSObject {
             }
 
             if requireDviDriver {
-                // The DVI driver of the settings is looked for now (the folder where that of a directive is looked for).
-                dviDriverPath = controller?.resolvedCommand(dviDriverPath) ?? dviDriverPath
+                // The DVI driver of the settings is looked for now, as when the options were read (the folder where that
+                // of a directive is looked for).
+                if dviDriverCheckDeferred {
+                    dviDriverPath = controller?.resolvedCommand(dviDriverPath) ?? dviDriverPath
+                }
                 if let name = pendingDirectedDviDriver {
                     switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath,
                                                            excludedFolders: excludedFoldersForDirectives) {
@@ -2001,6 +2004,10 @@ class Converter: NSObject {
             showMessages(messages)
             controller?.generationDidFinish(.failed)
             return false
+        }
+        // A DVI driver checked now is kept as it was found.
+        if !dviDriverCheckDeferred {
+            dviDriverPath = controller?.resolvedCommand(dviDriverPath) ?? dviDriverPath
         }
 
         let extension_ = outputFilePath.pathExtension.lowercased()

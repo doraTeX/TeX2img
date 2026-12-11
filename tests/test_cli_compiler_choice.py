@@ -260,6 +260,27 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
                   for block in recorded),
           f'a program that leads into the folder of the real source file is not run: {recorded}', result)
 
+    # A DVI driver found on PATH through a relative folder is the one of the folder where tex2img was started, also
+    # when the conversion works in the folder of the source (where another one is), with or without a directive.
+    launch = root / 'launch'
+    (launch / 'relbin').mkdir(parents=True)
+    good = launch / 'relbin' / 'dvipdfmx'
+    good.write_text(dvi_driver.read_text().replace('$(dirname "$0")/..', str(root)))
+    good.chmod(0o755)
+    work = root / 'work'
+    (work / 'relbin').mkdir(parents=True)
+    bad = work / 'relbin' / 'dvipdfmx'
+    bad.write_text('#!/bin/sh\nexit 1\n')
+    bad.chmod(0o755)
+    (work / 'nodirective.tex').write_text('\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    (work / 'samename.tex').write_text('% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    for name in ('nodirective', 'samename'):
+        result = run('--workingdir', 'file', f'{work}/{name}.tex', f'{work}/{name}.pdf', cwd=launch,
+                     extra={'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'PATH': 'relbin:' + env['PATH']})
+        recorded = calls(root)
+        check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(good)}'),
+              f'{name}: the DVI driver of the folder where tex2img was started: {recorded}', result)
+
     # An output format that is not taken: the ignored lines are told all the same.
     result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
     calls(root)
@@ -299,7 +320,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     help_text = subprocess.run([cli, '--help'], capture_output=True, text=True, env=env).stdout
     for text in ('Choosing the compiler:', 'export TEX2IMG_LATEX=platex', '--latex platex', 'TEX2IMG_DVIDRIVER',
                  '% LaTeX compiler: NAME', '% !TEX program = NAME', '% DVI driver: NAME', 'default: pdflatex',
-                 'Unlike TeXShop', 'first 20 lines', 'checked before compiling'):
+                 'Unlike TeXShop', 'first 20 lines', 'checked before compiling',
+                 'passed to the compiler of --latex or $TEX2IMG_LATEX'):
         check(text in help_text, f'the help tells {text!r}')
 
 if failures:
