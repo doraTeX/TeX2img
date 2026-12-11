@@ -375,11 +375,16 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
     page_with(writer, [0, 0, 100, 50], '0 0 1 rg 10 10 80 30 re f')
     writer.write(root / 'box.pdf')
     # A side under 0.1 bp: Ghostscript would write it to 0.01 bp (0.012 x 0.006 as 0.01 x 0.01): an error, no output.
-    for level in ('0.0003', '0.000003', '0.0006', '0.004'):
+    for level in ('0.0003', '0.000003', '0.0006', '0.004', '0.0099'):
         output = root / f'tiny{level}.pdf'
         result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
         check(result.returncode != 0 and not output.exists() and 'shorter than 0.1 bp' in result.stderr,
               f'--resolution {level} makes a side under 0.1 bp: an error', result)
+    # 0.01: 0.2 x 0.1 bp (0.099999995 in single precision, 0.1 as written for Ghostscript): the limit, written.
+    output = root / 'limit0.01.pdf'
+    result = run('--resolution', '0.01', '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
+    check(result.returncode == 0 and output.exists() and close(size_of(output), [0.2, 0.1], 0.0051),
+          f'--resolution 0.01: a page of 0.2 x 0.1 bp: {output.exists() and size_of(output)}', result)
     # 0.1: 2 x 1 bp, small but written as it is.
     output = root / 'small0.1.pdf'
     result = run('--resolution', '0.1', '--with-text', '--keep-page-size', '--pagebox', 'media', 'box.pdf', output.name)
@@ -389,7 +394,10 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
     writer = PdfWriter()
     page_with(writer, [0, 0, 101, 1], '0 g 0 0 101 1 re f')
     writer.write(root / 'rule.pdf')
-    for level, factor in (('1.666667', 1.666667 / 5), ('1.02', 1.02 / 5), ('1', 0.2)):
+    # 0.5250005 and 0.624999: 0.1050001 and 0.1249999 bp, written for Ghostscript as 0.105 and 0.125 bp, which it
+    # rounds to 0.01 bp.
+    for level, factor in (('1.666667', 1.666667 / 5), ('1.02', 1.02 / 5), ('1', 0.2), ('0.5250005', 0.5250005 / 5),
+                          ('0.624999', 0.624999 / 5)):
         output = root / f'rule{level}.pdf'
         result = run('--resolution', level, '--with-text', '--keep-page-size', '--pagebox', 'media', 'rule.pdf', output.name)
         check(result.returncode == 0 and output.exists() and close(size_of(output), [101 * factor, factor], 0.0051),

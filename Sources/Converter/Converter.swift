@@ -25,7 +25,7 @@ enum VectorScaleError {
     case unreadableEPS(String)
     /// An SVG file whose outer <svg> element or its size cannot be read.
     case unreadableSVG(String)
-    /// A PDF page whose shorter side would be under 0.1 bp, too short for Ghostscript to write it.
+    /// A PDF page with a scaled side under 0.1 bp: TeX2img's limit, as Ghostscript writes sizes in steps of 0.01 bp.
     case tooSmallPDF(String)
 }
 
@@ -1462,12 +1462,16 @@ class Converter: NSObject {
         } else {
             userUnit = 1
         }
-        let width = (turned ? box.height : box.width) * userUnit * scale
-        let height = (turned ? box.width : box.height) * userUnit * scale
-        guard width.isFinite, height.isFinite, width <= maximumScaledPDFSide, height <= maximumScaledPDFSide else {
+        let exactWidth = (turned ? box.height : box.width) * userUnit * scale
+        let exactHeight = (turned ? box.width : box.height) * userUnit * scale
+        guard exactWidth.isFinite, exactHeight.isFinite,
+              exactWidth <= maximumScaledPDFSide, exactHeight <= maximumScaledPDFSide else {
             controller?.showImageSizeError()
             return false
         }
+        // The size as it is written for Ghostscript (six decimals), which the limits and the result are checked with.
+        let width = (exactWidth * 1_000_000).rounded() / 1_000_000
+        let height = (exactHeight * 1_000_000).rounded() / 1_000_000
         guard width >= minimumScaledPDFSide, height >= minimumScaledPDFSide else {
             controller?.showVectorScaleError(.tooSmallPDF(outputPath))
             return false
@@ -1526,7 +1530,7 @@ class Converter: NSObject {
         let tolerance = { (side: Double) in max(0.005 + 1e-9, side * 0.01) }
         guard abs(scaledWidth - width) <= tolerance(width), abs(scaledHeight - height) <= tolerance(height) else {
             try? fileManager.removeItem(atPath: scaledFilePath)
-            controller?.showFileGenerationError(outputPath)
+            controller?.showExecError("Ghostscript")
             return false
         }
         try? fileManager.removeItem(atPath: path)
