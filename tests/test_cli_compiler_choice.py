@@ -270,7 +270,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     work = root / 'work'
     (work / 'relbin').mkdir(parents=True)
     bad = work / 'relbin' / 'dvipdfmx'
-    bad.write_text('#!/bin/sh\nexit 1\n')
+    # Records that it ran (as the other fake programs do), and fails.
+    bad.write_text(f'#!/bin/sh\nprintf \'program=BAD %s\\n--\\n\' "$0" >> "{root}/calls.log"\nexit 1\n')
     bad.chmod(0o755)
     (work / 'nodirective.tex').write_text('\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     (work / 'samename.tex').write_text('% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
@@ -299,10 +300,14 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
                      extra=dict(extra, TEX2IMG_LATEX=f'{dvi_folder}/uplatex', PATH=no_driver_path))
         recorded = calls(root)
         check(result.returncode != 0 and 'dvipdfmx' in result.stderr
-              and not any(block.startswith(f'program={same(bad)}') for block in recorded),
+              and not any(block.startswith('program=BAD') for block in recorded),
               f'{name} {extra}: a DVI driver not found from the folder where tex2img was started stops the conversion: {recorded}', result)
         if extra:
             check(not recorded, f'a DVI driver of the environment is checked before compiling: {recorded}', result)
+        else:
+            check(len(recorded) == 1 and recorded[0].startswith(f'program={same(dvi_folder)}/uplatex')
+                  and (work / f'{name}-none.pdf').exists() is False,
+                  f'{name}: the default DVI driver is looked for once the compiler has made a DVI file: {recorded}', result)
 
     # An output format that is not taken: the ignored lines are told all the same.
     result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
