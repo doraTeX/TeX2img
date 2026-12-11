@@ -83,39 +83,40 @@ enum CompileErrorLocator {
     ///
     /// The place of an error is its first `l.N` line; the `l.N` of \show and the like (a block that begins with
     /// "> ") is not an error. An error is not in the compiled file when TeX had another file open on it: from each
-    /// command ("$ " line, ControllerG.execCommand), the files TeX opens ("(" followed by a path: "/", "./", "../" or
-    /// "~") and closes (")") are counted, and an `l.N` while two or more are open (the compiled file and one it
-    /// read, such as a style file or a file of \input) is left out. Other parentheses are paired in their line, and
-    /// one left open at the end of the line is dropped; a ")" with no pair and no file open is ignored. So a
-    /// parenthesis of the user's text, anywhere in the output, can only make an error of another file be kept (and
-    /// then checked by its text), not an error of the compiled file be left out (but for a "(" followed by a path,
-    /// or a ")" in the line after an unclosed one of the user's text). TeX writes a file it opens on the same line as other output, the rest of a line of
-    /// context included, so every line is counted.
+    /// command ("$ " line, ControllerG.execCommand), the files TeX opens and closes are counted, and an `l.N` while
+    /// two or more are open (the compiled file and one it read, such as a style file or a file of \input) is left
+    /// out.
+    ///
+    /// A file is opened by "(" followed by a path ("/", "./", "../" or "~"), or by a double quotation mark and a
+    /// path (LuaTeX); its name is passed over, so that the parentheses in it do not count. Other parentheses are
+    /// paired in their line, and one left open at the end of the line is dropped; a ")" with no pair closes a file,
+    /// and is ignored with no file open. So a parenthesis of the user's text can only make an error of another file
+    /// be kept (and then checked by its text), not an error of the compiled file be left out (but for a "(" followed
+    /// by a path, or a ")" in the line after an unclosed one of the user's text). TeX writes a file it opens on the
+    /// same line as other output, the rest of a line of context included, so every line is counted, and a line that
+    /// TeX broke at max_print_line is counted with the next.
     struct OutputReader {
         /// The most lines of a \show block (the meaning of a long macro).
         private static let maximumShowLines = 100
+        /// A line this long (in UTF-8 bytes) was probably broken by TeX at max_print_line (79): ConsoleOutputDecoder
+        /// moves a character that TeX broke (up to 3 bytes) to the next line.
+        private static let brokenLineBytes = 76
 
         private var result: [OutputError] = []
         private var openFiles = 0
         private var inShow = false
         private var showLines = 0
-        /// A file name that runs to the end of a line TeX broke (at max_print_line), and goes on in the next line.
-        private var nameGoesOn = NameGoesOn.none
-        private enum NameGoesOn {
-            case none
-            case quoted
-            case unquoted(String)
-        }
+        /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
+        private var pending = ""
+        /// Lines TeX broke, to be counted with the next line.
+        private var brokenLines = ""
         /// TeX's working folder, for the names relative to it ("./child.tex").
         private let workingDirectory: String?
         private let fileExists: (String) -> Bool
-        /// TeX's max_print_line: a line this long (in bytes) was broken by TeX.
-        private static let maximumPrintLine = 79
-        /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
-        private var pending = ""
+        private var filesSeen: [String: Bool] = [:]
 
-        /// A name is looked for as a file (TeX's output is read while TeX runs, and the files it opens are there):
-        /// with `fileExists` left out, no name is.
+        /// A name without quotation marks is looked for as a file (TeX's output is read while TeX runs, and the
+        /// files it opens are there): with `fileExists` left out, no name is.
         init(workingDirectory: String? = nil, fileExists: @escaping (String) -> Bool = { _ in false }) {
             self.workingDirectory = workingDirectory
             self.fileExists = fileExists
@@ -152,11 +153,18 @@ enum CompileErrorLocator {
             if line.hasPrefix("$ ") {
                 openFiles = 0
                 inShow = false
-                nameGoesOn = .none
+                brokenLines = ""
+                filesSeen = [:]
                 return
             }
-            if let match = CompileErrorLocator.lineErrorExpression.firstMatch(in: line, range: whole),
-               let number = Int((line as NSString).substring(with: match.range(at: 1))), number > 0 {
+            let lineError = CompileErrorLocator.lineErrorExpression.firstMatch(in: line, range: whole)
+            let errorStart = line.hasPrefix("!") || CompileErrorLocator.fileLineErrorExpression.firstMatch(in: line, range: whole) != nil
+            if (lineError != nil || errorStart || line.hasPrefix("> ")) && !brokenLines.isEmpty {
+                // A diagnostic begins a line of its own: the line before was not broken.
+                count(brokenLines)
+                brokenLines = ""
+            }
+            if let match = lineError, let number = Int((line as NSString).substring(with: match.range(at: 1))), number > 0 {
                 if !inShow && openFiles < 2 {
                     let textRange = match.range(at: 2)
                     let context = textRange.location == NSNotFound ? "" : (line as NSString).substring(with: textRange)
@@ -166,7 +174,7 @@ enum CompileErrorLocator {
                     }
                 }
                 inShow = false
-            } else if line.hasPrefix("!") || CompileErrorLocator.fileLineErrorExpression.firstMatch(in: line, range: whole) != nil {
+            } else if errorStart {
                 inShow = false
             } else if line.hasPrefix("> ") {
                 inShow = true
@@ -177,34 +185,31 @@ enum CompileErrorLocator {
                     inShow = false
                 }
             }
-            // Other parentheses are paired in the line ("(based on LaTeX2e ...)"); one left open at the end of the
-            // line is the user's text, and its pair, if any, closes a file.
+            if line.utf8.count >= Self.brokenLineBytes {
+                brokenLines += line
+                return
+            }
+            count(brokenLines + line)
+            brokenLines = ""
+        }
+
+        /// Counts the files opened and closed in a line (lines TeX broke joined).
+        private mutating func count(_ line: String) {
             let units = Array(line.utf16)
-            let wrapped = line.utf8.count >= Self.maximumPrintLine
             var otherOpen = 0
             var i = 0
-            // A file name that TeX broke at the end of the last line goes on here.
-            switch nameGoesOn {
-            case .none:
-                break
-            case .quoted:
-                i = Self.quotedNameEnd(units, from: 0)
-                nameGoesOn = i > units.count ? .quoted : .none
-            case .unquoted(let prefix):
-                nameGoesOn = .none
-                i = unquotedNameEnd(units, from: 0, prefix: prefix, wrapped: wrapped)
-            }
             while i < units.count {
                 let unit = units[i]
                 if unit == 0x28, i + 1 < units.count, units[i + 1] == 0x22, Self.beginsPath(units, at: i + 2) {
                     openFiles += 1
-                    i = Self.quotedNameEnd(units, from: i + 2)
-                    if i > units.count { nameGoesOn = .quoted }
+                    var k = i + 2
+                    while k < units.count, units[k] != 0x22 { k += 1 }
+                    i = k + 1
                     continue
                 }
                 if unit == 0x28, Self.beginsPath(units, at: i + 1) {
                     openFiles += 1
-                    i = unquotedNameEnd(units, from: i + 1, prefix: "", wrapped: wrapped)
+                    i = unquotedNameEnd(units, from: i + 1)
                     continue
                 }
                 if unit == 0x28 {
@@ -220,21 +225,14 @@ enum CompileErrorLocator {
             }
         }
 
-        /// After the closing quotation mark of a name, or past the end of the line (units.count + 1) if it has none.
-        private static func quotedNameEnd(_ units: [UInt16], from start: Int) -> Int {
-            var k = start
-            while k < units.count, units[k] != 0x22 { k += 1 }
-            return k + 1
-        }
-
-        /// Where a name without quotation marks ends, `prefix` being its part in the lines before. TeX writes names
-        /// with a space without quotation marks too ("(./a b.tex"), and other output may follow a name after a space
-        /// ("(./child.tex label)ok)" of \message): the name ends at the last space, tab, ")" or end of the line
-        /// before which it is a file. If it is none, and TeX broke the line, the name goes on in the next line;
-        /// else it ends at the first space or tab, or at the first ")" that a letter, digit, ".", "-" or "_" does
-        /// not follow ("(./a)b.tex"). So the parentheses in a name do not count, and those that close files right
-        /// after it ("(./size10.clo))", "(./x.tex)]", "(./x.tex [1]") do.
-        private mutating func unquotedNameEnd(_ units: [UInt16], from start: Int, prefix: String, wrapped: Bool) -> Int {
+        /// Where a name without quotation marks ends. TeX writes names with a space without quotation marks too
+        /// ("(./a b.tex"), and other output may follow a name after a space ("(./child.tex label)ok)" of \message):
+        /// the name ends at the last space, tab, ")" or end of the line before which it is a file, a name ending
+        /// with ")" aside (the ")" after a name closes the file). If it is none, at the first space or tab, or at
+        /// the first ")" that a letter, digit, ".", "-" or "_" does not follow ("(./a)b.tex"). So the parentheses in
+        /// a name do not count, and those that close files right after it ("(./size10.clo))", "(./x.tex)]",
+        /// "(./x.tex [1]") do.
+        private mutating func unquotedNameEnd(_ units: [UInt16], from start: Int) -> Int {
             func continuesName(_ k: Int) -> Bool {
                 guard k < units.count, let scalar = Unicode.Scalar(units[k]) else { return false }
                 return CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
@@ -243,19 +241,14 @@ enum CompileErrorLocator {
             for k in start...units.count where k == units.count || units[k] == 0x20 || units[k] == 0x09 || units[k] == 0x29 {
                 ends.append(k)
             }
-            for end in ends.reversed() where isFile(prefix + String(utf16CodeUnits: Array(units[start..<end]), count: end - start)) {
+            for end in ends.reversed() where end > start && units[end - 1] != 0x29
+                && isFile(String(utf16CodeUnits: Array(units[start..<end]), count: end - start)) {
                 return end
             }
-            let end = wrapped ? units.count
-                : ends.first { $0 == units.count || units[$0] != 0x29 || !continuesName($0 + 1) } ?? units.count
-            if end == units.count && wrapped {
-                nameGoesOn = .unquoted(prefix + String(utf16CodeUnits: Array(units[start..<end]), count: end - start))
-            }
-            return end
+            return ends.first { $0 == units.count || units[$0] != 0x29 || !continuesName($0 + 1) } ?? units.count
         }
 
-        private func isFile(_ name: String) -> Bool {
-            guard !name.isEmpty else { return false }
+        private mutating func isFile(_ name: String) -> Bool {
             let path: String
             if name.hasPrefix("/") {
                 path = name
@@ -266,11 +259,14 @@ enum CompileErrorLocator {
             } else {
                 return false
             }
-            return fileExists(path)
+            if let seen = filesSeen[path] { return seen }
+            let exists = fileExists(path)
+            filesSeen[path] = exists
+            return exists
         }
 
         /// Whether a path begins there: "/", "./", "../" or "~".
-        private static func beginsPath(_ units: [UInt16], at i: Int) -> Bool {
+        fileprivate static func beginsPath(_ units: [UInt16], at i: Int) -> Bool {
             func unit(_ k: Int) -> UInt16? { k < units.count ? units[k] : nil }
             let slash: UInt16 = 0x2F, dot: UInt16 = 0x2E, tilde: UInt16 = 0x7E
             switch unit(i) {

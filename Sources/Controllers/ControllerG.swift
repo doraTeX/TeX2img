@@ -200,7 +200,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// errorJumpInput read for Go to Error, the first time it is used.
     private var errorJumpLocatorInput: CompileErrorLocator.Input?
     /// The errors of the output of the last generation, read as it comes (the output window drops its beginning).
-    private var errorOutputReader = CompileErrorLocator.OutputReader()
+    /// nil when the last generation was not from the direct input.
+    private var errorOutputReader: CompileErrorLocator.OutputReader?
     private var errorJumpIndex = 0
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
@@ -445,7 +446,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         guard !str.isEmpty, let textStorage = outputTextView.textStorage else { return }
         let selection = outputTextView.selectedRanges.map(\.rangeValue)
         let selecting = selection.contains { $0.length > 0 }
-        errorOutputReader.append(str)
+        errorOutputReader?.append(str)
         textStorage.beginEditing()
         textStorage.append(NSAttributedString(string: str, attributes: outputTextAttributes()))
         var removed = 0
@@ -2445,13 +2446,16 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         converter = Converter.converter(withProfile: profile)
         resetPendingOutput()
         outputTextView.textStorage?.mutableString.setString("")
-        // TeX's working folder (Converter's workingDirectory), for the names of the files TeX opens.
-        let workingDirectory = profile.integerForKey(WorkingDirectoryTypeKey) == WorkingDirectoryCurrent
-            ? profile.stringForKey(WorkingDirectoryPathKey) ?? ""
-            : FileManager.default.tex2imgTemporaryDirectory.path
-        errorOutputReader = CompileErrorLocator.OutputReader(workingDirectory: workingDirectory) {
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && !isDirectory.boolValue
+        errorOutputReader = nil
+        if (InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct) == .direct {
+            // TeX's working folder (Converter's workingDirectory), for the names of the files TeX opens.
+            let workingDirectory = profile.integerForKey(WorkingDirectoryTypeKey) == WorkingDirectoryCurrent
+                ? profile.stringForKey(WorkingDirectoryPathKey) ?? ""
+                : FileManager.default.tex2imgTemporaryDirectory.path
+            errorOutputReader = CompileErrorLocator.OutputReader(workingDirectory: workingDirectory) {
+                var isDirectory: ObjCBool = false
+                return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && !isDirectory.boolValue
+            }
         }
         printCurrentStatus(profile)
 
@@ -2547,7 +2551,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// Goes to the next error of the output in the preamble or the body, as TeXShop's Go to Error does
     /// (CompileErrorLocator). Beeps when the last generation was not from the direct input or has no such error.
     @IBAction func goToError(_ sender: Any) {
-        guard let input = errorJumpInput else {
+        guard let input = errorJumpInput, let reader = errorOutputReader else {
             NSSound.beep()
             return
         }
@@ -2564,7 +2568,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             locatorInput = CompileErrorLocator.Input(preamble: input.preamble, body: input.body, sources: sources)
             errorJumpLocatorInput = locatorInput
         }
-        let targets = CompileErrorLocator.targets(for: errorOutputReader.errorsSoFar(), input: locatorInput)
+        let targets = CompileErrorLocator.targets(for: reader.errorsSoFar(), input: locatorInput)
         guard !targets.isEmpty else {
             NSSound.beep()
             return

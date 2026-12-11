@@ -204,6 +204,24 @@ check(errors("(/t.tex (~/m y.tex)\n! E.\nl.3 \\undefinedA\n", files: [("~/m y.te
 check(L.errors(inOutput: "(/t.tex (./x.tex [1] (./y.tex)\n! E.\nl.3 \\inX\n") == [],
       "a space and [ end a name")
 
+// A name ending with ")" is not taken: that ")" closes the file.
+check(errors("(/t.tex (./child.tex)\n! E.\nl.2 \\undefinedA\n", files: ["/w/child.tex", "/w/child.tex)"])
+      == [L.OutputError(line: 2, context: "\\undefinedA")], "a file named child.tex) is not the name")
+// A line TeX broke is counted with the next: a name is looked for whole.
+let p76 = String(repeating: "a", count: 76)
+check("(./\(p76)".utf8.count == 79, "79 bytes")
+check(errors("(/t.tex\n(./\(p76)\nb(c.tex)\n! E.\nl.2 \\undefinedA\n", files: ["/w/\(p76)", "/w/\(p76)b(c.tex"])
+      == [L.OutputError(line: 2, context: "\\undefinedA")], "a name broken at 79 bytes, its first part a file too")
+// A line of 79 bytes followed by a diagnostic is counted before it.
+let closing = "(./x.tex" + String(repeating: " ", count: 70) + ")"
+check(closing.utf8.count == 79, "79 bytes with the close")
+check(errors("(/t.tex\n\(closing)\n! E.\nl.2 \\undefinedA\n", files: ["/w/x.tex"])
+      == [L.OutputError(line: 2, context: "\\undefinedA")], "a long line before an error is counted first")
+// The decoder moves a character TeX broke to the next line: a line of 77 bytes is joined too.
+let moved = "(./" + String(repeating: "c", count: 74)
+check(errors("(/t.tex\n\(moved)\n\u{3042}(d.tex)\n! E.\nl.2 \\undefinedA\n", files: ["/w/" + String(repeating: "c", count: 74) + "\u{3042}(d.tex"])
+      == [L.OutputError(line: 2, context: "\\undefinedA")], "a line broken before a character")
+
 // Read as it comes: the beginning dropped by the output window still counts, and a CR LF may come in two pieces.
 var reader = L.OutputReader()
 for piece in ["$ uplatex t.tex\r", "\n(/t.tex (./child", ".tex\r", "\n! E.\r\nl.2 \\inChild\r\n\r\n)\r\n! E.\r\nl.", "4 \\undefinedA"] {

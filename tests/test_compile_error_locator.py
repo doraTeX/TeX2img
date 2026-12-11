@@ -55,7 +55,8 @@ def main():
         cases = 0
         engines = {}
         for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE), ("lualatex", PDFLATEX_CASE),
-                             ("uplatex", NAMES_CASE), ("pdflatex", NAMES_CASE), ("lualatex", NAMES_CASE)):
+                             ("uplatex", NAMES_CASE), ("pdflatex", NAMES_CASE), ("lualatex", NAMES_CASE),
+                             ("uplatex", STRAY_CASE), ("pdflatex", STRAY_CASE), ("lualatex", STRAY_CASE)):
             if engine not in engines:
                 engines[engine] = next((c for i, c in enumerate(engine_candidates(engine))
                                         if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
@@ -125,6 +126,19 @@ NAMES_CASE = (
         "body:9\t\\undefinedD",
         "body:11\t\\undefinedE",
         "body:13\t\\undefinedF",
+    ],
+)
+
+# A file named "child.tex)" beside child.tex, and one named with the first 76 characters of a long name: the ")"
+# after child.tex closes it, and the long name, broken by TeX, is looked for whole.
+STRAY_CASE = (
+    "\\documentclass{article}",
+    "\\input{child}\n\\undefinedA\n\\input{" + "a" * 76 + "b(c}\n\\undefinedB",
+    {"child.tex": "% a comment\n", "child.tex)": "% not read\n",
+     "a" * 76 + "b(c.tex": "% a comment\n", "a" * 76: "% not read\n"},
+    [
+        "body:2\t\\undefinedA",
+        "body:4\t\\undefinedB",
     ],
 )
 
