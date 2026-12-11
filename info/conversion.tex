@@ -138,7 +138,8 @@
 \begin{itemize}[leftmargin=2zw]
 \item\relax[*1]のGhostscirpt実行においては，eps2writeデバイスが用いられる。
 \item\relax[*2]のGhostscirpt実行においては，pdfwriteデバイスが用いられる。
-\item\relax[*1]および[*2]のGhostscirpt実行における \texttt{-r} オプションの値は，画質優先モードでは20016固定，速度優先モードでは解像度レベル設定に従う。
+\item\relax[*1]および[*2]のGhostscirpt実行における \texttt{-r} オプションの値は，画質優先モードでは20016固定，速度優先モードでは解像度レベル設定に従う（倍率 $s$ = 解像度レベル ÷ 5 に対して $\lfloor 720s\rfloor$ を72以上20016以下に収めた値）。
+\item 解像度レベルが5以外のとき，ベクター画像（PDF・EPS・SVG・SVGZ）は，上の経路で原寸の出力（切り抜き・余白・背景・アウトライン化を済ませたもの）がページごとにできた後に，1回だけ $s$ 倍に拡大する。PDFはGhostscriptのpdfwriteデバイス（\texttt{-dUseCropBox -dFIXEDMEDIA -dPDFFitPage}，表示枠を拡大し，回転は描画に焼き込む），EPSは中身を \texttt{save $s$ $s$ scale} … \texttt{restore} で包んでBoundingBoxを書き換え，SVGは外側の \texttt{svg} 要素の \texttt{width}・\texttt{height} の数値を書き換える。結合（複数ページPDF・アニメーションSVG）・SVGZのgzip・ソースの埋め込みは，拡大の後に行う。
 \item\relax[*1]のGhostscript実行においては，出力されるEPSのBoundingBox値が誤っている場合がある。そこで，eps2writeで生成されたEPSに対しては，Ghostscriptのbboxデバイスで取得されるBoundingBox値によって常に上書きするようにしている。
 \item 「元のページサイズを維持」がONの場合，[*1]のGhostscript実行においては，出力されるEPSのBB値を，変換前のPDFの指定されたPageBoxの値で上書きする。
 \item 「元のページサイズを維持」がONの場合，「Quartz APIでクロップ」の過程では，変換前のPDFの指定されたPageBox（余白付与の場合はそれに余白を加えたもの）をMediaBoxにしたPDF（左下が原点，他のBoxは非明示）を生成する。
@@ -264,6 +265,7 @@
 \begin{itemize}[leftmargin=2zw]
 \item\relax[*1]のGhostscirpt実行においては，epswriteデバイスが用いられる。
 \item\relax[*1]のGhostscirpt実行における \texttt{-r} オプションの値は，画質優先モードでは20016固定，速度優先モードでは解像度レベル設定に従う。
+\item 解像度レベルが5以外のベクター画像（PDF・EPS・SVG・SVGZ）の出力は，変換の前にエラーとする（拡大はGhostscript 9.15以上でのみ行う）。
 \item\relax[*1]のGhostscript実行においては，出力されるEPSのBoundingBox値が誤っている場合がある。そこで，epswriteで生成されたEPSに対しては，Ghostscriptのbboxデバイスで取得されるBoundingBox値によって常に上書きするようにしている。
 \item\relax[*2]のepstopdf実行においては，OS X 10.11 El Capitan 以上では \texttt{--hires} オプションありで，それ未満ではなしで実行する。これは El Capitan で修正された Quartz API の不具合に対応するための措置である。OS X 10.10 Yosemite 以下のOSでは，\texttt{--hires} オプションありで生成されたPDFを Quartz API にかけると端が欠けるという現象が発生する。
 \item\relax[*3]のepstopdf実行前に，パスのアウトライン化を行うように生成EPSを加工しておく。

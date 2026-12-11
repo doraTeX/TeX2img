@@ -32,9 +32,12 @@ extension Data {
     init?(filePath: String) { try? self.init(contentsOf: URL(fileURLWithPath: filePath)) }
     func writeToPath(_ p: String) -> Bool { (try? self.write(to: URL(fileURLWithPath: p))) != nil }
 }
+enum VectorScaleError { case oldGhostscript, unreadableEPS(String), unreadableSVG(String) }
 final class FakeController {
     var errors = [String]()
+    var scaleErrors = [String]()
     func showFileGenerationError(_ path: String) { errors.append(path) }
+    func showVectorScaleError(_ error: VectorScaleError) { scaleErrors.append("\(error)") }
 }
 final class Shell {
     let workingDirectory: String
@@ -42,6 +45,9 @@ final class Shell {
     let fileManager = FileManager.default
     let tempFileBaseName = "temp"
     var transparentFlag = false
+    // A resolution level other than 5 scales the image: margins that cannot be added are an error then.
+    var isScaled = false
+    let outputFilePath = "out.eps"
     var leftMargin = 0, rightMargin = 0, topMargin = 0, bottomMargin = 0
     var hasMargin: Bool { [leftMargin, rightMargin, topMargin, bottomMargin].contains { $0 > 0 } }
     let emptyPageFlags = [false]
@@ -50,10 +56,11 @@ final class Shell {
     func exitCurrentThread() -> Bool { false }
     // The lower steps: they write their output in the working folder, then succeed or fail.
     var outlineSucceeds = true
+    var boxlessOutline: String?
     var imageCalls = 0
     func outlinePDF(_ p: String, intermediateOutlinedFileName: String, outputFileName: String, page: UInt, addMargin: Bool,
                     useCache: Bool, fillBackground: Bool) -> Bool {
-        try! Data(eps.utf8).write(to: URL(fileURLWithPath: workingDirectory.appendingPathComponent(outputFileName)))
+        try! Data((boxlessOutline ?? eps).utf8).write(to: URL(fileURLWithPath: workingDirectory.appendingPathComponent(outputFileName)))
         return outlineSucceeds
     }
     func pdf2image(_ p: String, outputFileName: String, page: UInt, crop: Bool) -> Bool { imageCalls += 1; return true }
@@ -67,7 +74,7 @@ final class Shell {
     code += method(converter, '    private func replaceEpsBBox(_ epsName: String, withBBoxOfPdf', '    private func pdf2eps')
     code += method(bounding, '    func bboxOf(data:', '    /// gsが出力')
     code += method(bounding, '    func replaceBBoxOf(epsPath:', '    /// PDFの特定')
-    code += '}\n' + bounding[bounding.index('func enlargedBoundingBox('):]
+    code += '}\n' + bounding[bounding.index('func enlargedBoundingBox('):bounding.index('/// The result of scaling an EPS file.')]
     code += r'''
 let emptyBBox = "%%BoundingBox: 0 0 0 0\n"
 let eps = "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\n%%HiResBoundingBox: 0.250000 0.250000 9.750000 9.750000\n%%EOF\n"
@@ -112,6 +119,23 @@ func read(_ path: String) -> String? { try? String(contentsOfFile: path, encodin
                                                       page: 1, useCache: false, skipEmptyPage: false))
         let text = read(marginEPS) ?? ""
         expect("margins in both boxes: \(text)", text.contains("%%BoundingBox: -2 -1 13 14\n") && text.contains("%%HiResBoundingBox: -1.75 -0.75 12.75 13.75\n"))
+
+        // Margins that cannot be added to a box (none in the header) are an error only when the image is scaled.
+        let boxlessEPS = "%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: test\n%%EndComments\n%%EOF\n"
+        for scaled in [false, true] {
+            let shell = Shell(directory)
+            shell.transparentFlag = true
+            shell.isScaled = scaled
+            shell.leftMargin = 2
+            let stage = output("stage-boxless.eps")
+            let final = output("final-boxless-\(scaled).eps")
+            // outlinePDF writes the EPS of the shell; replace it by one without a box after it does.
+            shell.boxlessOutline = boxlessEPS
+            let result = shell.convertPDF("in.pdf", intermediateOutlinedFileName: (stage as NSString).lastPathComponent, outputFileName: final,
+                                          page: 1, useCache: false, skipEmptyPage: false)
+            expect("margins without a box, scaled \(scaled): \(result) \(shell.controller!.scaleErrors)",
+                   result == !scaled && shell.controller!.scaleErrors == (scaled ? ["unreadableEPS(\"out.eps\")"] : []))
+        }
 
         // The page box of a PDF that cannot be read: the EPS file stays as it is, and the step fails with a message.
         let keep = Shell(directory)

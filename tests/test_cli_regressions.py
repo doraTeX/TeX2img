@@ -48,7 +48,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     writer.write(root / 'crop.pdf')
     for box, expected in (('crop', [100, 500, 300, 700]), ('media', [0, 0, 596, 842])):
         output = root / f'out-{box}.pdf'
-        result = run('--keep-page-size', '--pagebox', box, 'crop.pdf', output.name, cwd=root)
+        # At the actual size (level 5): other levels scale vector images (#120).
+        result = run('--resolution', '5', '--keep-page-size', '--pagebox', box, 'crop.pdf', output.name, cwd=root)
         size = [float(v) for v in PdfReader(output).pages[0].mediabox] if output.exists() else None
         check(size == expected, f'--pagebox {box}: {size}', result)
 
@@ -59,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     page.cropbox = RectangleObject([500, 500, 600, 600])
     writer.write(root / 'outside.pdf')
     for output in ('outside-out.pdf', 'outside-out.eps', 'outside-out.png'):
-        result = run('--keep-page-size', '--pagebox', 'crop', 'outside.pdf', output, cwd=root)
+        result = run('--resolution', '5', '--keep-page-size', '--pagebox', 'crop', 'outside.pdf', output, cwd=root)
         check(result.returncode == 0 and '1 file was generated' in result.stdout and (root / output).exists(),
               f'a CropBox outside the MediaBox to {output}', result)
     eps = (root / 'outside-out.eps').read_bytes() if (root / 'outside-out.eps').exists() else b''
@@ -68,8 +69,12 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     if (root / 'outside-out.pdf').exists():
         size = [float(v) for v in PdfReader(root / 'outside-out.pdf').pages[0].mediabox]
         check(size == [0, 0, 200, 200], f'the PDF file of a CropBox outside the MediaBox keeps the page: {size}')
+    # Scaled (level 15), the whole page is 3 times as large.
+    result = run('--keep-page-size', '--pagebox', 'crop', 'outside.pdf', 'outside-15.pdf', cwd=root)
+    size = [float(v) for v in PdfReader(root / 'outside-15.pdf').pages[0].mediabox] if (root / 'outside-15.pdf').exists() else None
+    check(result.returncode == 0 and size == [0, 0, 600, 600], f'the PDF file of a CropBox outside the MediaBox, scaled: {size}', result)
     # The PNG image is that of the whole page: as large as the one made with the MediaBox.
-    result = run('--keep-page-size', '--pagebox', 'media', 'outside.pdf', 'outside-media.png', cwd=root)
+    result = run('--resolution', '5', '--keep-page-size', '--pagebox', 'media', 'outside.pdf', 'outside-media.png', cwd=root)
     check(result.returncode == 0 and (root / 'outside-media.png').exists(), 'the PNG image of the MediaBox', result)
 
     def image_size(name):
@@ -83,17 +88,23 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
           f'the PNG image of a CropBox outside the MediaBox: {image_size("outside-out.png")}, '
           f'the MediaBox: {image_size("outside-media.png")}')
 
-    # A resolution level that is not a finite number, or too large, does not crash the speed priority mode: Ghostscript
-    # gets the resolution of the quality priority mode. The page has text, so it is converted, not left out as empty.
+    # A resolution level that is not a finite number, or too large, does not crash. For a vector image it is the scale
+    # (the level divided by 5), so one that is not a finite positive number, or makes too large an image, is an error
+    # before any output (the speed priority mode got the resolution of the quality one before). The page has text, so
+    # it is converted, not left out as empty.
     (root / 'text.tex').write_text('\\documentclass{article}\\pagestyle{empty}\\begin{document}Text\\end{document}\n')
     result = run('--latex', 'pdflatex', '--num', '1', '--no-guess-compile', 'text.tex', 'text.pdf', cwd=root)
     check(result.returncode == 0, 'text.pdf', result)
-    for level, resolution in (('nan', 20016), ('inf', 20016), ('1e30', 20016), ('15', 2160)):
+    for level in ('nan', 'inf', '1e30'):
         output = root / f'quick-{level}.pdf'
         result = run('--quick', '--resolution', level, 'text.pdf', output.name, cwd=root)
-        check(result.returncode == 0 and f'-r{resolution} ' in result.stdout and '1 file was generated' in result.stdout
-              and output.exists() and len(PdfReader(output).pages) == 1,
-              f'--quick --resolution {level} converts with -r{resolution}', result)
+        check(result.returncode != 0 and 'The image size may be too large' in result.stderr and not output.exists(),
+              f'--quick --resolution {level} is an error', result)
+    output = root / 'quick-15.pdf'
+    result = run('--quick', '--resolution', '15', 'text.pdf', output.name, cwd=root)
+    check(result.returncode == 0 and '-r2160 ' in result.stdout and '1 file was generated' in result.stdout
+          and output.exists() and len(PdfReader(output).pages) == 1,
+          '--quick --resolution 15 converts with -r2160', result)
 
     # Margins whose sum does not fit in Int (it crashed): too large an image is an error, and a bounding box that the
     # margins take out of Int is left as it is.
@@ -112,10 +123,11 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
         if not integer or not hires:
             return None
         return [int(v) for v in integer.groups()], [float(v) for v in hires.groups()]
-    result = run('--transparent', 'text.pdf', 'plain.eps', cwd=root)
+    # At the actual size (level 5); scaled, the margins are scaled with the image.
+    result = run('--resolution', '5', '--transparent', 'text.pdf', 'plain.eps', cwd=root)
     check(result.returncode == 0 and boxes('plain.eps') is not None and boxes('plain.eps')[0][2] > boxes('plain.eps')[0][0],
           f'a transparent EPS file: {boxes("plain.eps")}', result)
-    result = run('--transparent', '--top-margin', '3', '--left-margin', '2', 'text.pdf', 'margins.eps', cwd=root)
+    result = run('--resolution', '5', '--transparent', '--top-margin', '3', '--left-margin', '2', 'text.pdf', 'margins.eps', cwd=root)
     if boxes('plain.eps') and boxes('margins.eps'):
         (l, b, r, t), (hl, hb, hr, ht) = boxes('plain.eps')
         expected = ([l - 2, b, r, t + 3], [hl - 2, hb, hr, ht + 3])
@@ -123,10 +135,14 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
               f'margins of a transparent EPS file: {boxes("margins.eps")}, expected {expected}', result)
     else:
         check(False, 'margins of a transparent EPS file', result)
-    result = run('--transparent', '--top-margin', huge, '--bottom-margin', '1', 'text.pdf', 'huge.eps', cwd=root)
+    result = run('--resolution', '5', '--transparent', '--top-margin', huge, '--bottom-margin', '1', 'text.pdf', 'huge.eps', cwd=root)
     check(result.returncode == 0 and boxes('huge.eps') is not None and boxes('huge.eps') == boxes('plain.eps'),
           f'margins out of Int leave both boxes of a transparent EPS file: {boxes("huge.eps")}, plain {boxes("plain.eps")}',
           result)
+    # Scaled, the box with the margins is needed: margins out of Int are an error, with no file.
+    result = run('--transparent', '--top-margin', huge, '--bottom-margin', '1', 'text.pdf', 'huge-15.eps', cwd=root)
+    check(result.returncode == 1 and 'cannot be scaled' in result.stderr and not (root / 'huge-15.eps').exists(),
+          'margins out of Int of a scaled transparent EPS file are an error', result)
 
     # A Ghostscript step that fails fails the conversion; what it wrote is not the output (an EPS file was made).
     fake_gs = root / 'failing-eps-gs'

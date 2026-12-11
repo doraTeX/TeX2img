@@ -46,8 +46,14 @@ extension Converter {
     
     
     /// Whether a line (without its line break) can be in the header comments of a DSC file: a %% comment that neither
-    /// ends them (%%EndComments, with any spaces after it) nor starts a later part of the file.
+    /// ends them (%%EndComments, with any spaces after it) nor starts a later part of the file, or a comment of one %
+    /// followed by a printable ASCII character other than a space (DSC 3.0, 5.1: %GBDNodeName: and the like). A
+    /// line of one % and a space or a tab (% prolog) ends them, as any other line does.
     static func isHeaderComment(_ line: Data) -> Bool {
+        if let first = line.first, first == 0x25, line.count >= 2 {
+            let second = line[line.startIndex + 1]
+            if second != 0x25 { return (0x21...0x7E).contains(second) }
+        }
         guard let text = String(data: line, encoding: .isoLatin1), text.hasPrefix("%%") else { return false }
         let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         if trimmed == "%%EndComments" { return false }
@@ -126,7 +132,11 @@ extension Converter {
     }
 
     
-    func enlargeBoundingBox(of epsPath: String) {
+    /// Adds the margins to the bounding boxes of an EPS file. False when the %%BoundingBox cannot be read or found, a
+    /// %%HiResBoundingBox that is there cannot be read, the margins take a number out of Int, or the file cannot be
+    /// read or written. What can be enlarged is written all the same, as it was before the result was given.
+    @discardableResult
+    func enlargeBoundingBox(of epsPath: String) -> Bool {
         
         enum BoundingBoxType {
             case boundingBox
@@ -151,7 +161,9 @@ extension Converter {
             }
         }
         
-        guard var epsData = Data(filePath: epsPath) else { return }
+        guard var epsData = Data(filePath: epsPath) else { return false }
+        // What can be enlarged is written, as before; the result says whether both boxes that are there were.
+        var enlarged = true
 
         if let bbArea = bboxOf(data: epsData, hires: false),
            let match = BoundingBoxType.boundingBox.checkingResultOf(content: bbArea.content) {
@@ -160,37 +172,42 @@ extension Converter {
             guard let match1 = matchingAt(1),
                   let match2 = matchingAt(2),
                   let match3 = matchingAt(3),
-                  let match4 = matchingAt(4) else { return }
+                  let match4 = matchingAt(4) else { return false }
 
             // A box that the margins take out of Int (- and + trap) is left as it is, as one that cannot be read.
             guard let (llx, lly, urx, ury) = enlargedBoundingBox((match1, match2, match3, match4), left: leftMargin,
-                                                                 bottom: bottomMargin, right: rightMargin, top: topMargin) else { return }
+                                                                 bottom: bottomMargin, right: rightMargin, top: topMargin) else { return false }
             let newContent = "\(llx) \(lly) \(urx) \(ury)"
-            guard let newData = newContent.data(using: .utf8) else { return }
+            guard let newData = newContent.data(using: .utf8) else { return false }
 
             epsData.replaceSubrange(bbArea.range, with: newData)
+        } else {
+            enlarged = false
         }
 
-        if let hiresBbArea = bboxOf(data: epsData, hires: true),
-           let match = BoundingBoxType.hiresBoundingBox.checkingResultOf(content: hiresBbArea.content) {
-            
-            let matchingAt = { Double(hiresBbArea.content.substring(with: match.range(at: $0))) }
-            guard let match1 = matchingAt(1),
-                  let match2 = matchingAt(2),
-                  let match3 = matchingAt(3),
-                  let match4 = matchingAt(4) else { return }
+        if let hiresBbArea = bboxOf(data: epsData, hires: true) {
+            if let match = BoundingBoxType.hiresBoundingBox.checkingResultOf(content: hiresBbArea.content) {
+                let matchingAt = { Double(hiresBbArea.content.substring(with: match.range(at: $0))) }
+                guard let match1 = matchingAt(1),
+                      let match2 = matchingAt(2),
+                      let match3 = matchingAt(3),
+                      let match4 = matchingAt(4) else { return false }
 
-            let llx = match1 - Double(leftMargin)
-            let lly = match2 - Double(bottomMargin)
-            let urx = match3 + Double(rightMargin)
-            let ury = match4 + Double(topMargin)
-            let newContent = "\(llx) \(lly) \(urx) \(ury)"
-            guard let newData = newContent.data(using: .utf8) else { return }
+                let llx = match1 - Double(leftMargin)
+                let lly = match2 - Double(bottomMargin)
+                let urx = match3 + Double(rightMargin)
+                let ury = match4 + Double(topMargin)
+                let newContent = "\(llx) \(lly) \(urx) \(ury)"
+                guard let newData = newContent.data(using: .utf8) else { return false }
 
-            epsData.replaceSubrange(hiresBbArea.range, with: newData)
+                epsData.replaceSubrange(hiresBbArea.range, with: newData)
+            } else {
+                enlarged = false
+            }
         }
 
-        guard epsData.writeToPath(epsPath) else { return }
+        guard epsData.writeToPath(epsPath) else { return false }
+        return enlarged
     }
     
     /// PDFの特定の1ページの余白をクロップする
@@ -321,4 +338,176 @@ func enlargedBoundingBox(_ box: (Int, Int, Int, Int), left: Int, bottom: Int, ri
     let (ury, o4) = box.3.addingReportingOverflow(top)
     guard !(o1 || o2 || o3 || o4) else { return nil }
     return (llx, lly, urx, ury)
+}
+
+
+/// The result of scaling an EPS file.
+enum EPSScaleResult: Equatable {
+    case scaled(Data)
+    /// The header comments, the bounding box or the %%EOF line are not as the scaling needs them.
+    case unreadable
+    /// The scaled bounding box does not fit in the integers of PostScript.
+    case tooLarge
+}
+
+/// The EPS file scaled by a factor: its contents are wrapped in "save s s scale" … "restore", and its bounding boxes
+/// are multiplied. Only the comment lines of DSC are read and changed; the rest is kept as bytes (eps2write writes
+/// compressed data that is not text).
+///
+/// The header is read as the margins read it (bboxOf, isHeaderComment): the %! line, then the header comments. Its
+/// lines must be ASCII and hold a %%BoundingBox that is not (atend). "save s s scale" goes after the line that ends the
+/// header when that is %%EndComments, before it otherwise. The last line that is not blank must be %%EOF, and
+/// "restore" goes before it.
+/// - Parameters:
+///   - scaleText: the factor as PostScript reads it (the same number as scale)
+func scaledEPS(_ data: Data, by scale: Double, scaleText: String) -> EPSScaleResult {
+    // The lines of the header, each with the index after its line break.
+    var lineStart = data.startIndex
+    var firstLine = true
+    var boundingBox: Range<Data.Index>?
+    var hiresBoundingBox: Range<Data.Index>?
+    var saveIndex: Data.Index?
+    let bbName = Array("%%BoundingBox:".utf8)
+    let hiresName = Array("%%HiResBoundingBox:".utf8)
+
+    func valueRange(of name: [UInt8], in line: Range<Data.Index>) -> Range<Data.Index> {
+        var contentStart = line.lowerBound + name.count
+        while contentStart < line.upperBound, data[contentStart] == 0x20 || data[contentStart] == 0x09 { contentStart += 1 }
+        return contentStart..<line.upperBound
+    }
+
+    while lineStart < data.endIndex {
+        let lineEnd = data[lineStart...].firstIndex { $0 == 0x0A || $0 == 0x0D } ?? data.endIndex
+        var nextStart = lineEnd
+        if nextStart < data.endIndex, data[nextStart] == 0x0D {
+            nextStart += 1
+            if nextStart < data.endIndex, data[nextStart] == 0x0A { nextStart += 1 }
+        } else if nextStart < data.endIndex {
+            nextStart += 1
+        }
+        let line = data[lineStart..<lineEnd]
+        if firstLine {
+            guard line.starts(with: Array("%!".utf8)) else { return .unreadable }
+            firstLine = false
+        } else if Converter.isHeaderComment(line) {
+            if boundingBox == nil, line.starts(with: bbName) {
+                boundingBox = valueRange(of: bbName, in: lineStart..<lineEnd)
+            } else if hiresBoundingBox == nil, line.starts(with: hiresName) {
+                hiresBoundingBox = valueRange(of: hiresName, in: lineStart..<lineEnd)
+            }
+        } else {
+            // The line that ends the header.
+            let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            if text == "%%EndComments" {
+                guard lineEnd < data.endIndex else { return .unreadable }
+                saveIndex = nextStart
+            } else {
+                saveIndex = lineStart
+            }
+            break
+        }
+        guard line.allSatisfy({ $0 < 0x80 }) else { return .unreadable }
+        lineStart = nextStart
+    }
+
+    guard let saveIndex, let boundingBox else { return .unreadable }
+
+    // The last line that is not blank: %%EOF.
+    var end = data.endIndex
+    while end > saveIndex, [0x20, 0x09, 0x0D, 0x0A].contains(data[end - 1]) { end -= 1 }
+    var eofStart = end
+    while eofStart > saveIndex, data[eofStart - 1] != 0x0A, data[eofStart - 1] != 0x0D { eofStart -= 1 }
+    // saveIndex starts a line, so eofStart does (it stops at a line break or there).
+    guard String(decoding: data[eofStart..<end], as: UTF8.self)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t")) == "%%EOF" else { return .unreadable }
+
+    func numbers(_ range: Range<Data.Index>) -> [Double]? {
+        let fields = String(decoding: data[range], as: UTF8.self).split(whereSeparator: { $0 == " " || $0 == "\t" })
+        let values = fields.compactMap { Double($0) }
+        guard fields.count == 4, values.count == 4, values.allSatisfy(\.isFinite) else { return nil }
+        return values
+    }
+
+    guard let box = numbers(boundingBox) else { return .unreadable }
+    let scaledBox = [floor(box[0] * scale), floor(box[1] * scale), ceil(box[2] * scale), ceil(box[3] * scale)]
+    guard scaledBox.allSatisfy({ $0.isFinite && abs($0) <= Double(Int32.max) }) else { return .tooLarge }
+    let boxText = scaledBox.map { String(Int($0)) }.joined(separator: " ")
+
+    var hiresText: String?
+    if let hiresBoundingBox {
+        guard let hires = numbers(hiresBoundingBox) else { return .unreadable }
+        let scaledHires = hires.map { $0 * scale }
+        guard scaledHires.allSatisfy({ $0.isFinite && abs($0) <= Double(Int32.max) }) else { return .tooLarge }
+        hiresText = scaledHires.map { String(format: "%f", $0) }.joined(separator: " ")
+    }
+
+    // From the end, so that the earlier indexes still hold.
+    var result = data
+    result.insert(contentsOf: Data("restore\n".utf8), at: eofStart)
+    result.insert(contentsOf: Data("save \(scaleText) \(scaleText) scale\n".utf8), at: saveIndex)
+    var replacements = [(boundingBox, boxText)]
+    if let hiresBoundingBox, let hiresText { replacements.append((hiresBoundingBox, hiresText)) }
+    for (range, text) in replacements.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
+        result.replaceSubrange(range, with: Data(text.utf8))
+    }
+    return .scaled(result)
+}
+
+
+/// The result of scaling an SVG file.
+enum SVGScaleResult: Equatable {
+    case scaled(String)
+    /// The outer <svg> tag cannot be found, or its width or height is not a plain number.
+    case unreadable
+    /// A scaled width or height is not a finite number of single precision.
+    case tooLarge
+}
+
+/// The range of the start tag of the outer <svg> element.
+private func outerSVGTagRange(in svg: String) -> NSRange? {
+    guard let regex = try? NSRegularExpression(pattern: "<svg\\b[^>]*>") else { return nil }
+    return regex.firstMatch(in: svg, range: NSRange(location: 0, length: svg.nsLength))?.range
+}
+
+/// The width and height attributes of the outer <svg> element: the range of each value and the number in it. A
+/// value that is not a plain number (a unit, a percentage) has no number.
+private func outerSVGSizeAttributes(in svg: String) -> [(name: String, range: NSRange, value: Double?)]? {
+    guard let tagRange = outerSVGTagRange(in: svg),
+          let regex = try? NSRegularExpression(pattern: "\\s(width|height)\\s*=\\s*\"([^\"]*)\"") else { return nil }
+    let number = try? NSRegularExpression(pattern: "^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
+    return regex.matches(in: svg, range: tagRange).map { match in
+        let text = svg.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+        let isNumber = number?.firstMatch(in: text, range: NSRange(location: 0, length: text.nsLength)) != nil
+        return (svg.substring(with: match.range(at: 1)), match.range(at: 2), isNumber ? Double(text) : nil)
+    }
+}
+
+/// The width and height of the outer <svg> element, when both are there and plain numbers.
+func outerSVGSize(of svg: String) -> (width: Double, height: Double)? {
+    guard let attributes = outerSVGSizeAttributes(in: svg),
+          let width = attributes.first(where: { $0.name == "width" })?.value,
+          let height = attributes.first(where: { $0.name == "height" })?.value else { return nil }
+    return (width, height)
+}
+
+/// A number for an SVG file: decimal, without an exponent, with at most six digits after the point.
+func svgNumberString(_ value: Double) -> String {
+    var text = String(format: "%.6f", value)
+    while text.hasSuffix("0") { text.removeLast() }
+    if text.hasSuffix(".") { text.removeLast() }
+    return text == "-0" ? "0" : text
+}
+
+/// The SVG file scaled by a factor: the numbers of the width and height of the outer <svg> element are multiplied,
+/// with no unit as before; the viewBox is kept. A file without them (the display size removed) is kept as it is.
+func scaledSVG(_ svg: String, by scale: Double) -> SVGScaleResult {
+    guard let attributes = outerSVGSizeAttributes(in: svg) else { return .unreadable }
+    var result = svg as NSString
+    for attribute in attributes.sorted(by: { $0.range.location > $1.range.location }) {
+        guard let value = attribute.value else { return .unreadable }
+        let scaled = value * scale
+        guard scaled.isFinite, abs(scaled) <= Double(Float.greatestFiniteMagnitude) else { return .tooLarge }
+        result = result.replacingCharacters(in: attribute.range, with: svgNumberString(scaled)) as NSString
+    }
+    return .scaled(result as String)
 }

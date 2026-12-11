@@ -92,7 +92,8 @@ class Utility: NSObject {
 
     static func isTeX2imgAnnotation(_ annotation: PDFAnnotation) -> Bool {
         guard annotation.type == "Text" else { return false }
-        let contents = annotation.contents?.replacingOccurrences(of: "\r\n", with: "\n") ?? ""
+        // CR alone too: Ghostscript (the scaling of a vector image) writes the line breaks of a note as CR.
+        let contents = annotation.contents?.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") ?? ""
         return contents.hasPrefix(annotationHeader)
     }
 }

@@ -10,6 +10,19 @@ private let eaKey = "com.loveinequality.TeX2img"
 private let targetExtensions = ["eps", "pdf", "svg", "svgz", "jpg", "png", "gif", "tiff", "bmp"]
 private let bitmapExtensions = ["png", "jpg", "gif", "tiff", "bmp"]
 private let mergeableExtensions = ["pdf", "tiff", "gif", "svg", "svgz"]
+private let vectorExtensions = ["pdf", "eps", "svg", "svgz"]
+/// The largest side of a page, in bp, that Ghostscript's pdfwrite takes (2^23 pixels at its 720 dpi).
+private let maximumScaledPDFSide = 838_860.0
+
+/// Why a vector image cannot be scaled (a resolution level other than 5).
+enum VectorScaleError {
+    /// Ghostscript older than 9.15 (epswrite): the images are not scaled with it.
+    case oldGhostscript
+    /// An EPS file whose header comments, bounding box or %%EOF line are not as the scaling needs them.
+    case unreadableEPS(String)
+    /// An SVG file whose outer <svg> element or its size cannot be read.
+    case unreadableSVG(String)
+}
 
 protocol OutputController: AnyObject {
     func showExtensionError()
@@ -26,6 +39,7 @@ protocol OutputController: AnyObject {
     func showCannotCreateDirectoryError(_ dir: String)
     func showCompileError()
     func showImageSizeError()
+    func showVectorScaleError(_ error: VectorScaleError)
     func showPermissionError(_ permission: PrivacyPermission, appName: String?)
     /// Placing in Illustrator failed; the detail is the message of the script (the files and the errors of each way).
     func showIllustratorPlacementError(_ detail: String)
@@ -436,6 +450,9 @@ class Converter: NSObject {
                                               quiet: true) ?? false
 
         if !success {
+            // The file the shell made for the output is not left (the scaling of vector images asks for the version
+            // first, so this is the step that fails when Ghostscript cannot run).
+            try? fileManager.removeItem(atPath: gsVerFilePath)
             controller?.showExecError("Ghostscript")
             return true
         }
@@ -938,10 +955,18 @@ class Converter: NSObject {
     private func generateAnimatedSVG(from sourcePaths: [String], toPath destPath: String) -> Bool {
         var result = ""
         var svgIds = [String]()
+        // The largest frame, for the size of the scaled file (the frames are at its top left corner).
+        var maxWidth: Double?
+        var maxHeight: Double?
 
         for (idx, path) in sourcePaths.enumerated() {
             guard var svg = try? String(contentsOfFile: path, encoding: .utf8),
                   !svg.isEmpty else { continue }
+
+            if let size = outerSVGSize(of: svg) {
+                maxWidth = max(maxWidth ?? size.width, size.width)
+                maxHeight = max(maxHeight ?? size.height, size.height)
+            }
 
             var lines = svg.components(separatedBy: "\n")
             if lines.count >= 2,
@@ -978,12 +1003,17 @@ class Converter: NSObject {
         let dur = Float(svgIds.count) * delay
         let repeatCount = loopCount == 0 ? "indefinite" : String(loopCount)
         let svgIdRefs = svgIds.joined(separator: ";")
+        // Unscaled, the file has no size, as before.
+        var sizeAttributes = ""
+        if isScaled, let maxWidth, let maxHeight {
+            sizeAttributes = String(format: " width=\"%@\" height=\"%@\"", svgNumberString(maxWidth), svgNumberString(maxHeight))
+        }
 
         let output = String(format: "<?xml version=\"1.0\" standalone=\"no\"?>\n"
                             + "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n"
-                            + "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\">\n"
+                            + "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\"%@>\n"
                             + "<defs>%@</defs><use><animate attributeName=\"xlink:href\" begin=\"0s\" dur=\"%fs\" repeatCount=\"%@\" values=\"%@\" /></use></svg>",
-                            result, dur, repeatCount, svgIdRefs)
+                            sizeAttributes, result, dur, repeatCount, svgIdRefs)
 
         let tempOutPath = workingDirectory.appendingPathComponent(tempFileBaseName + "-out.svg")
         try? fileManager.removeItem(atPath: tempOutPath)
@@ -1056,9 +1086,11 @@ class Converter: NSObject {
                             fillBackground fill: Bool) -> Bool {
         let extension_ = outputFileName.pathExtension.lowercased()
         // Int(_:) traps on a resolution level that is not finite or too large (from the command line or a profile).
-        // Ghostscript cannot use such a resolution either; the quality priority one is used then.
+        // Ghostscript cannot use such a resolution either; the quality priority one is used then. The speed priority
+        // one, floor(720 s), is kept from 72 (Ghostscript refuses -r0) to the quality priority one.
         let qualityResolution = 20016
-        let lowResolution = Int(exactly: (resolutionLevel * Float(Int(resolutionScale)) * 2 * 72).rounded(.towardZero)) ?? qualityResolution
+        let lowResolution = Int(exactly: (resolutionLevel * Float(Int(resolutionScale)) * 2 * 72).rounded(.towardZero))
+            .map { min(max($0, 72), qualityResolution) } ?? qualityResolution
         let resolution = speedPriorityMode ? lowResolution : qualityResolution
         let trimFileName = tempFileBaseName + "-trim.pdf"
 
@@ -1173,7 +1205,11 @@ class Converter: NSObject {
             }
 
             if transparentFlag && hasMargin {
-                enlargeBoundingBox(of: workingDirectory.appendingPathComponent(intermediateOutlinedFileName))
+                // Scaling needs the box with the margins: one that is not enlarged is an error then.
+                if !enlargeBoundingBox(of: workingDirectory.appendingPathComponent(intermediateOutlinedFileName)) && isScaled {
+                    controller?.showVectorScaleError(.unreadableEPS(outputFilePath))
+                    return false
+                }
             }
 
             if fileManager.fileExists(atPath: outputFileName) {
@@ -1320,6 +1356,146 @@ class Converter: NSObject {
             if controller?.exitCurrentThreadIfTaskKilled() == true { return false }
         }
 
+        return true
+    }
+
+    // MARK: - Scaling vector images
+
+    /// Whether the vector images are scaled: the resolution level is the factor times 5, and 5 leaves them as before.
+    private var isScaled: Bool {
+        resolutionLevel != 1 && vectorExtensions.contains(outputFilePath.pathExtension.lowercased())
+    }
+
+    /// The factor as it is written for Ghostscript and in EPS files: the shortest decimal of the level divided by 5.
+    private var scaleText: String { "\(resolutionLevel)" }
+
+    /// The factor, the number that scaleText writes.
+    private var scale: Double { Double(scaleText) ?? Double(resolutionLevel) }
+
+    /// Whether the vector images can be scaled, checked before anything is converted. A factor that is not a finite
+    /// positive number is the error of too large an image, as for bitmap images; an old Ghostscript cannot scale.
+    private func checkScale() -> Bool {
+        guard isScaled else { return true }
+        guard scale.isFinite, scale > 0 else {
+            controller?.showImageSizeError()
+            return false
+        }
+        guard isUsingNewGS() else {
+            controller?.showVectorScaleError(.oldGhostscript)
+            return false
+        }
+        return true
+    }
+
+    /// Scales a finished page (a file of one page in the working folder) in place, once, after every margin,
+    /// background and outline is in it.
+    private func scaleVectorFile(atPath path: String, outputPath: String) -> Bool {
+        switch path.pathExtension.lowercased() {
+        case "pdf":
+            return scalePDF(atPath: path, outputPath: outputPath)
+        case "eps":
+            guard let data = Data(filePath: path) else {
+                controller?.showFileGenerationError(outputPath)
+                return false
+            }
+            switch scaledEPS(data, by: scale, scaleText: scaleText) {
+            case .scaled(let scaledData):
+                guard scaledData.writeToPath(path) else {
+                    controller?.showFileGenerationError(outputPath)
+                    return false
+                }
+                return true
+            case .unreadable:
+                controller?.showVectorScaleError(.unreadableEPS(outputPath))
+                return false
+            case .tooLarge:
+                controller?.showImageSizeError()
+                return false
+            }
+        case "svg":
+            guard let svg = try? String(contentsOfFile: path, encoding: .utf8) else {
+                controller?.showFileGenerationError(outputPath)
+                return false
+            }
+            switch scaledSVG(svg, by: scale) {
+            case .scaled(let scaledSVG):
+                guard (try? scaledSVG.write(toFile: path, atomically: false, encoding: .utf8)) != nil else {
+                    controller?.showFileGenerationError(outputPath)
+                    return false
+                }
+                return true
+            case .unreadable:
+                controller?.showVectorScaleError(.unreadableSVG(outputPath))
+                return false
+            case .tooLarge:
+                controller?.showImageSizeError()
+                return false
+            }
+        default:
+            return true
+        }
+    }
+
+    /// Scales a PDF file of one page with Ghostscript's pdfwrite (not PDFKit, whose rewriting can break the page).
+    /// The page shown (the CropBox within the MediaBox, turned by /Rotate) becomes a page of that size times the
+    /// factor, at the origin, with the rotation drawn in it.
+    private func scalePDF(atPath path: String, outputPath: String) -> Bool {
+        guard let document = CGPDFDocument(URL(fileURLWithPath: path) as CFURL), let page = document.page(at: 1) else {
+            controller?.showFileGenerationError(outputPath)
+            return false
+        }
+        let mediaBox = page.getBoxRect(.mediaBox)
+        let shownBox = page.getBoxRect(.cropBox).intersection(mediaBox)
+        // A CropBox outside the MediaBox: the whole page is kept, as the margins keep it.
+        let useCropBox = !shownBox.isNull && !shownBox.isEmpty
+        let box = useCropBox ? shownBox : mediaBox
+        let turned = ((page.rotationAngle % 360) + 360) % 360 % 180 == 90
+        let width = (turned ? box.height : box.width) * scale
+        let height = (turned ? box.width : box.height) * scale
+        // At least the smallest number written for Ghostscript (six decimals): 0 is not a size.
+        guard width.isFinite, height.isFinite, width >= 0.000_001, height >= 0.000_001,
+              width <= maximumScaledPDFSide, height <= maximumScaledPDFSide else {
+            controller?.showImageSizeError()
+            return false
+        }
+
+        let scaledFileName = tempFileBaseName + "-scale.pdf"
+        var arguments = ["-dSAFER",
+                         "-dNOPAUSE",
+                         "-dBATCH",
+                         "-sDEVICE=pdfwrite",
+                         "-dCompatibilityLevel=1.5"]
+        if !leaveTextFlag {
+            arguments.append("-dNoOutputFonts")
+        }
+        if useCropBox {
+            arguments.append("-dUseCropBox")
+        }
+        arguments += ["-dFIXEDMEDIA",
+                      String(format: "-dDEVICEWIDTHPOINTS=%.6f", width),
+                      String(format: "-dDEVICEHEIGHTPOINTS=%.6f", height),
+                      "-dPDFFitPage",
+                      "-dAutoRotatePages=/None",
+                      "-dFirstPage=1",
+                      "-dLastPage=1",
+                      "-sOutputFile=" + scaledFileName.quotingWithDoubleQuotations(),
+                      "-f",
+                      path.quotingWithDoubleQuotations()]
+
+        controller?.appendOutputAndScroll(String(format: "TeX2img: Scaling the PDF by %@...\n\n", scaleText), quiet: quietFlag)
+        let scaledFilePath = workingDirectory.appendingPathComponent(scaledFileName)
+        try? fileManager.removeItem(atPath: scaledFilePath)
+        let status = controller?.execCommand(gsPath, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
+        controller?.appendOutputAndScroll("\n", quiet: quietFlag)
+        guard status, fileManager.fileExists(atPath: scaledFilePath) else {
+            controller?.showExecError("Ghostscript")
+            return false
+        }
+        try? fileManager.removeItem(atPath: path)
+        guard (try? fileManager.moveItem(atPath: scaledFilePath, toPath: path)) != nil else {
+            controller?.showFileGenerationError(outputPath)
+            return false
+        }
         return true
     }
 
@@ -1500,6 +1676,9 @@ class Converter: NSObject {
             return false
         }
 
+        // Before anything is converted: a factor that cannot be used, or an old Ghostscript, is an error then.
+        if !checkScale() { return false }
+
         emptyPageFlags = []
         for i in stride(from: 1, through: pageCount, by: 1) {
             var pageSuccess = true
@@ -1666,6 +1845,21 @@ class Converter: NSObject {
                         if !success { return success }
                     }
                 }
+            }
+        }
+
+        // Each finished page is scaled once, before the pages are merged or compressed and the source is embedded.
+        if isScaled {
+            let merged = mergeableExtensions.contains(extension_) && mergeOutputsFlag
+            for i in stride(from: 1, through: pageCount, by: 1) where i <= emptyPageFlags.count && !emptyPageFlags[i - 1] {
+                let pagePath = workingDirectory.appendingPathComponent(outputFileName.pathStringByAppendingPageNumber(UInt(i)))
+                let outputPath = merged ? outputFilePath : outputFilePath.pathStringByAppendingPageNumber(UInt(i))
+                guard fileManager.fileExists(atPath: pagePath) else {
+                    controller?.showFileGenerationError(outputPath)
+                    return false
+                }
+                if !scaleVectorFile(atPath: pagePath, outputPath: outputPath) { return false }
+                if controller?.exitCurrentThreadIfTaskKilled() == true { return false }
             }
         }
 
@@ -1946,7 +2140,8 @@ class Converter: NSObject {
             "\(basePath).tex", "\(basePath).dvi", "\(basePath).log", "\(basePath).aux", "\(basePath).ps",
             "\(basePath).pdf", "\(basePath)-crop.pdf", "\(basePath)-image.pdf", "\(basePath)-outline.pdf",
             "\(basePath).eps", "\(basePath)-trim.pdf", "\(basePath)-pdftops.pdf", "\(basePath)-pdftops.eps",
-            "\(basePath)-pdfcrop-00.pdf", "\(basePath)-pdfcrop-01.pdf", "\(basePath)-out.\(extension_)"
+            "\(basePath)-pdfcrop-00.pdf", "\(basePath)-pdfcrop-01.pdf", "\(basePath)-out.\(extension_)",
+            "\(basePath)-scale.pdf"
         ]
 
         for path in tempFiles {

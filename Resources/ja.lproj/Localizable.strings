@@ -34,6 +34,9 @@
 "cannotCreateDirectoryErrorMsg" = "%@ をフォルダとして作成できませんでした。";
 "compileErrorMsg" = "TeXのコンパイルエラーが生じています。\nソースコードにエラーがないか，確認してください。\nソースにエラーがない場合は，「設定」の文字コードも確認してください。";
 "imageSizeErrorMsg" = "画像生成に失敗しました。\n画像サイズが大きすぎる可能性があります。\n解像度レベルを下げてみてください。";
+"oldGhostscriptScaleErrorMsg" = "このGhostscriptは古いため，ベクター画像を拡大・縮小できません。\n解像度レベルを5（等倍）にするか，Ghostscript 9.15以降を使ってください。";
+"unreadableEPSScaleErrorMsg" = "%@ を拡大・縮小できませんでした。\nEPSのヘッダー（%%%%BoundingBoxなど）か末尾の%%%%EOFを読み取れません。\n解像度レベルを5（等倍）にしてみてください。";
+"unreadableSVGScaleErrorMsg" = "%@ を拡大・縮小できませんでした。\nSVGの幅・高さを読み取れません。\n解像度レベルを5（等倍）にしてみてください。";
 "initSettingsMsg" = "初期設定";
 "autoDetectionResult" = "自動判定結果";
 "extensionErrMsg" = "出力ファイルの拡張子はeps/pdf/svg/svgz/jpg/png/gif/tiff/bmpのいずれかにしてください。";

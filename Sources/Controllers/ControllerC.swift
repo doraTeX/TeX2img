@@ -190,6 +190,17 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Error] An image format error occurred.\nThe image size may be too large.\nTry lower the resolution level.\n")
     }
 
+    func showVectorScaleError(_ error: VectorScaleError) {
+        switch error {
+        case .oldGhostscript:
+            UtilityC.printStdErr("tex2img: [Error] This Ghostscript is too old to scale vector images.\nSet the resolution level to 5 (actual size), or use Ghostscript 9.15 or later.\n")
+        case .unreadableEPS(let path):
+            UtilityC.printStdErr(String(format: "tex2img: [Error] %@ cannot be scaled.\nThe header of the EPS file (%%%%BoundingBox and the like) or its last line, %%%%EOF, cannot be read.\nTry the resolution level 5 (actual size).\n", path))
+        case .unreadableSVG(let path):
+            UtilityC.printStdErr(String(format: "tex2img: [Error] %@ cannot be scaled.\nThe width and height of the SVG file cannot be read.\nTry the resolution level 5 (actual size).\n", path))
+        }
+    }
+
     func showPermissionError(_ permission: PrivacyPermission, appName: String?) {
         let message: String
         switch permission {
