@@ -98,7 +98,7 @@ final class MarginRatioLock: NSObject {
         } else if reference.allSatisfy({ $0 == 0 }) {
             // No ratio yet (all 0): the margins change together.
             for other in fields.indices where other != index { set(value, at: other) }
-        } else {
+        } else if value != 0 {
             // No number times 0 gives this margin: it changes alone, and the ratio becomes that of the margins shown
             // (with the old reference for the others, it would mix the margins of two ratios).
             takeReference()

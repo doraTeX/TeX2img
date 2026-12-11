@@ -144,6 +144,17 @@ do {
     step(steppers[0], by: 1)
     expect("the margins shown are the ratio", values(fields) == [21, 42, 5, 0], "\(values(fields))")
 
+    // A margin of 0 left at 0 (emptied, typed 0, out of range) does not take the reference again.
+    set([10, 3, 0, 0], fields, steppers)
+    lock.isLocked = true
+    step(steppers[0], by: -5)
+    type("", into: fields[2])
+    type("0", into: fields[2])
+    type("2000", into: fields[2])
+    window.makeFirstResponder(nil)
+    step(steppers[0], by: 5)
+    expect("a 0 margin left at 0 keeps the ratio", values(fields) == [10, 3, 0, 0], "\(values(fields))")
+
     // Opened: the margins change alone again.
     set([26, 20, 20, 20], fields, steppers)
     lock.button.performClick(nil)
@@ -221,6 +232,7 @@ MUTATIONS = [
     (".rounded(.toNearestOrAwayFromZero)", ".rounded(.down)", "rounded down"),
     ("            reference[index] = value\n            return\n", "            return\n", "a margin changed alone does not join the ratio"),
     ("            marginChangedAlone = index\n", "", "the digits typed in a margin of 0 multiply"),
+    ("        } else if value != 0 {\n", "        } else {\n", "a 0 margin left at 0 takes the reference"),
     ("            takeReference()\n            reference[index] = value\n", "            reference[index] = value\n", "the ratio of two references mixed"),
     ("            for other in fields.indices where other != index { set(value, at: other) }\n", "", "all 0: the others stay"),
 ]
