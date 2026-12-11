@@ -180,7 +180,8 @@ class ControllerC: NSObject, OutputController {
     }
 
     func dviDriverExists(atPath dviDriverPath: String) -> Bool {
-        if !UtilityC.checkWhich(dviDriverPath) {
+        // Looked for as when it is run (resolvedCommand): from the folder where tex2img was started.
+        if pathFromLaunchDirectory(dviDriverPath) == nil {
             showNotFoundError(dviDriverPath.lastPathComponent)
             UtilityC.printStdErr("Specify the DVI driver with --dvidriver or $\(CommandSource.dviDriverEnvironmentVariable), or use a LaTeX compiler that makes PDF files.\n")
             return false
@@ -195,10 +196,20 @@ class ControllerC: NSObject, OutputController {
                              + reasons.joined(separator: "; ") + ".\nInstall it, or specify the \(role) with \(option).\n")
     }
 
-    func resolvedCommand(_ command: String) -> String {
-        guard let found = UtilityC.getPath(command.programPath, atDirectory: launchDirectory) else { return command }
+    /// The program found on PATH (or the path given) from the folder where tex2img was started, as an absolute path
+    /// of an executable file; nil when there is none.
+    private func pathFromLaunchDirectory(_ program: String) -> String? {
+        guard let found = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
         // A relative folder of PATH gives a path from the folder where tex2img was started.
-        let path = found.hasPrefix("/") ? found : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
+        let path = found.hasPrefix("/") ? found
+            : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
+    /// The command with its program found from the folder where tex2img was started; as it is when not found (it is
+    /// then not run: dviDriverExists looks for it in the same way).
+    func resolvedCommand(_ command: String) -> String {
+        guard let path = pathFromLaunchDirectory(command.programPath) else { return command }
         return path.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(command.argumentsString)
     }
 

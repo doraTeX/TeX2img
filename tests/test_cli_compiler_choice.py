@@ -281,6 +281,29 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
         check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(good)}'),
               f'{name}: the DVI driver of the folder where tex2img was started: {recorded}', result)
 
+    # A DVI driver from the environment, checked before compiling (no directive), from the folder where tex2img was
+    # started as well.
+    result = run('--workingdir', 'file', f'{work}/nodirective.tex', f'{work}/nodirective-env.pdf', cwd=launch,
+                 extra={'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'TEX2IMG_DVIDRIVER': 'dvipdfmx -vv',
+                        'PATH': 'relbin:' + env['PATH']})
+    recorded = calls(root)
+    check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(good)}') and 'arg=-vv' in recorded[-1],
+          f'a DVI driver of the environment, from the folder where tex2img was started: {recorded}', result)
+    # Not found from there, it is not taken from the working folder: neither when it is checked before compiling nor
+    # when a DVI file needs it.
+    elsewhere = root / 'elsewhere'
+    (elsewhere / 'relbin').mkdir(parents=True)
+    no_driver_path = 'relbin:' + ':'.join(p for p in env['PATH'].split(':') if not (Path(p) / 'dvipdfmx').exists())
+    for name, extra in (('nodirective', {'TEX2IMG_DVIDRIVER': 'dvipdfmx'}), ('nodirective', {}), ('samename', {})):
+        result = run('--workingdir', 'file', f'{work}/{name}.tex', f'{work}/{name}-none.pdf', cwd=elsewhere,
+                     extra=dict(extra, TEX2IMG_LATEX=f'{dvi_folder}/uplatex', PATH=no_driver_path))
+        recorded = calls(root)
+        check(result.returncode != 0 and 'dvipdfmx' in result.stderr
+              and not any(block.startswith(f'program={same(bad)}') for block in recorded),
+              f'{name} {extra}: a DVI driver not found from the folder where tex2img was started stops the conversion: {recorded}', result)
+        if extra:
+            check(not recorded, f'a DVI driver of the environment is checked before compiling: {recorded}', result)
+
     # An output format that is not taken: the ignored lines are told all the same.
     result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
     calls(root)
