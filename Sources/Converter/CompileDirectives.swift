@@ -42,7 +42,7 @@ struct CompileDirectives: Equatable {
     private static let dviDriverLine = try! NSRegularExpression(
         pattern: #"^%[ \t]*DVI[ \t]+driver[ \t]*:[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
     private static let texProgramLine = try! NSRegularExpression(
-        pattern: #"^%[ \t]*![ \t]*TEX[ \t]+(?:TS-)?program[ \t]*=[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
+        pattern: #"^%[ \t]*!TEX[ \t]+(?:TS-)?program[ \t]*=[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
 
     /// The directives at the beginning of a file; none when it cannot be read.
     static func read(fileAtPath path: String) -> CompileDirectives {
@@ -207,6 +207,9 @@ extension Utility {
 /// driver from (a CommandSource's raw value). The app does not set them.
 let LatexSourceKey = "LatexSource"
 let DviDriverSourceKey = "DviDriverSource"
+/// The profile key with which the app tells the converter the folders of the sources it opened (an array of paths):
+/// a directive never runs a program in them.
+let ImportedSourceFoldersKey = "ImportedSourceFolders"
 
 /// Where the command-line tool took a program from, in the order in which they win (C2-3).
 enum CommandSource: String {

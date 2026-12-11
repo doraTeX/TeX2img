@@ -210,6 +210,12 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var firstLaunchSetupPending = false
     /// A source put its preamble in the preamble while the first launch searched the programs (C2-1).
     private var preambleImportedDuringFirstLaunchSearch = false
+    /// The first launch is searching the programs: the preamble cannot be changed, by typing or by a template (C2-1).
+    private var firstLaunchSearchRunning = false
+    /// The folders of the files whose sources were opened (imported), newest last: a directive in such a source
+    /// never runs a program in them (B2-5), also after the next launch, which restores the preamble.
+    private var importedSourceFolders = [String]()
+    private static let importedSourceFoldersLimit = 32
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -359,7 +365,24 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         task.standardInput = FileHandle.nullDevice
         task.standardOutput = pipe
         task.standardError = errorPipe
-        guard (try? task.run()) != nil else { return nil }
+        // Launched and tracked as runCommand does, so that Abort stops it (kpsewhich can take long).
+        var launched = false
+        taskStateLock.lock()
+        let aborted = taskKilled || generationAborted
+        if !aborted {
+            runningTask = task
+            if (try? task.run()) != nil {
+                launched = true
+                runningGroup = Utility.processGroup(of: task)
+            } else {
+                runningTask = nil
+            }
+        }
+        taskStateLock.unlock()
+        guard launched else {
+            if aborted { _ = exitCurrentThreadIfTaskKilled() }
+            return nil
+        }
         // Read at the same time: either pipe could fill up while the other is read.
         var errorData = Data()
         let errorReading = DispatchGroup()
@@ -371,6 +394,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         errorReading.wait()
         task.waitUntilExit()
+        stopTracking(task)
+        if exitCurrentThreadIfTaskKilled() { return nil }
         if let message = String(data: errorData, encoding: .utf8), !message.isEmpty {
             appendOutputAndScroll(message, quiet: quiet)
         }
@@ -1041,6 +1066,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         invisibleCharacterKindChanged(nil)
         loadSetting(for: preambleTextView, from: aProfile, key: PreambleKey)
+        // A preset adds its folders: those of sources opened in this session are kept.
+        for folder in aProfile[ImportedSourceFoldersKey] as? [String] ?? [] { rememberImportedSourceFolder(folder) }
         refreshOutputTextView(usingProfile: aProfile)
 
         sourceTextView.fixupTabs()
@@ -1208,6 +1235,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 currentProfile[SourceFontSizeKey] = storedFont.pointSize
             }
             currentProfile[PreambleKey] = preambleTextView.textStorage?.string ?? ""
+            currentProfile[ImportedSourceFoldersKey] = importedSourceFolders
             currentProfile[SourceBodyKey] = sourceTextView.textStorage?.string ?? ""
             currentProfile[InputMethodKey] = directInputButton.state == .on ? InputMethod.direct.rawValue : InputMethod.fromFile.rawValue
             currentProfile[InputSourceFilePathKey] = inputSourceFileTextField.stringValue
@@ -1298,6 +1326,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     @IBAction func adoptPreambleTemplate(_ sender: Any) {
+        // While the first launch searches the programs, the preamble keeps the template of the target it tries.
+        if firstLaunchSearchRunning {
+            NSSound.beep()
+            return
+        }
         let templatePath: String?
         if let menuItem = sender as? NSMenuItem {
             templatePath = menuItem.toolTip
@@ -1322,7 +1355,6 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let message = String(format: "%@\n\n%@", NSLocalizedString("resotrePreambleMsg", comment: ""), contents)
         if UtilityG.runConfirmPanel(message: message) {
             preambleTextView.replaceEntireContents(with: contents)
-            preambleImportedDuringFirstLaunchSearch = true
         }
     }
 
@@ -1470,6 +1502,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             // Until the search ends, the preamble shows the template but cannot be edited.
             preambleImportedDuringFirstLaunchSearch = false
             preambleTextView.isEditable = false
+            firstLaunchSearchRunning = true
             searchProgramsLogic([
                 "Title": NSLocalizedString("initSettingsMsg", comment: ""),
                 "waitUntilDone": false,
@@ -1770,6 +1803,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    private func rememberImportedSourceFolder(_ folder: String) {
+        guard !folder.isEmpty else { return }
+        importedSourceFolders.removeAll { $0 == folder }
+        importedSourceFolders.append(folder)
+        if importedSourceFolders.count > Self.importedSourceFoldersLimit {
+            importedSourceFolders.removeFirst(importedSourceFolders.count - Self.importedSourceFoldersLimit)
+        }
+    }
+
     private func stringEncoding(from option: String?) -> String.Encoding {
         guard let option else { return .utf8 }
         if option == PTEX_ENCODING_SJIS {
@@ -1856,6 +1898,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         if let contents {
             if skipConfirm || UtilityG.runConfirmPanel(message: NSLocalizedString("overwriteContentsWarningMsg", comment: "")) {
+                if let inputPath = input as? String, let folder = Utility.getFullPath(inputPath)?.deletingLastPathComponent {
+                    rememberImportedSourceFolder(folder)
+                    // The folder of the file as it really is, too (a link to a file elsewhere, a linked folder).
+                    if let real = DirectedProgramResolver.realPath(inputPath) { rememberImportedSourceFolder(real.deletingLastPathComponent) }
+                }
                 placeImportedSource(contents)
                 if let outputFilePath {
                     outputFileTextField.stringValue = outputFilePath
@@ -2340,7 +2387,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         func check(_ path: String, _ target: String) -> FirstLaunchTemplates.Check {
             let key = target + "\u{0}" + path
             if let known = checks[key] { return known }
-            let result = FirstLaunchTemplates.check(engine: path, files: FirstLaunchTemplates.requiredFiles[target] ?? [])
+            let result = FirstLaunchTemplates.check(engine: path, files: FirstLaunchTemplates.requiredFiles[target] ?? [],
+                                                    alternatives: FirstLaunchTemplates.alternativeFiles[target] ?? [])
             checks[key] = result
             return result
         }
@@ -2484,6 +2532,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// The first launch's search of the programs is over (applied, put aside, or overtaken): the preamble can be
     /// edited again, and saving begins.
     private func firstLaunchSearchEnded() {
+        firstLaunchSearchRunning = false
         preambleTextView.isEditable = true
         firstLaunchSetupFinished()
     }

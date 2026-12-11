@@ -173,7 +173,7 @@ enum EnginePathDiscovery {
         return String(text[range])
     }
 
-    /// - Parameter accepts: whether a path may be a candidate, asked of each executable path before the paths of one
+    /// - Parameter accepts: whether a path may be a candidate, asked of every executable path before the paths of one
     ///   file are taken as one (the first launch's check of the template's files), so that a path that is not
     ///   accepted leaves the place to another path of the same file.
     static func candidates(program: String, paths: [String], currentDirectory: String = "",
@@ -186,8 +186,8 @@ enum EnginePathDiscovery {
             let path = (directory as NSString).appendingPathComponent(program)
             guard isExecutable(path) else { continue }
             let identity = (path as NSString).resolvingSymlinksInPath
-            guard !seen.contains(identity) else { continue }
             if let accepts, !accepts(path) { continue }
+            guard !seen.contains(identity) else { continue }
             guard let output = versionOutput(path) else { continue }
             seen.insert(identity)
             let release = program == "gs" ? nil : release(inBanner: output)
@@ -219,7 +219,7 @@ enum FirstLaunchTemplates {
     }
 
     /// The files that each template reads directly (its \documentclass and \usepackage), but xcolor where the
-    /// template reads it only when it is there. Tests check this against the templates.
+    /// template reads it only when it is there (alternativeFiles). Tests check this against the templates.
     static let requiredFiles: [String: [String]] = [
         "pdfLaTeX": ["article.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty"],
         "pLaTeX + dvipdfmx": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
@@ -229,6 +229,12 @@ enum FirstLaunchTemplates {
         "LaTeX + dvips + gs": ["article.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty"],
         "pLaTeX + dvips + gs": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
         "upLaTeX + dvips + gs": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+    ]
+
+    /// The files of which a template reads one: \IfFileExists{xcolor.sty}{\usepackage{xcolor}}{\usepackage{color}}.
+    static let alternativeFiles: [String: [[String]]] = [
+        "pdfLaTeX": [["xcolor.sty", "color.sty"]],
+        "LaTeX + dvips + gs": [["xcolor.sty", "color.sty"]],
     ]
 
     enum Check: Equatable {
@@ -250,16 +256,20 @@ enum FirstLaunchTemplates {
         return EnginePathDiscovery.isExecutable(underReal) ? underReal : nil
     }
 
-    /// Asks kpsewhich, once, for all the files at a time, as the engine finds them (-progname).
-    static func check(engine path: String, files: [String], timeout: TimeInterval = kpsewhichTimeout) -> Check {
+    /// Asks kpsewhich, once, for all the files at a time, as the engine finds them (-progname): every file of files,
+    /// and one file at least of each group of alternatives.
+    static func check(engine path: String, files: [String], alternatives: [[String]] = [],
+                      timeout: TimeInterval = kpsewhichTimeout) -> Check {
         guard let kpsewhich = kpsewhichPath(forEngine: path) else { return .noKpsewhich }
         let progname = (path as NSString).lastPathComponent
-        guard let result = EnginePathDiscovery.boundedOutput(kpsewhich, arguments: ["-progname=\(progname)"] + files,
+        let asked = files + alternatives.flatMap { $0 }.filter { !files.contains($0) }
+        guard let result = EnginePathDiscovery.boundedOutput(kpsewhich, arguments: ["-progname=\(progname)"] + asked,
                                                              timeout: timeout) else { return .failed }
         if result.timedOut { return .timedOut }
         guard !result.tooLong, let output = result.output else { return .failed }
         let found = Set(output.components(separatedBy: .newlines).filter { !$0.isEmpty }.map { ($0 as NSString).lastPathComponent })
         let missing = files.filter { !found.contains($0) }
+            + alternatives.filter { !$0.contains(where: found.contains) }.map { $0.joined(separator: "/") }
         return missing.isEmpty ? .passed : .missing(missing)
     }
 

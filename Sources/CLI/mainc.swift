@@ -378,8 +378,8 @@ struct Tex2imgCommand: ParsableCommand {
                                                 defaultValue: defaultLatex)
         let (dviDriver, dviDriverSource) = Self.command(option: dviDriver, environmentVariable: CommandSource.dviDriverEnvironmentVariable,
                                                         defaultValue: defaultDviDriver)
-        // A program named with an option must exist. One from the environment or the default may be replaced by a
-        // directive, or not be needed: the converter looks for it when it is to be run.
+        // A compiler named with an option must exist. One from the environment or the default may be replaced by a
+        // directive, and a DVI driver may not be needed: the converter looks for it when it is to be run.
         let latexPath = UtilityC.getPath(latex.programPath)
         if latexPath == nil && latexSource == .option {
             controller.showNotFoundError(latex.programName)
@@ -387,10 +387,6 @@ struct Tex2imgCommand: ParsableCommand {
             throw Tex2imgCLIError.failed
         }
         let dviDriverPath = UtilityC.getPath(dviDriver.programPath)
-        if dviDriverPath == nil && dviDriverSource == .option {
-            controller.showNotFoundError(dviDriver.programName)
-            throw Tex2imgCLIError.failed
-        }
         guard let gsPath = UtilityC.getPath(gs.programPath) else {
             controller.showNotFoundError(gs.programName)
             throw Tex2imgCLIError.failed
@@ -828,6 +824,8 @@ private func printUsage() {
     print("      % !TEX program = NAME       (also \"% !TEX TS-program = NAME\"; \"% LaTeX compiler:\" comes first)")
     print("      % DVI driver: NAME          (NAME: dvipdfmx, dvips)")
     print("    Other names are ignored, with a message. A directive is not followed when its option is given.")
+    print("    Unlike TeXShop, which looks for \"% !TEX\" lines in the first 20 lines of a file, also after an empty")
+    print("    line or other lines, TeX2img stops at the first line that does not begin with \"%\".")
     print("    The program is looked for in the folder of the compiler (or DVI driver) that would be used otherwise,")
     print("    then in /Library/TeX/texbin, and run without the arguments of that compiler (or DVI driver):")
     print("      --latex 'uplatex -synctex=1'           : the directive is not read; uplatex -synctex=1 compiles")
@@ -854,18 +852,13 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
     let outputFilePath = profile.stringForKey(OutputFileKey) ?? ""
     print("Output file: \(outputFilePath)")
 
-    let latex = profile.stringForKey(LatexPathKey) ?? ""
-    let encoding = profile.stringForKey(EncodingKey) ?? PTEX_ENCODING_NONE
-    let kanjiSuffix: String
-    // The fixed default (pdflatex) is not given -kanji, as when it runs.
-    if encoding == PTEX_ENCODING_NONE || profile.stringForKey(LatexSourceKey) == CommandSource.fixedDefault.rawValue {
-        kanjiSuffix = ""
-    } else {
-        kanjiSuffix = " -kanji=\(encoding)"
+    // The compiler and the DVI driver are told once the directives of the source have been read (TeX input):
+    // "TeX2img: LaTeX compiler: ..." and "TeX2img: DVI driver: ...".
+    let inputExtension = inputFilePath.pathExtension.lowercased()
+    let compiles = !["pdf", "ps", "eps"].contains(inputExtension)
+    if !compiles {
+        print("LaTeX compiler: not used (\(inputExtension.uppercased()) input)")
     }
-
-    let latexPath = UtilityC.getPath(latex.programPath) ?? "NOT FOUND (\(latex.programPath))"
-    print("LaTeX compiler: \(latexPath)\(kanjiSuffix) \(latex.argumentsString)")
 
     print("Auto detection of the number of compilation: ", terminator: "")
     if profile.boolForKey(GuessCompilationKey) {
@@ -875,10 +868,6 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
         print("disabled")
         print("The number of compilation: \(profile.integerForKey(NumberOfCompilationKey))")
     }
-
-    let dviDriver = profile.stringForKey(DviDriverPathKey) ?? ""
-    let dviDriverPath = UtilityC.getPath(dviDriver.programPath) ?? "NOT FOUND (\(dviDriver.programPath))"
-    print("DVI Driver: \(dviDriverPath) \(dviDriver.argumentsString)")
 
     let gs = profile.stringForKey(GsPathKey) ?? ""
     let gsPath = UtilityC.getPath(gs.programPath) ?? ""

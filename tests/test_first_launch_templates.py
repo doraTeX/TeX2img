@@ -56,9 +56,10 @@ func check(_ condition: Bool, _ message: String) {
             }
             let title = String(name.dropLast(4))
             check(Set(FirstLaunchTemplates.requiredFiles[title] ?? []) == files, "the table for \(title): \(files.sorted())")
-            if title == "pdfLaTeX" || title == "LaTeX + dvips + gs" {
-                check(text.contains("\\IfFileExists{xcolor.sty}{\\usepackage{xcolor}}{\\usepackage{color}}"), "\(title) reads xcolor when it is there")
-            }
+            let alternatives = text.contains("\\IfFileExists{xcolor.sty}{\\usepackage{xcolor}}{\\usepackage{color}}")
+            check(alternatives == (title == "pdfLaTeX" || title == "LaTeX + dvips + gs"), "\(title) reads xcolor when it is there")
+            check((FirstLaunchTemplates.alternativeFiles[title] ?? []) == (alternatives ? [["xcolor.sty", "color.sty"]] : []),
+                  "the alternatives of \(title)")
         }
 
         // MARK: kpsewhich
@@ -80,6 +81,13 @@ func check(_ condition: Bool, _ message: String) {
         check(asked == "-progname=pdflatex article.cls amsmath.sty graphicx.sty\n", "kpsewhich is asked once for all the files: \(asked)")
         write(a + "/found", "article.cls\namsmath.sty\ngraphicx.sty\n")
         check(FirstLaunchTemplates.check(engine: a + "/pdflatex", files: files) == .passed, "all the files found")
+        // xcolor or color: one of them at least.
+        let colors = [["xcolor.sty", "color.sty"]]
+        check(FirstLaunchTemplates.check(engine: a + "/pdflatex", files: files, alternatives: colors) == .missing(["xcolor.sty/color.sty"]),
+              "neither xcolor nor color")
+        write(a + "/found", "article.cls\namsmath.sty\ngraphicx.sty\ncolor.sty\n")
+        check(FirstLaunchTemplates.check(engine: a + "/pdflatex", files: files, alternatives: colors) == .passed, "color without xcolor")
+        write(a + "/found", "article.cls\namsmath.sty\ngraphicx.sty\n")
 
         // A link without kpsewhich next to it takes the kpsewhich of its real file's folder.
         let b = root + "/b"
@@ -108,6 +116,10 @@ func check(_ condition: Bool, _ message: String) {
         check(all == [e + "/pdflatex"], "without a check, the paths of one file are one candidate: \(all)")
         let accepted = EnginePathDiscovery.candidates(program: "pdflatex", paths: [e, a], accepts: { !$0.hasPrefix(e + "/") }).map(\.path)
         check(accepted == [a + "/pdflatex"], "a path that does not pass leaves the place to the next: \(accepted)")
+        var askedPaths = [String]()
+        let first = EnginePathDiscovery.candidates(program: "pdflatex", paths: [e, a], accepts: { askedPaths.append($0); return true }).map(\.path)
+        check(first == [e + "/pdflatex"] && askedPaths == [e + "/pdflatex", a + "/pdflatex"],
+              "every path is checked before the paths of one file are one candidate: \(first) \(askedPaths)")
         let none = EnginePathDiscovery.candidates(program: "pdflatex", paths: [e, a], accepts: { _ in false })
         check(none.isEmpty, "no path passes")
         var noted = EnginePathDiscovery.Candidate(path: "/x/pdflatex", version: "3.14", year: 2026)

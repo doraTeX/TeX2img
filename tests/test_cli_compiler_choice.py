@@ -67,6 +67,18 @@ def same(path):
     return str(path).replace('/private/tmp/', '/tmp/')
 
 
+def told(result, kind, source):
+    """The line in which the converter tells the compiler (kind 'LaTeX compiler') or the DVI driver that runs, and where
+    it was taken from; '' when there is none."""
+    for line in same(result.stdout).splitlines():
+        if line.startswith(f'TeX2img: {kind}: ') and f'(from {source})' in line:
+            return line
+    return ''
+
+
+TEXBIN = Path('/Library/TeX/texbin')
+
+
 with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     root = Path(tmp)
     env = {key: value for key, value in os.environ.items() if not key.startswith('TEX2IMG_')}
@@ -80,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     (root / 'plain.tex').write_text('\\documentclass{article}\\pagestyle{empty}\\begin{document}$x^2$\\end{document}\n')
     result = run('--kanji', 'utf8', 'plain.tex', 'plain.pdf')
     check(result.returncode == 0 and (root / 'plain.pdf').exists(), 'the default compiles with pdflatex', result)
-    check('LaTeX compiler: pdflatex (from the default); DVI driver: dvipdfmx (from the default)' in result.stdout,
+    check('/pdflatex' in told(result, 'LaTeX compiler', 'the default') and 'dvipdfmx' in told(result, 'DVI driver', 'the default'),
           'the output tells that the programs are the defaults', result)
     check('-kanji' not in result.stdout, 'the default pdflatex is not given -kanji, also with --kanji', result)
     check(result.stdout.count('-interaction=nonstopmode') >= 1 and '/pdflatex' in result.stdout, 'pdflatex runs', result)
@@ -111,8 +123,10 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     result = run('--kanji', 'utf8', 'lua.tex', 'lua.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
     check(result.returncode == 0, 'a directive is followed', result)
-    check('LaTeX compiler: lualatex (from a directive in the source)' in result.stdout
+    check(told(result, 'LaTeX compiler', 'a directive in the source') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/lualatex (from a directive in the source)'
           and f'lualatex ({same(bin_folder)}/lualatex)' in same(result.stdout), 'the output tells the directive and the path', result)
+    check('uplatex' not in same(result.stdout).split('TeX2img: LaTeX compiler:')[0].split('Input  file:')[-1],
+          'the settings shown before the conversion do not show a compiler that does not run', result)
     check(recorded and recorded[0].startswith(f'program={same(bin_folder)}/lualatex\n'), f'lualatex of the same folder runs: {recorded}')
     if recorded:
         first = recorded[0]
@@ -130,7 +144,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     (source_folder / 'up.tex').write_text('% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('--kanji', 'utf8', 'up.tex', 'up.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
-    check('LaTeX compiler: uplatex (from $TEX2IMG_LATEX)' in result.stdout and 'Compiling with' not in result.stdout,
+    check(told(result, 'LaTeX compiler', '$TEX2IMG_LATEX') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -kanji=utf8 -synctex=1 (from $TEX2IMG_LATEX)'
+          and 'Compiling with' not in result.stdout,
           'a directive with the name of the compiler of the environment changes nothing', result)
     check(recorded and 'arg=-synctex=1' in recorded[0] and 'arg=-kanji=utf8' in recorded[0],
           f'the arguments of the environment stay: {recorded}')
@@ -138,7 +153,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     # --latex wins over a directive.
     result = run('--latex', f'{bin_folder}/pdflatex', 'lua.tex', 'lua2.pdf', cwd=source_folder)
     recorded = calls(root)
-    check('LaTeX compiler: pdflatex (from --latex)' in result.stdout and recorded and recorded[0].startswith(f'program={same(bin_folder)}/pdflatex'),
+    check(told(result, 'LaTeX compiler', '--latex').endswith(f'{same(bin_folder)}/pdflatex (from --latex)') and recorded and recorded[0].startswith(f'program={same(bin_folder)}/pdflatex'),
           f'--latex wins over a directive: {recorded}', result)
 
     # platex and uplatex that a directive chose take -kanji.
@@ -155,26 +170,56 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     check('"% LaTeX compiler: foolatex" was ignored' in result.stdout, 'an unknown name is told', result)
 
     # A directive whose program is not there stops with its name; the compiler of the environment is not run instead.
-    (source_folder / 'xe.tex').write_text('% LaTeX compiler: xelatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    # With /Library/TeX/texbin/xelatex (MacTeX), that one may run instead.
+    (source_folder / 'xe.tex').write_text('% LaTeX compiler: foolatex\n% LaTeX compiler: xelatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('xe.tex', 'xe.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
-    check(result.returncode != 0 and 'xelatex' in result.stderr and not recorded,
-          f'a missing program of a directive stops the conversion: {recorded}', result)
+    check(not recorded, f'the compiler of the environment is not run instead: {recorded}', result)
+    if not (TEXBIN / 'xelatex').exists():
+        check(result.returncode != 0 and 'xelatex' in result.stderr,
+              'a missing program of a directive stops the conversion', result)
+        check('"% LaTeX compiler: foolatex" was ignored' in result.stdout,
+              'an ignored line is told also when the conversion stops', result)
 
-    # A program in the folder of the source is never run.
+    # A program in the folder of the source is never run (one in /Library/TeX/texbin may be).
     make_fake(source_folder, 'pdflatex')
     make_fake(source_folder, 'lualatex')
     result = run('lua.tex', 'lua3.pdf', extra={'TEX2IMG_LATEX': f'{source_folder}/pdflatex'}, cwd=source_folder)
     recorded = calls(root)
-    check(result.returncode != 0 and not recorded and 'lualatex' in result.stderr,
-          f'the folder of the source is not searched: {recorded}', result)
+    check(not recorded, f'the folder of the source is not searched: {recorded}', result)
+    if not (TEXBIN / 'lualatex').exists():
+        check(result.returncode != 0 and 'lualatex' in result.stderr, 'the folder of the source gives no lualatex', result)
 
     # The DVI driver: a directive, and the fixed default looked for only when a DVI file needs it.
     (source_folder / 'dvi.tex').write_text('% DVI driver: dvips\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('dvi.tex', 'dvi.pdf', extra=dict(environment_latex, TEX2IMG_DVIDRIVER=f'{bin_folder}/dvipdfmx -vv'), cwd=source_folder)
     calls(root)
-    check('DVI driver: dvips (from a directive in the source)' in result.stdout
+    check(told(result, 'DVI driver', 'a directive in the source') == f'TeX2img: DVI driver: {same(bin_folder)}/dvips (from a directive in the source)'
           and f'dvips ({same(bin_folder)}/dvips)' in same(result.stdout), 'the DVI driver of a directive, next to that of the environment', result)
+
+    # A compiler of a directive that makes PDF needs no DVI driver: one that cannot be found stops nothing.
+    (source_folder / 'pdfdvi.tex').write_text('% LaTeX compiler: pdflatex\n% DVI driver: dvips\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('pdfdvi.tex', 'pdfdvi.pdf', extra=dict(environment_latex, TEX2IMG_DVIDRIVER='/nonexistent/dvipdfmx'), cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode == 0 and recorded and recorded[0].startswith(f'program={same(bin_folder)}/pdflatex'),
+          f'a DVI driver that no DVI file needs is not looked for: {recorded}', result)
+    result = run('--dvidriver', '/nonexistent/dvipdfmx', 'pdfdvi.tex', 'pdfdvi2.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0, 'nor one named with an option', result)
+
+    # A source file is written as it is: what pdflatex of a directive writes is read in the encoding of --kanji.
+    sjis_folder = root / 'sjis'
+    sjis_folder.mkdir()
+    make_fake(sjis_folder, 'uplatex')
+    sjis_compiler = sjis_folder / 'pdflatex'
+    sjis_compiler.write_bytes(b'#!/bin/sh\nprintf \'' + ''.join('\\%03o' % b for b in '監査用出力'.encode('cp932')).encode()
+                              + b'\\n\'\n' + FAKE.split('\n', 1)[1].encode())
+    sjis_compiler.chmod(0o755)
+    (source_folder / 'sjis.tex').write_text('% LaTeX compiler: pdflatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--kanji', 'sjis', 'sjis.tex', 'sjis.pdf', extra={'TEX2IMG_LATEX': f'{sjis_folder}/uplatex'}, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0 and '監査用出力' in result.stdout,
+          'the output of a compiler of a directive is read in the encoding of --kanji for a source file', result)
     # The default dvipdfmx is looked for only when a DVI file needs it: a PATH with pdflatex and gs but no dvipdfmx.
     only = root / 'only'
     only.mkdir()
@@ -194,7 +239,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     # The help tells the order, the variables, the directives and how to compile as before.
     help_text = subprocess.run([cli, '--help'], capture_output=True, text=True, env=env).stdout
     for text in ('Choosing the compiler:', 'export TEX2IMG_LATEX=platex', '--latex platex', 'TEX2IMG_DVIDRIVER',
-                 '% LaTeX compiler: NAME', '% !TEX program = NAME', '% DVI driver: NAME', 'default: pdflatex'):
+                 '% LaTeX compiler: NAME', '% !TEX program = NAME', '% DVI driver: NAME', 'default: pdflatex',
+                 'Unlike TeXShop', 'first 20 lines'):
         check(text in help_text, f'the help tells {text!r}')
 
 if failures:

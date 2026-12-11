@@ -140,6 +140,10 @@ class Converter: NSObject {
     private var sourceEncoding = ""
     /// The kanji encoding of what a program run directly writes; nil for that of the settings.
     private var directOutputKanji: String?
+    /// The folders of the sources that the app opened: a directive never runs a program in them.
+    private var importedSourceFolders = [String]()
+    /// A DVI driver that a directive names but that cannot be used: the error is shown when a DVI file needs it.
+    private var unusableDirectedDviDriver: (name: String, reasons: [String])?
 
     // MARK: - Initialization
 
@@ -198,6 +202,7 @@ class Converter: NSObject {
         dviDriverSource = aProfile.stringForKey(DviDriverSourceKey).flatMap(CommandSource.init(rawValue:))
         engineName = latexPath.programName
         sourceEncoding = encoding
+        importedSourceFolders = aProfile[ImportedSourceFoldersKey] as? [String] ?? []
 
         switch workingDirectoryType {
         case Int(WorkingDirectoryCurrent):
@@ -1481,6 +1486,11 @@ class Converter: NSObject {
             }
 
             if requireDviDriver {
+                if let unusableDirectedDviDriver {
+                    controller?.showDirectiveError(name: unusableDirectedDviDriver.name, kind: .driver,
+                                                   reasons: unusableDirectedDviDriver.reasons)
+                    return false
+                }
                 if dviDriverCheckDeferred && directedDviDriverPath == nil
                     && controller?.dviDriverExists(atPath: dviDriverPath.programPath) != true {
                     return false
@@ -1859,18 +1869,24 @@ class Converter: NSObject {
 
     /// Reads the directives at the beginning of the source (issue #99) and chooses the compiler and the DVI driver
     /// that they name, unless the command line named them. The lines for the output are added to messages; false
-    /// when a program that a directive names cannot be run (the error has been shown).
+    /// when the compiler that a directive names cannot be run (the error has been shown). A DVI driver that cannot be
+    /// run is an error only when a DVI file needs it.
     private func followDirectives(messages: inout [String]) -> Bool {
         let texFilePath = workingDirectory.appendingPathComponent(tempFileBaseName) + ".tex"
-        let directives = CompileDirectives.read(fileAtPath: texFilePath)
+        // The source that the app made is read before it is written: its directives choose its encoding.
+        let directives = generatedSource.map { CompileDirectives.parse(Data($0.replacingYenWithBackslash().utf8)) }
+            ?? CompileDirectives.read(fileAtPath: texFilePath)
         for ignored in directives.ignored {
             let role = ignored.kind == .compiler ? "a LaTeX compiler" : "a DVI driver"
             messages.append("TeX2img: The line \"\(ignored.line)\" was ignored: \(ignored.name) cannot be used as \(role) by a directive.")
         }
-        // The folder of the source, the working folder and TeX2img's temporary folder.
-        let excludedFolders = [additionalInputPath ?? "", workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
+        // The folder of the source, the folders of the sources that the app opened, the working folder and
+        // TeX2img's temporary folder.
+        let excludedFolders = [additionalInputPath ?? ""] + importedSourceFolders
+            + [workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
         var latexFrom = latexSource
         var dviDriverFrom = dviDriverSource
+        var dviDriverNote = ""
 
         if let name = directives.compiler, latexSource != .option {
             switch DirectedProgramResolver.resolve(name: name, settingProgram: latexPath.programPath, excludedFolders: excludedFolders) {
@@ -1882,19 +1898,15 @@ class Converter: NSObject {
                 latexFrom = .directive
                 let usesKanji = CompileDirectives.kanjiEngineNames.contains(name)
                 addsKanjiOption = usesKanji && encoding != PTEX_ENCODING_NONE
-                if !usesKanji {
-                    // Other engines read UTF-8: the app writes its source in UTF-8, and what they write is UTF-8.
+                // Other engines read UTF-8: the app writes its source in UTF-8, and what they write of it is UTF-8.
+                // A source file is kept as it is, and what is written of it is read as Settings say.
+                if !usesKanji && generatedSource != nil {
+                    sourceEncoding = PTEX_ENCODING_UTF8
                     directOutputKanji = PTEX_ENCODING_UTF8
-                    if let generatedSource, encoding != PTEX_ENCODING_UTF8 && encoding != PTEX_ENCODING_NONE {
-                        guard writeStringWithYenBackslashConverting(generatedSource, toFile: texFilePath, kanji: PTEX_ENCODING_UTF8) else {
-                            controller?.showFileGenerationError(texFilePath)
-                            return false
-                        }
-                        sourceEncoding = PTEX_ENCODING_UTF8
-                    }
                 }
                 messages.append("TeX2img: Compiling with \(name) (\(path)), as a directive in the source says.")
             case .notFound(let reasons):
+                showMessages(messages)
                 controller?.showDirectiveError(name: name, kind: .compiler, reasons: reasons)
                 return false
             }
@@ -1909,24 +1921,49 @@ class Converter: NSObject {
                 dviDriverFrom = .directive
                 messages.append("TeX2img: Converting DVI files with \(name) (\(path)), as a directive in the source says.")
             case .notFound(let reasons):
-                controller?.showDirectiveError(name: name, kind: .driver, reasons: reasons)
-                return false
+                unusableDirectedDviDriver = (name, reasons)
+                dviDriverFrom = .directive
+                dviDriverNote = " [cannot be used; an error if a DVI file needs it]"
             }
         }
 
-        // With a directive that changed a program, the DVI driver is looked for when a DVI file needs it.
-        if directedLatexPath != nil || directedDviDriverPath != nil {
+        // With a directive, the DVI driver is looked for when a DVI file needs it.
+        if directedLatexPath != nil || directives.driver != nil && dviDriverSource != .option {
             dviDriverCheckDeferred = true
         }
 
-        // The command-line tool tells where it took the compiler and the DVI driver from.
+        // The command-line tool tells the compiler and the DVI driver that run, and where it took them from.
         if let latexFrom, let dviDriverFrom {
-            let latexName = directedLatexPath.map { _ in engineName } ?? latexPath.programName
-            let dviDriverName = directedDviDriverPath.map { $0.lastPathComponent } ?? dviDriverPath.programName
-            messages.insert("TeX2img: LaTeX compiler: \(latexName) (from \(latexFrom.description(for: .compiler))); "
-                            + "DVI driver: \(dviDriverName) (from \(dviDriverFrom.description(for: .driver)))", at: 0)
+            let kanji = addsKanjiOption ? " -kanji=" + encoding : ""
+            let latexCommand: String
+            if let directedLatexPath {
+                latexCommand = directedLatexPath.quotingCommandPathIfNeeded() + kanji
+            } else {
+                latexCommand = latexPath.programPath.quotingCommandPathIfNeeded() + kanji
+                    + (latexPath.argumentsString.isEmpty ? "" : " " + latexPath.argumentsString)
+            }
+            let dviDriverCommand: String
+            if let directedDviDriverPath {
+                dviDriverCommand = directedDviDriverPath.quotingCommandPathIfNeeded()
+            } else if let unusableDirectedDviDriver {
+                dviDriverCommand = unusableDirectedDviDriver.name
+            } else {
+                dviDriverCommand = dviDriverPath
+            }
+            messages.insert("TeX2img: LaTeX compiler: \(latexCommand) (from \(latexFrom.description(for: .compiler)))", at: 0)
+            messages.insert("TeX2img: DVI driver: \(dviDriverCommand) (from \(dviDriverFrom.description(for: .driver)))\(dviDriverNote)", at: 1)
         }
         return true
+    }
+
+    /// Shows the lines about the directives (also when the conversion stops before it begins).
+    private func showMessages(_ messages: [String]) {
+        guard !messages.isEmpty else { return }
+        controller?.prepareOutputTextView()
+        for message in messages {
+            controller?.appendOutputAndScroll(message + "\n", quiet: quietFlag)
+        }
+        controller?.releaseOutputTextView()
     }
 
     private func compileAndConvertWithCheck() -> Bool {
@@ -1941,9 +1978,21 @@ class Converter: NSObject {
             }
         }
 
+        // The source that the app made, in the encoding that the compiler reads.
+        if let generatedSource {
+            let texFilePath = workingDirectory.appendingPathComponent(tempFileBaseName) + ".tex"
+            guard writeStringWithYenBackslashConverting(generatedSource, toFile: texFilePath, kanji: sourceEncoding) else {
+                showMessages(messages)
+                controller?.showFileGenerationError(texFilePath)
+                controller?.generationDidFinish(.failed)
+                return false
+            }
+        }
+
         guard controller?.latexExists(atPath: directedLatexPath ?? latexPath.programPath,
                                       dviDriverPath: dviDriverCheckDeferred ? nil : dviDriverPath.programPath,
                                       gsPath: gsPath.programPath) == true else {
+            showMessages(messages)
             controller?.generationDidFinish(.failed)
             return false
         }
@@ -2139,15 +2188,8 @@ class Converter: NSObject {
 
     @discardableResult
     func compileAndConvert(withSource texSourceStr: String) -> Bool {
-        let tempTeXFilePath = String(format: "%@.tex", workingDirectory.appendingPathComponent(tempFileBaseName))
-
-        if !writeStringWithYenBackslashConverting(texSourceStr, toFile: tempTeXFilePath, kanji: encoding) {
-            controller?.showFileGenerationError(tempTeXFilePath)
-            controller?.generationDidFinish(.failed)
-            return false
-        }
+        // Written once the directives have chosen the compiler, in the encoding that it reads.
         generatedSource = texSourceStr
-
         return compileAndConvertWithCheck()
     }
 
