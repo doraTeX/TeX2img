@@ -280,6 +280,7 @@ struct Main {
         check("gone not performed", !goneView.performDragOperation(goneInfo))
         check("gone not read", controller.dropped.isEmpty, "\(controller.dropped)")
         check("gone not inserted", goneView.string == "AB\nCD")
+        check("gone border off", !goneView.dragging)
         goneInfo.pasteboard.releaseGlobally()
         let releasedView = makeView(source: false)
         let releasedInfo = drag([file("released.tex")])
@@ -288,6 +289,7 @@ struct Main {
         releasedView.option = false
         check("released not performed", !releasedView.performDragOperation(releasedInfo))
         check("released not read", controller.dropped.isEmpty, "\(controller.dropped)")
+        check("released border off", !releasedView.dragging)
         releasedInfo.pasteboard.releaseGlobally()
         _ = makeView()  // the source view again
 
@@ -401,7 +403,8 @@ def main():
          "    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {\n        currentDragOperation"),
         ("preamble reads files", "        guard self === controller.sourceTextView else { return [] }\n\n        let pboard",
          "        let pboard"),
-        ("a drop no longer inserted is read", "        guard !importOperation(for: sender).isEmpty else { return false }\n", ""),
+        ("a drop no longer inserted is read", "        guard !importOperation(for: sender).isEmpty else {\n            draggingState = false\n            return false\n        }\n", ""),
+        ("border left on a refused drop", "            draggingState = false\n            return false\n", "            return false\n"),
         ("PDF data without the annotation", "            for annotation in page.annotations where Utility.isTeX2imgAnnotation(annotation) {\n                return .copy\n            }\n            return []",
          "            return .copy"),
         ("Option drop reads the file", "        if let files = filesToInsert(sender) {\n            let index",

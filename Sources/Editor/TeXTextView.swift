@@ -1154,7 +1154,10 @@ class TeXTextView: NSTextView {
         }
         // A drop that is no longer an insertion (the Option key released, or a file gone) reads only what a drop
         // without the Option key would read.
-        guard !importOperation(for: sender).isEmpty else { return false }
+        guard !importOperation(for: sender).isEmpty else {
+            draggingState = false
+            return false
+        }
 
         let pboard = sender.draggingPasteboard
 
