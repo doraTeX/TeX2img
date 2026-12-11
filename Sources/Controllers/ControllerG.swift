@@ -216,6 +216,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// never runs a program in them (B2-5), also after the next launch, which restores the preamble.
     private var importedSourceFolders = [String]()
     private static let importedSourceFoldersLimit = 32
+    /// The folders of the file that the current preamble came from (as given and as it really is): kept, and saved,
+    /// as long as no other source puts its preamble in, however many sources are opened in the meantime.
+    private var preambleSourceFolders = [String]()
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -1068,6 +1071,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         loadSetting(for: preambleTextView, from: aProfile, key: PreambleKey)
         // A preset adds its folders: those of sources opened in this session are kept.
         for folder in aProfile[ImportedSourceFoldersKey] as? [String] ?? [] { rememberImportedSourceFolder(folder) }
+        if aProfile[PreambleKey] != nil {
+            // The preamble of the profile, with the folders it came from.
+            preambleSourceFolders = aProfile[PreambleSourceFoldersKey] as? [String] ?? []
+        }
         refreshOutputTextView(usingProfile: aProfile)
 
         sourceTextView.fixupTabs()
@@ -1236,6 +1243,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             }
             currentProfile[PreambleKey] = preambleTextView.textStorage?.string ?? ""
             currentProfile[ImportedSourceFoldersKey] = importedSourceFolders
+            currentProfile[PreambleSourceFoldersKey] = preambleSourceFolders
             currentProfile[SourceBodyKey] = sourceTextView.textStorage?.string ?? ""
             currentProfile[InputMethodKey] = directInputButton.state == .on ? InputMethod.direct.rawValue : InputMethod.fromFile.rawValue
             currentProfile[InputSourceFilePathKey] = inputSourceFileTextField.stringValue
@@ -1784,7 +1792,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return ["", contents]
     }
 
-    private func placeImportedSource(_ contents: String) {
+    /// - Parameter folders: the folders of the file that the source came from (as given and as it really is).
+    private func placeImportedSource(_ contents: String, folders: [String]) {
         // Windows (CRLF) and old Mac (CR) line breaks become LF, as TeXShop does when opening a file.
         // \UTF commands that \UTF output wrote (TeX2img's embedded source, or a file saved by TeXShop) become
         // characters again, as TeXShop does when opening a file; \CID commands are kept.
@@ -1793,6 +1802,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let parts = analyzeContents(contents)
         if !parts[0].isEmpty {
             preambleTextView.replaceEntireContents(with: parts[0])
+            preambleSourceFolders = folders
             preambleImportedDuringFirstLaunchSearch = true
         }
         if !parts[1].isEmpty {
@@ -1898,12 +1908,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         if let contents {
             if skipConfirm || UtilityG.runConfirmPanel(message: NSLocalizedString("overwriteContentsWarningMsg", comment: "")) {
-                if let inputPath = input as? String, let folder = Utility.getFullPath(inputPath)?.deletingLastPathComponent {
-                    rememberImportedSourceFolder(folder)
-                    // The folder of the file as it really is, too (a link to a file elsewhere, a linked folder).
-                    if let real = DirectedProgramResolver.realPath(inputPath) { rememberImportedSourceFolder(real.deletingLastPathComponent) }
+                var folders = [String]()
+                if let inputPath = input as? String {
+                    // The folder of the file as given and as it really is (a link to a file elsewhere, a linked folder).
+                    folders = [Utility.getFullPath(inputPath)?.deletingLastPathComponent,
+                               DirectedProgramResolver.realPath(inputPath)?.deletingLastPathComponent].compactMap { $0 }
+                    folders.forEach(rememberImportedSourceFolder)
                 }
-                placeImportedSource(contents)
+                placeImportedSource(contents, folders: folders)
                 if let outputFilePath {
                     outputFileTextField.stringValue = outputFilePath
                 }

@@ -833,6 +833,7 @@ private func printUsage() {
     print("                                             : the same name; uplatex -synctex=1 compiles")
     print("      TEX2IMG_LATEX='uplatex -synctex=1' and \"% LaTeX compiler: lualatex\"")
     print("                                             : lualatex compiles, without -synctex=1")
+    print("    A DVI driver is looked for only when the compiler has made a DVI file.")
     print("    -kanji is given only to platex and uplatex that a directive chose.")
     print("  The output tells where the compiler and the DVI driver were taken from.")
     print("")

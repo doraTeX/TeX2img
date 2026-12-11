@@ -194,8 +194,36 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     (source_folder / 'dvi.tex').write_text('% DVI driver: dvips\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('dvi.tex', 'dvi.pdf', extra=dict(environment_latex, TEX2IMG_DVIDRIVER=f'{bin_folder}/dvipdfmx -vv'), cwd=source_folder)
     calls(root)
-    check(told(result, 'DVI driver', 'a directive in the source') == f'TeX2img: DVI driver: {same(bin_folder)}/dvips (from a directive in the source)'
-          and f'dvips ({same(bin_folder)}/dvips)' in same(result.stdout), 'the DVI driver of a directive, next to that of the environment', result)
+    check(told(result, 'DVI driver', 'a directive in the source; looked for when a DVI file needs it')
+          == 'TeX2img: DVI driver: dvips (from a directive in the source; looked for when a DVI file needs it)'
+          and 'Converting the DVI file' not in result.stdout,
+          'a DVI driver of a directive is told, and not run when the compiler makes PDF', result)
+
+    # When a DVI file needs it, the DVI driver of a directive is looked for next to that of the environment.
+    dvi_folder = root / 'dvibin'
+    dvi_folder.mkdir()
+    make_fake(dvi_folder, 'dvips')
+    dvi_compiler = dvi_folder / 'uplatex'
+    dvi_compiler.write_text(FAKE.replace('cp "$(dirname "$0")/../page.pdf" "${last%.tex}.pdf"', ': > "${last%.tex}.dvi"'))
+    dvi_compiler.chmod(0o755)
+    dvi_driver = dvi_folder / 'dvipdfmx'
+    dvi_driver.write_text(FAKE.replace('*.tex) sleep 1; cp "$(dirname "$0")/../page.pdf" "${last%.tex}.pdf" ;;',
+                                       '*.dvi) cp "$(dirname "$0")/../page.pdf" "${last%.dvi}.pdf" ;;'))
+    dvi_driver.chmod(0o755)
+    (source_folder / 'dvipdfmx.tex').write_text('% DVI driver: dvipdfmx\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    dvi_environment = {'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'TEX2IMG_DVIDRIVER': f'{dvi_folder}/dvips'}
+    result = run('dvipdfmx.tex', 'dvipdfmx.pdf', extra=dvi_environment, cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode == 0 and len(recorded) >= 2 and recorded[-1].startswith(f'program={same(dvi_folder)}/dvipdfmx')
+          and f'Converting the DVI file with dvipdfmx ({same(dvi_folder)}/dvipdfmx)' in same(result.stdout),
+          f'the DVI driver of a directive converts the DVI file: {recorded}', result)
+    if not (TEXBIN / 'dvipdfmx').exists():
+        result = run('dvipdfmx.tex', 'dvipdfmx2.pdf', extra=dict(dvi_environment, TEX2IMG_DVIDRIVER='/nonexistent/dvips'),
+                     cwd=source_folder)
+        recorded = calls(root)
+        check(result.returncode != 0 and 'dvipdfmx' in result.stderr and recorded
+              and recorded[0].startswith(f'program={same(dvi_folder)}/uplatex'),
+              f'a DVI driver of a directive that is not there stops the conversion once a DVI file needs it: {recorded}', result)
 
     # A compiler of a directive that makes PDF needs no DVI driver: one that cannot be found stops nothing.
     (source_folder / 'pdfdvi.tex').write_text('% LaTeX compiler: pdflatex\n% DVI driver: dvips\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
@@ -206,6 +234,37 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     result = run('--dvidriver', '/nonexistent/dvipdfmx', 'pdfdvi.tex', 'pdfdvi2.pdf', extra=environment_latex, cwd=source_folder)
     calls(root)
     check(result.returncode == 0, 'nor one named with an option', result)
+    # The same name as the compiler of the settings: the compiler stays as it is, and the DVI driver waits all the same.
+    (source_folder / 'samepdf.tex').write_text('% LaTeX compiler: pdflatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--latex', f'{bin_folder}/pdflatex', '--dvidriver', '/nonexistent/dvipdfmx', 'samepdf.tex', 'samepdf.pdf', cwd=source_folder)
+    calls(root)
+    check(result.returncode != 0, 'with --latex, the directive is not followed and the DVI driver of the option is checked first', result)
+    result = run('--dvidriver', '/nonexistent/dvipdfmx', 'samepdf.tex', 'samepdf2.pdf',
+                 extra={'TEX2IMG_LATEX': f'{bin_folder}/pdflatex'}, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0, 'a directive with the name of the compiler also lets the DVI driver wait', result)
+
+    # A source given through a link: the folder of the file it leads to is not searched either.
+    real_folder = root / 'real'
+    real_folder.mkdir()
+    (real_folder / 'real.tex').write_text('% LaTeX compiler: lualatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    make_fake(real_folder, 'lualatex')
+    link_bin = root / 'linkbin'
+    link_bin.mkdir()
+    make_fake(link_bin, 'uplatex')
+    (link_bin / 'lualatex').symlink_to(real_folder / 'lualatex')
+    (source_folder / 'link.tex').symlink_to(real_folder / 'real.tex')
+    result = run('link.tex', 'link.pdf', extra={'TEX2IMG_LATEX': f'{link_bin}/uplatex'}, cwd=source_folder)
+    recorded = calls(root)
+    check(not any(block.startswith(f'program={same(real_folder)}/') or block.startswith(f'program={same(link_bin)}/lualatex')
+                  for block in recorded),
+          f'a program that leads into the folder of the real source file is not run: {recorded}', result)
+
+    # An output format that is not taken: the ignored lines are told all the same.
+    result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode != 0 and '"% LaTeX compiler: foolatex" was ignored' in result.stdout,
+          'an ignored line is told also when the output format stops the conversion', result)
 
     # A source file is written as it is: what pdflatex of a directive writes is read in the encoding of --kanji.
     sjis_folder = root / 'sjis'

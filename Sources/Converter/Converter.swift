@@ -142,8 +142,12 @@ class Converter: NSObject {
     private var directOutputKanji: String?
     /// The folders of the sources that the app opened: a directive never runs a program in them.
     private var importedSourceFolders = [String]()
-    /// A DVI driver that a directive names but that cannot be used: the error is shown when a DVI file needs it.
-    private var unusableDirectedDviDriver: (name: String, reasons: [String])?
+    /// The folders of the sources that the app's current preamble came from: a directive never runs a program in them.
+    private var preambleSourceFolders = [String]()
+    /// The folder of the input file as it really is (when the file is a link).
+    private var inputRealFolder: String?
+    /// The DVI driver that a directive names, looked for when a DVI file needs it.
+    private var pendingDirectedDviDriver: String?
 
     // MARK: - Initialization
 
@@ -203,6 +207,7 @@ class Converter: NSObject {
         engineName = latexPath.programName
         sourceEncoding = encoding
         importedSourceFolders = aProfile[ImportedSourceFoldersKey] as? [String] ?? []
+        preambleSourceFolders = aProfile[PreambleSourceFoldersKey] as? [String] ?? []
 
         switch workingDirectoryType {
         case Int(WorkingDirectoryCurrent):
@@ -1486,10 +1491,19 @@ class Converter: NSObject {
             }
 
             if requireDviDriver {
-                if let unusableDirectedDviDriver {
-                    controller?.showDirectiveError(name: unusableDirectedDviDriver.name, kind: .driver,
-                                                   reasons: unusableDirectedDviDriver.reasons)
-                    return false
+                if let name = pendingDirectedDviDriver {
+                    switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath,
+                                                           excludedFolders: excludedFoldersForDirectives) {
+                    case .sameAsSettings:
+                        break
+                    case .found(let path):
+                        directedDviDriverPath = path
+                        controller?.appendOutputAndScroll("TeX2img: Converting the DVI file with \(name) (\(path)), as a directive in the source says.\n",
+                                                          quiet: quietFlag)
+                    case .notFound(let reasons):
+                        controller?.showDirectiveError(name: name, kind: .driver, reasons: reasons)
+                        return false
+                    }
                 }
                 if dviDriverCheckDeferred && directedDviDriverPath == nil
                     && controller?.dviDriverExists(atPath: dviDriverPath.programPath) != true {
@@ -1880,10 +1894,7 @@ class Converter: NSObject {
             let role = ignored.kind == .compiler ? "a LaTeX compiler" : "a DVI driver"
             messages.append("TeX2img: The line \"\(ignored.line)\" was ignored: \(ignored.name) cannot be used as \(role) by a directive.")
         }
-        // The folder of the source, the folders of the sources that the app opened, the working folder and
-        // TeX2img's temporary folder.
-        let excludedFolders = [additionalInputPath ?? ""] + importedSourceFolders
-            + [workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
+        let excludedFolders = excludedFoldersForDirectives
         var latexFrom = latexSource
         var dviDriverFrom = dviDriverSource
         var dviDriverNote = ""
@@ -1912,23 +1923,16 @@ class Converter: NSObject {
             }
         }
 
-        if let name = directives.driver, dviDriverSource != .option {
-            switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath, excludedFolders: excludedFolders) {
-            case .sameAsSettings:
-                break
-            case .found(let path):
-                directedDviDriverPath = path
-                dviDriverFrom = .directive
-                messages.append("TeX2img: Converting DVI files with \(name) (\(path)), as a directive in the source says.")
-            case .notFound(let reasons):
-                unusableDirectedDviDriver = (name, reasons)
-                dviDriverFrom = .directive
-                dviDriverNote = " [cannot be used; an error if a DVI file needs it]"
-            }
+        // A DVI driver is looked for when a DVI file needs it.
+        if let name = directives.driver, dviDriverSource != .option,
+           dviDriverPath.programPath.lastPathComponent.lowercased() != name.lowercased() {
+            pendingDirectedDviDriver = name
+            dviDriverFrom = .directive
+            dviDriverNote = "; looked for when a DVI file needs it"
         }
 
-        // With a directive, the DVI driver is looked for when a DVI file needs it.
-        if directedLatexPath != nil || directives.driver != nil && dviDriverSource != .option {
+        // With a directive that is followed, the DVI driver is looked for when a DVI file needs it.
+        if directives.compiler != nil && latexSource != .option || directives.driver != nil && dviDriverSource != .option {
             dviDriverCheckDeferred = true
         }
 
@@ -1942,18 +1946,19 @@ class Converter: NSObject {
                 latexCommand = latexPath.programPath.quotingCommandPathIfNeeded() + kanji
                     + (latexPath.argumentsString.isEmpty ? "" : " " + latexPath.argumentsString)
             }
-            let dviDriverCommand: String
-            if let directedDviDriverPath {
-                dviDriverCommand = directedDviDriverPath.quotingCommandPathIfNeeded()
-            } else if let unusableDirectedDviDriver {
-                dviDriverCommand = unusableDirectedDviDriver.name
-            } else {
-                dviDriverCommand = dviDriverPath
-            }
+            let dviDriverCommand = pendingDirectedDviDriver ?? dviDriverPath
             messages.insert("TeX2img: LaTeX compiler: \(latexCommand) (from \(latexFrom.description(for: .compiler)))", at: 0)
-            messages.insert("TeX2img: DVI driver: \(dviDriverCommand) (from \(dviDriverFrom.description(for: .driver)))\(dviDriverNote)", at: 1)
+            messages.insert("TeX2img: DVI driver: \(dviDriverCommand) (from \(dviDriverFrom.description(for: .driver))\(dviDriverNote))", at: 1)
         }
         return true
+    }
+
+    /// The folders whose programs a directive never runs: the folder of the source (as given and as it really is), the
+    /// folders that the app's preamble and the sources it opened came from, the working folder and TeX2img's
+    /// temporary folder.
+    private var excludedFoldersForDirectives: [String] {
+        [additionalInputPath ?? "", inputRealFolder ?? ""] + preambleSourceFolders + importedSourceFolders
+            + [workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
     }
 
     /// Shows the lines about the directives (also when the conversion stops before it begins).
@@ -2001,6 +2006,7 @@ class Converter: NSObject {
 
 
         if !targetExtensions.contains(extension_) {
+            showMessages(messages)
             controller?.showExtensionError()
             controller?.generationDidFinish(.failed)
             return false
@@ -2213,6 +2219,7 @@ class Converter: NSObject {
     func compileAndConvert(withInputPath sourcePath: String) -> Bool {
         autoreleasepool {
             additionalInputPath = Utility.getFullPath(sourcePath)?.deletingLastPathComponent
+            inputRealFolder = DirectedProgramResolver.realPath(sourcePath)?.deletingLastPathComponent
             if workingDirectoryType == Int(WorkingDirectoryFile) {
                 workingDirectory = additionalInputPath ?? workingDirectory
             }
