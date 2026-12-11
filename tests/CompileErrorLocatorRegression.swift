@@ -26,7 +26,8 @@ if arguments.count == 4 {
     let body = try! String(contentsOfFile: arguments[2], encoding: .utf8)
     let output = ConsoleOutputDecoder.displayString(try! Data(contentsOf: URL(fileURLWithPath: arguments[3])), encoding: .utf8)
     let source = L.composedSource(preamble: preamble, body: body).replacingOccurrences(of: "\u{00A5}", with: "\\")
-    for target in L.targets(inOutput: output, preamble: preamble, body: body, sources: [source]) {
+    let input = L.Input(preamble: preamble, body: body, sources: [source])
+    for target in L.targets(inOutput: output, input: input) {
         let text = target.field == .preamble ? preamble : body
         let range = L.selection(for: target, in: text)
         print("\(describe(target))\t\((text as NSString).substring(with: range))")
@@ -58,22 +59,42 @@ check(L.place(ofLine: 1, preamble: "", body: "x")! == (.preamble, .line(1)), "an
 check(L.place(ofLine: 3, preamble: "", body: "x")! == (.body, .line(1)), "body after an empty preamble")
 check(L.place(ofLine: 4, preamble: "a\r\nb", body: "x\ry")! == (.body, .line(1)), "CR LF and CR count as TeX counts them")
 
-// Reading the output.
+check(L.place(ofLine: 3, preamble: "a\r", body: "x")! == (.body, .line(1)),
+      "a CR at the end of the preamble and the LF after it end one line")
+check(L.place(ofLine: 2, preamble: "a\r", body: "x")! == (.preamble, .end), "\\begin{document} after a final CR")
+check(L.place(ofLine: 3, preamble: "a\n", body: "x")! == (.preamble, .end), "a final LF gives an empty preamble line")
+check(L.place(ofLine: 2, preamble: "a\n", body: "x")! == (.preamble, .line(2)), "the empty last line of the preamble")
+check(L.place(ofLine: 5, preamble: "a", body: "x\ry\r")! == (.body, .end), "\\end{document} after a final CR of the body")
+
+// Reading the output: errors at depth 1 (the compiled file) only.
 let output = """
-This is e-upTeX
-(./temp1-AB.tex
+$ export PATH=$PATH:/Library/TeX/texbin;uplatex -interaction=nonstopmode "/tmp/temp1-AB.tex"
+This is e-upTeX, Version 3.141592653 (TeX Live 2024) (preloaded format=uplatex)
+(/tmp/temp1-AB.tex
+(/texmf/article.cls
+Document Class: article (Standard LaTeX document class)
+(/texmf/size10.clo))
 ! Undefined control sequence.
 l.5 second \\foo
-                 here
+                 here(
 > \\bar=macro:
-->x.
+->x(.
 l.4 \\show\\bar
 
+Overfull \\hbox (5.0pt too wide) in paragraph at lines 4--5
+[]\\OT1/cmr/m/n/10 (unbalanced
+(./child.tex
+! Undefined control sequence.
+l.2 \\childError
+                (
+)
 ! Undefined control sequence.
 l.5 second \\foo
-                 here
-! Emergency stop.
-<*> ./temp1-AB.tex
+                 here(
+! Extra ), or forgotten $.
+<recently read> )
+
+l.6 third)
 
 ./temp1-AB.tex:6: Missing $ inserted.
 <inserted text>
@@ -81,35 +102,75 @@ l.5 second \\foo
 l.6 third
 
 ! LaTeX Error: Something.
+
+See the LaTeX manual or LaTeX Companion for explanation.
+Type  H <return>  for immediate help.
+ ...
+
 l.2 ...ery long line cut at the left side of the error
+                                                       (
+! Emergency stop.
+<*> /tmp/temp1-AB.tex
+
+$ export PATH=$PATH;uplatex -interaction=nonstopmode "/tmp/temp1-AB.tex"
+> \\relax=\\relax.
+l.1 \\show\\relax
+
+(/tmp/temp1-AB.tex
+! Undefined control sequence.
+l.3 value:42: \\badOne
+                     (
+! Undefined control sequence.
+l.7 abc\u{2028}\\badTwo
+
 """
 let errors = L.errors(inOutput: output)
 check(errors == [L.OutputError(line: 5, context: "second \\foo"),
+                 L.OutputError(line: 6, context: "third)"),
                  L.OutputError(line: 6, context: "third"),
-                 L.OutputError(line: 2, context: "ery long line cut at the left side of the error")],
+                 L.OutputError(line: 2, context: "ery long line cut at the left side of the error"),
+                 L.OutputError(line: 3, context: "value:42: \\badOne"),
+                 L.OutputError(line: 7, context: "abc\u{2028}\\badTwo")],
       "errors read: \(errors)")
-check(L.errors(inOutput: "l.3 \\show\\x\n") == [], "an l. line without an error is not one")
-check(L.errors(inOutput: "! Error.\nl.3\n") == [L.OutputError(line: 3, context: "")], "l.N with no text")
-check(L.errors(inOutput: "! Error.\nl.3 ...\u{FFFD}\u{FFFD}abc\n") == [L.OutputError(line: 3, context: "abc")],
+check(L.errors(inOutput: "(/t.tex\nl.3 \\show\\x\n") == [L.OutputError(line: 3, context: "\\show\\x")],
+      "an l. line after no \\show block is read")
+check(L.errors(inOutput: "(/t.tex\n> \\x=macro:\n->a.\nl.3 \\show\\x\n") == [], "the l. line of \\show is not an error")
+check(L.errors(inOutput: "(/t.tex\n! Error.\nl.3\n") == [L.OutputError(line: 3, context: "")], "l.N with no text")
+check(L.errors(inOutput: "(/t.tex\n! Error.\nl.3 ...\u{FFFD}\u{FFFD}abc\n") == [L.OutputError(line: 3, context: "abc")],
       "a character cut by ... is dropped")
-check(L.errors(inOutput: "! Error.\nl.12a\n") == [], "l. needs a number and a space")
+check(L.errors(inOutput: "(/t.tex\n! Error.\nl.12a\n") == [], "l. needs a number and a space")
+check(L.errors(inOutput: "! Error.\nl.3 x\n") == [], "an error before the file is opened")
+// A file-line-error header that TeX broke in two: the l.N line still counts.
+check(L.errors(inOutput: "(/very/long/path/temp.tex\n/very/long/path/temp.\ntex:3: Undefined control sequence.\nl.3 \\badOne\n")
+      == [L.OutputError(line: 3, context: "\\badOne")], "a broken file-line-error header")
+// The contents of a long box are on more than one line.
+let longBox = String(repeating: "a", count: 78) + "("
+check(L.errors(inOutput: "(/t.tex\nOverfull \\hbox (1pt too wide) in paragraph at lines 1--1\n\(longBox)\n(b\n! E.\nl.1 x\n")
+      == [L.OutputError(line: 1, context: "x")], "the line after a wrapped box line is the box's")
+check(L.errors(inOutput: "(/t.tex\nOverfull \\hbox (1pt too wide) in paragraph at lines 1--1\n[]x (\n(./b.tex\n! E.\nl.1 x\n") == [],
+      "the line after a short box is counted")
+
+// The ^^ notation.
+check(L.decodingCaretNotation("^^c3^^a9x") == "\u{00E9}x", "^^ bytes from 80 on are UTF-8")
+check(L.decodingCaretNotation("^^e9x") == "\u{00E9}x", "a byte that is not UTF-8 is its character")
+check(L.decodingCaretNotation("a^^Ib^^5c^^M") == "a\tb\\\r", "^^I, ^^5c and ^^M")
 
 // Checking the text of the line.
 let source = L.composedSource(preamble: preamble, body: body)
-check(L.contextMatches("second \\foo", line: 5, sources: [source]), "the text is in its line")
-check(!L.contextMatches("second \\foo", line: 4, sources: [source]), "not in another line")
-check(L.contextMatches("second\\foo", line: 5, sources: [source]), "spaces do not count")
-check(L.contextMatches("", line: 5, sources: [source]), "no text: the line number alone")
-check(!L.contextMatches("", line: 99, sources: [source]), "no text past the file")
-check(L.contextMatches("a^^Ib", line: 1, sources: ["a\tb"]), "^^I is a tab")
-check(L.contextMatches("x^^5cy", line: 1, sources: ["x\\y"]), "^^5c is a backslash")
-check(L.contextMatches("\\UTF{20B9F}", line: 1, sources: ["\u{20B9F}", "\\UTF{20B9F}"]), "the \\UTF form of the file")
+let input = L.Input(preamble: preamble, body: body, sources: [source])
+check(input.contextMatches("second \\foo", line: 5), "the text is in its line")
+check(!input.contextMatches("second \\foo", line: 4), "not in another line")
+check(input.contextMatches("second\\foo", line: 5), "spaces do not count")
+check(input.contextMatches("", line: 5), "no text: the line number alone")
+check(!input.contextMatches("", line: 99), "no text past the file")
+check(L.Input(preamble: "a\tb", body: "", sources: ["a\tb"]).contextMatches("a^^Ib", line: 1), "^^I is a tab")
+check(L.Input(preamble: "x\\y", body: "", sources: ["x\\y"]).contextMatches("x^^5cy", line: 1), "^^5c is a backslash")
+check(L.Input(preamble: "\u{00E9}\\u", body: "", sources: ["\u{00E9}\\u"]).contextMatches("^^c3^^a9\\u", line: 1), "UTF-8 bytes")
+check(L.Input(preamble: "^^e3x", body: "", sources: ["^^e3x"]).contextMatches("^^e3x", line: 1), "^^ written in the source")
+check(L.Input(preamble: "\u{20B9F}", body: "", sources: ["\u{20B9F}", "\\UTF{20B9F}"]).contextMatches("\\UTF{20B9F}", line: 1),
+      "the \\UTF form of the file")
 
-// A style file's error with the same line number is not taken for the body's.
-let styleOutput = "(/texmf/tex/latex/foo/foo.sty\n! Package foo Error: Bad.\nl.5 \\PackageError{foo}{Bad}{}\n"
-check(L.targets(inOutput: styleOutput, preamble: preamble, body: body, sources: [source]) == [],
-      "an error in a style file is not in the input")
-let targets = L.targets(inOutput: output, preamble: preamble, body: body, sources: [source])
+let targets = L.targets(inOutput: output, input: input)
 check(targets.map(describe) == ["body:2", "body:3"], "targets: \(targets.map(describe))")
 
 // Selection: TeXShop's rule.
@@ -123,6 +184,10 @@ check(selected("ab", line: 1, in: "xxab\nz") == "xxab", "a short text near the e
 check(selected("nothere", line: 1, in: "xxab\nz") == "xxab", "a text not found: the line")
 check(selected("", line: 2, in: "a\r\nline two\r\n") == "line two", "the line without its CR LF")
 check(selected("\\foo bar", line: 1, in: "\u{00A5}foo bar!") == "\u{00A5}foo bar", "¥ is looked for as \\")
+check(selected("^^c3^^a9\\unknown", line: 1, in: "\u{00E9}\\unknown x") == "\u{00E9}\\unknown", "^^ read back")
+// Generated with e + U+0301, then made é: the length found is used, in the line.
+check(selected("e\u{0301}\\unknown", line: 1, in: "\u{00E9}\\unknown\nnext") == "\u{00E9}\\unknown", "a canonically equal text")
+check(selected("ab", line: 1, in: "abcd\u{1F600}x") == "abcd\u{1F600}", "5 characters do not cut a surrogate pair")
 let shortened = L.selection(for: L.Target(field: .body, place: .line(9), context: "x"), in: "abc")
 check(shortened == NSRange(location: 3, length: 0), "a line the text no longer has: the end")
 let end = L.selection(for: L.Target(field: .preamble, place: .end, context: ""), in: "abc\n")

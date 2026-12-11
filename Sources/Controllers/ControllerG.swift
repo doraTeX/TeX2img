@@ -197,6 +197,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var generationThreadRunning = false
     /// The direct input of the last generation, for Go to Error (nil after a generation from a file).
     private var errorJumpInput: (preamble: String, body: String, utfExport: Bool, encoding: String.Encoding)?
+    /// errorJumpInput read for Go to Error, the first time it is used.
+    private var errorJumpLocatorInput: CompileErrorLocator.Input?
     private var errorJumpIndex = 0
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
@@ -2444,6 +2446,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         errorJumpIndex = 0
         errorJumpInput = nil
+        errorJumpLocatorInput = nil
         switch InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct {
         case .direct:
             let body = sourceTextView.textStorage?.string ?? ""
@@ -2538,22 +2541,26 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             return
         }
         flushPendingOutputOnMainThread()
-        let composed = CompileErrorLocator.composedSource(preamble: input.preamble, body: input.body).replacingYenWithBackslash()
-        var sources = [composed]
-        if input.utfExport {
-            sources.append(composed.stringByReplacingUnicodeCharactersWithUTF(outputEncoding: input.encoding))
+        let locatorInput: CompileErrorLocator.Input
+        if let cached = errorJumpLocatorInput {
+            locatorInput = cached
+        } else {
+            let composed = CompileErrorLocator.composedSource(preamble: input.preamble, body: input.body).replacingYenWithBackslash()
+            var sources = [composed]
+            if input.utfExport {
+                sources.append(composed.stringByReplacingUnicodeCharactersWithUTF(outputEncoding: input.encoding))
+            }
+            locatorInput = CompileErrorLocator.Input(preamble: input.preamble, body: input.body, sources: sources)
+            errorJumpLocatorInput = locatorInput
         }
-        let targets = CompileErrorLocator.targets(inOutput: outputTextView.string, preamble: input.preamble,
-                                                  body: input.body, sources: sources)
+        let targets = CompileErrorLocator.targets(inOutput: outputTextView.string, input: locatorInput)
         guard !targets.isEmpty else {
             NSSound.beep()
             return
         }
-        if errorJumpIndex >= targets.count {
-            errorJumpIndex = 0
-        }
-        let target = targets[errorJumpIndex]
-        errorJumpIndex = (errorJumpIndex + 1) % targets.count
+        // The index is kept as it is: output that comes during the generation adds errors after it.
+        let target = targets[errorJumpIndex % targets.count]
+        errorJumpIndex = errorJumpIndex % targets.count + 1
 
         let textView: NSTextView
         switch target.field {

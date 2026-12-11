@@ -2,9 +2,10 @@
 """Checks Go to Error (issue #81): CompileErrorLocator reads the errors of the output, keeps those in the input, and
 finds their places in the preamble and the body (tests/CompileErrorLocatorRegression.swift). Then, if uplatex is
 found, compiles a document with errors in the preamble, the body, at \\end{document} and in a style file it loads,
-and reads its real output. Converter must still compose the file as CompileErrorLocator.composedSource does.
+and reads its real output (and pdflatex's). Converter must still compose the file as CompileErrorLocator.composedSource does.
 No window is shown; TeX runs in a temporary folder with HOME and TMPDIR there.
 """
+import glob
 import os
 import re
 import shutil
@@ -15,12 +16,12 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def find_uplatex():
-    for folder in ("/usr/local/tetex/bin", "/Library/TeX/texbin"):
-        path = os.path.join(folder, "uplatex")
-        if os.access(path, os.X_OK):
-            return path
-    return shutil.which("uplatex")
+def engine_candidates(name):
+    folders = ["/usr/local/tetex/bin", "/Library/TeX/texbin"] + sorted(glob.glob("/Applications/TeXLive/*/bin/*"), reverse=True)
+    found = [os.path.join(folder, name) for folder in folders if os.access(os.path.join(folder, name), os.X_OK)]
+    if shutil.which(name):
+        found.append(shutil.which(name))
+    return found
 
 
 def main():
@@ -51,11 +52,14 @@ def main():
         if subprocess.run([binary]).returncode != 0:
             failures.append("CompileErrorLocatorRegression")
 
-        uplatex = find_uplatex()
-        if uplatex is None:
-            print("SKIP: uplatex not found; the real output is not checked")
-        else:
-            failures += check_real_output(binary, uplatex, work)
+        for engine, case in (("uplatex", UPLATEX_CASE), ("pdflatex", PDFLATEX_CASE)):
+            candidates = engine_candidates(engine)
+            path = next((c for i, c in enumerate(candidates)
+                         if compiles(c, os.path.join(work, "%s-probe-%d" % (engine, i)))), None)
+            if path is None:
+                print("SKIP: no %s that compiles a plain document; its real output is not checked" % engine)
+            else:
+                failures += check_real_output(binary, path, work, engine, *case)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -66,40 +70,71 @@ def main():
     return 0
 
 
-def check_real_output(binary, uplatex, work):
-    tex = os.path.join(work, "tex")
-    home = os.path.join(work, "home")
-    os.makedirs(tex)
-    os.makedirs(home)
-    # Line 5 of the style file has an error, as has line 5 of the compiled file (body line 1).
-    with open(os.path.join(tex, "bad.sty"), "w") as f:
-        f.write("\\ProvidesPackage{bad}\n%\n%\n\\def\\x{}\n\\PackageError{bad}{Bad option}{}\n")
-    preamble = "\\documentclass{article}\n\\usepackage{bad}\n\\newcommand{\\foo}{}\\undefinedA"
-    body = "Hello \\undefinedB world\r\n\\begin{itemize}\\item a\n¥undefinedC x\n日本語\\undefinedD"
-    composed = "%s\n\\begin{document}\n%s\n\\end{document}" % (preamble, body)
-    with open(os.path.join(tex, "temp123-ABC.tex"), "w", encoding="utf-8") as f:
-        f.write(composed.replace("¥", "\\"))
-    for name, text in (("preamble", preamble), ("body", body)):
-        with open(os.path.join(work, name), "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-    env = dict(os.environ, HOME=home, TMPDIR=home)
-    run = subprocess.run([uplatex, "-interaction=nonstopmode", "temp123-ABC.tex"], cwd=tex, env=env,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=120)
-    with open(os.path.join(work, "output"), "wb") as f:
-        f.write(run.stdout)
-    result = subprocess.run([binary, os.path.join(work, "preamble"), os.path.join(work, "body"),
-                             os.path.join(work, "output")], stdout=subprocess.PIPE, text=True, check=True)
-    got = result.stdout.splitlines()
-    expected = [
+# Line 5 of the style file has an error, as has line 5 of the compiled file (body line 1). Line 10 of child.tex has
+# an error, and line 10 of the compiled file is a comment with the same text. The preamble ends with a CR, which
+# ends one line with the LF after it. A box has parentheses that are not closed, and \show is not an error.
+UPLATEX_CASE = (
+    "\\documentclass{article}\n\\usepackage{bad}\n\\newcommand{\\foo}{}\\undefinedA\r",
+    "Hello \\undefinedB world\r\n\\begin{itemize}\\item a\n¥undefinedC x\n日本語\\undefinedD\n\\input{child}\n"
+    "% \\childError\n\\hbox to 1pt{(((}\n\\show\\relax\né\\undefinedE",
+    {"child.tex": "x\n" * 9 + "\\childError\n"},
+    [
         "preamble:3\t\\newcommand{\\foo}{}\\undefinedA",
         "body:1\tHello \\undefinedB",
         "body:3\t¥undefinedC",
         "body:4\t日本語\\undefinedD",
+        "body:9\té\\undefinedE",
         "body:end\t",
-    ]
+    ],
+)
+PDFLATEX_CASE = (
+    "\\documentclass{article}\n\\usepackage{bad}\r",
+    "é\\undefinedE\n\\input{child}\n% \\childError\n\\hbox to 1pt{(((}\n\\undefinedF",
+    {"child.tex": "x\n" * 5 + "\\childError\n"},
+    [
+        "body:1\té\\undefinedE",
+        "body:5\t\\undefinedF",
+    ],
+)
+
+
+def compiles(engine, folder):
+    os.makedirs(folder)
+    with open(os.path.join(folder, "probe.tex"), "w") as f:
+        f.write("\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n")
+    env = dict(os.environ, HOME=folder, TMPDIR=folder)
+    run = subprocess.run([engine, "-interaction=nonstopmode", "probe.tex"], cwd=folder, env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=120)
+    return run.returncode == 0
+
+
+def check_real_output(binary, engine, work, name, preamble, body, files, expected):
+    tex = os.path.join(work, name, "tex")
+    home = os.path.join(work, name, "home")
+    os.makedirs(tex)
+    os.makedirs(home)
+    with open(os.path.join(tex, "bad.sty"), "w") as f:
+        f.write("\\ProvidesPackage{bad}\n%\n%\n\\def\\x{}\n\\PackageError{bad}{Bad option}{}\n")
+    for file, text in files.items():
+        with open(os.path.join(tex, file), "w") as f:
+            f.write(text)
+    composed = "%s\n\\begin{document}\n%s\n\\end{document}" % (preamble, body)
+    with open(os.path.join(tex, "temp123-ABC.tex"), "w", encoding="utf-8", newline="") as f:
+        f.write(composed.replace("¥", "\\"))
+    for part, text in (("preamble", preamble), ("body", body)):
+        with open(os.path.join(work, name, part), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    env = dict(os.environ, HOME=home, TMPDIR=home)
+    run = subprocess.run([engine, "-interaction=nonstopmode", os.path.join(tex, "temp123-ABC.tex")], cwd=tex, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=120)
+    with open(os.path.join(work, name, "output"), "wb") as f:
+        f.write(b"$ " + engine.encode() + b"\n" + run.stdout)
+    result = subprocess.run([binary, os.path.join(work, name, "preamble"), os.path.join(work, name, "body"),
+                             os.path.join(work, name, "output")], stdout=subprocess.PIPE, text=True, check=True)
+    got = result.stdout.splitlines()
     if got != expected:
-        return ["real output: expected %r, got %r\n%s" % (expected, got, run.stdout.decode("utf-8", "replace"))]
-    print("PASS: real uplatex output")
+        return ["%s: expected %r, got %r\n%s" % (name, expected, got, run.stdout.decode("utf-8", "replace"))]
+    print("PASS: real %s output" % name)
     return []
 
 
