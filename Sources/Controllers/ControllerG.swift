@@ -208,6 +208,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var settingsCheckScheduled = false
     /// The first launch has not finished choosing the programs to use.
     private var firstLaunchSetupPending = false
+    /// A source put its preamble in the preamble while the first launch searched the programs (C2-1).
+    private var preambleImportedDuringFirstLaunchSearch = false
     private let taskStateLock = NSLock()
     private let outputBufferLock = NSLock()
     private var pendingOutput = ""
@@ -326,28 +328,82 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                      atDirectory path: String,
                      withArguments arguments: [String],
                      quiet: Bool) -> Bool {
-        if exitCurrentThreadIfTaskKilled() { return false }
-
         var cmdline = command + " "
         for argument in arguments {
             cmdline += argument + " "
         }
         cmdline += "2>&1"
-        appendOutputAndScroll(String(format: "$ %@\n", cmdline), quiet: quiet)
+        return runCommand(executable: "/bin/sh", arguments: ["-c", cmdline], environment: Self.commandEnvironment,
+                          display: cmdline, atDirectory: path, outputKanji: nil, quiet: quiet)
+    }
+
+    func execProgram(_ executablePath: String,
+                     atDirectory path: String,
+                     withArguments arguments: [String],
+                     environment: [String: String],
+                     outputKanji: String?,
+                     quiet: Bool) -> Bool {
+        let display = ([executablePath] + arguments).map { $0.quotingCommandPathIfNeeded() }.joined(separator: " ")
+        return runCommand(executable: executablePath, arguments: arguments, environment: environment,
+                          display: display, atDirectory: path, outputKanji: outputKanji, quiet: quiet)
+    }
+
+    func shellEnvironment(_ commands: String, atDirectory path: String, quiet: Bool) -> [String: String]? {
+        let task = Process()
+        let pipe = Pipe()
+        let errorPipe = Pipe()
+        task.currentDirectoryURL = URL(fileURLWithPath: path)
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.environment = Self.commandEnvironment
+        task.arguments = ["-c", commands + "/usr/bin/env -0"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = errorPipe
+        guard (try? task.run()) != nil else { return nil }
+        // Read at the same time: either pipe could fill up while the other is read.
+        var errorData = Data()
+        let errorReading = DispatchGroup()
+        errorReading.enter()
+        DispatchQueue.global().async {
+            errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            errorReading.leave()
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        errorReading.wait()
+        task.waitUntilExit()
+        if let message = String(data: errorData, encoding: .utf8), !message.isEmpty {
+            appendOutputAndScroll(message, quiet: quiet)
+        }
+        guard task.terminationStatus == 0 else { return nil }
+        return Utility.environment(fromNullSeparated: data)
+    }
+
+    /// Runs a command, shows what it writes in the output, and returns whether it ended successfully. The kanji
+    /// encoding of what the command writes is the one in Settings, unless outputKanji gives another.
+    private func runCommand(executable: String,
+                            arguments: [String],
+                            environment: [String: String],
+                            display: String,
+                            atDirectory path: String,
+                            outputKanji: String?,
+                            quiet: Bool) -> Bool {
+        if exitCurrentThreadIfTaskKilled() { return false }
+
+        appendOutputAndScroll(String(format: "$ %@\n", display), quiet: quiet)
 
         let task = Process()
         let pipe = Pipe()
         outputPipe = pipe
 
         task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.environment = Self.commandEnvironment
+        task.executableURL = URL(fileURLWithPath: executable)
+        task.environment = environment
         task.standardOutput = pipe
         task.standardError = pipe
-        task.arguments = ["-c", cmdline]
+        task.arguments = arguments
 
         // Output in pieces that divide characters or lines is read whole (TeXShop's console reading).
-        let decoder = ConsoleOutputDecoder(encoding: ConsoleOutputDecoder.encoding(forKanji: currentProfile().stringForKey(EncodingKey)))
+        let decoder = ConsoleOutputDecoder(encoding: ConsoleOutputDecoder.encoding(forKanji: outputKanji ?? currentProfile().stringForKey(EncodingKey)))
         let reader = ConsolePipeReader(handle: pipe.fileHandleForReading, decoder: decoder, showsPausedLine: true) { [weak self] text in
             self?.appendOutputAndScroll(text, quiet: quiet)
         }
@@ -575,23 +631,41 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
-    func latexExists(atPath latexPath: String, dviDriverPath: String, gsPath: String) -> Bool {
+    /// The paths are the programs themselves (programPath), without their arguments.
+    func latexExists(atPath latexPath: String, dviDriverPath: String?, gsPath: String) -> Bool {
         let fileManager = FileManager.default
 
-        if !fileManager.fileExists(atPath: latexPath.programPath) {
+        if !fileManager.fileExists(atPath: latexPath) {
             showNotFoundError(latexPath)
             return false
         }
-        if !fileManager.fileExists(atPath: dviDriverPath.programPath) {
-            showNotFoundError(dviDriverPath)
+        if let dviDriverPath, !dviDriverExists(atPath: dviDriverPath) {
             return false
         }
-        if !fileManager.fileExists(atPath: gsPath.programPath) {
+        if !fileManager.fileExists(atPath: gsPath) {
             showNotFoundError(gsPath)
             return false
         }
         return true
     }
+
+    func dviDriverExists(atPath dviDriverPath: String) -> Bool {
+        if !FileManager.default.fileExists(atPath: dviDriverPath) {
+            showNotFoundError(dviDriverPath)
+            return false
+        }
+        return true
+    }
+
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String]) {
+        if generationWasAborted() { return }
+        let key = kind == .compiler ? "directiveCompilerErrorMsg" : "directiveDriverErrorMsg"
+        performOnMainThread {
+            UtilityG.runErrorPanel(message: String(format: NSLocalizedString(key, comment: ""), name, reasons.joined(separator: "\n")))
+        }
+    }
+
+    func showDefaultCompilerHint() {}
 
     func epstopdfExists() -> Bool { true }
     func mudrawExists() -> Bool {
@@ -1248,6 +1322,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let message = String(format: "%@\n\n%@", NSLocalizedString("resotrePreambleMsg", comment: ""), contents)
         if UtilityG.runConfirmPanel(message: message) {
             preambleTextView.replaceEntireContents(with: contents)
+            preambleImportedDuringFirstLaunchSearch = true
         }
     }
 
@@ -1388,21 +1463,18 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         if !loadLastProfileSuccess {
             // The presets read are kept: only the current settings could not be restored.
             firstLaunchSetupPending = true
+            // The first target for the language, with its template; the search may choose a later one (C2-1).
+            let targetTitles = FirstLaunchTemplates.targetTags().compactMap { tag in autoDetectionTargetPopUp.itemArray.first { $0.tag == tag }?.title }
+            if let first = targetTitles.first { autoDetectionTargetPopUp.selectItem(withTitle: first) }
+            putBundledTemplateInPreamble(autoDetectionTargetPopUp.titleOfSelectedItem ?? "")
+            // Until the search ends, the preamble shows the template but cannot be edited.
+            preambleImportedDuringFirstLaunchSearch = false
+            preambleTextView.isEditable = false
             searchProgramsLogic([
                 "Title": NSLocalizedString("initSettingsMsg", comment: ""),
-                "waitUntilDone": false
+                "waitUntilDone": false,
+                "Targets": targetTitles
             ])
-
-            let templateName = autoDetectionTargetPopUp.titleOfSelectedItem ?? ""
-            if let originalTemplateDirectory = Bundle.main.path(forResource: templateDirectoryName, ofType: nil) {
-                let templatePath = originalTemplateDirectory.appendingPathComponent(templateName).appendingPathExtension("tex") ?? ""
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: templatePath)) {
-                    var detectedEncoding: UInt = 0
-                    if let contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding) {
-                        preambleTextView.replaceEntireContents(with: contents)
-                    }
-                }
-            }
 
             loadDefaultFont()
             makeatletterEnabledCheckBox.state = .on
@@ -1688,6 +1760,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let parts = analyzeContents(contents)
         if !parts[0].isEmpty {
             preambleTextView.replaceEntireContents(with: parts[0])
+            preambleImportedDuringFirstLaunchSearch = true
         }
         if !parts[1].isEmpty {
             sourceTextView.replaceEntireContents(with: parts[1])
@@ -2246,33 +2319,109 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                         cursorColor: UtilityG.cursorColor(inProfile: profile))
     }
 
+    /// Puts a template that TeX2img has in the preamble (the first launch's).
+    private func putBundledTemplateInPreamble(_ templateName: String) {
+        guard let originalTemplateDirectory = Bundle.main.path(forResource: templateDirectoryName, ofType: nil) else { return }
+        let templatePath = originalTemplateDirectory.appendingPathComponent(templateName).appendingPathExtension("tex") ?? ""
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: templatePath)) {
+            var detectedEncoding: UInt = 0
+            if let contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding) {
+                preambleTextView.replaceEntireContents(with: contents)
+            }
+        }
+    }
+
+    /// The candidates of the first launch (C2-1): the targets are tried in order, and the first one with an engine whose
+    /// kpsewhich finds every file of the template (and, through DVI, with a DVI driver) is taken, with the engines that
+    /// passed only. When none passes, the first target's candidates, each with what was found about it.
+    private static func firstLaunchCandidates(targets: [String], currentDirectories: [String], paths: [String], japanese: Bool)
+        -> (target: String, candidates: [[EnginePathDiscovery.Candidate]]) {
+        var checks = [String: FirstLaunchTemplates.Check]()
+        func check(_ path: String, _ target: String) -> FirstLaunchTemplates.Check {
+            let key = target + "\u{0}" + path
+            if let known = checks[key] { return known }
+            let result = FirstLaunchTemplates.check(engine: path, files: FirstLaunchTemplates.requiredFiles[target] ?? [])
+            checks[key] = result
+            return result
+        }
+        func names(_ target: String) -> [String] {
+            let programs = FirstLaunchTemplates.programs(ofTarget: target)
+            return [programs.engine, programs.dviDriver ?? "dvipdfmx", "gs"]
+        }
+        for target in targets {
+            let programs = FirstLaunchTemplates.programs(ofTarget: target)
+            let engines = EnginePathDiscovery.candidates(program: programs.engine, paths: paths,
+                                                         currentDirectory: currentDirectories[0],
+                                                         accepts: { check($0, target) == .passed })
+            guard !engines.isEmpty else { continue }
+            var drivers = [EnginePathDiscovery.Candidate]()
+            if let driver = programs.dviDriver {
+                drivers = EnginePathDiscovery.candidates(program: driver, paths: paths, currentDirectory: currentDirectories[1])
+                guard !drivers.isEmpty else { continue }
+            } else {
+                drivers = EnginePathDiscovery.candidates(program: "dvipdfmx", paths: paths, currentDirectory: currentDirectories[1])
+            }
+            let gs = EnginePathDiscovery.candidates(program: "gs", paths: paths, currentDirectory: currentDirectories[2])
+            return (target, [engines, drivers, gs])
+        }
+        // None passed: the first target as the detection shows it, with what was found about each engine.
+        let first = targets.first ?? ""
+        let candidates = zip(names(first), currentDirectories).enumerated().map { index, pair in
+            EnginePathDiscovery.candidates(program: pair.0, paths: paths, currentDirectory: pair.1).map { candidate -> EnginePathDiscovery.Candidate in
+                guard index == 0 else { return candidate }
+                var noted = candidate
+                noted.note = FirstLaunchTemplates.note(for: check(candidate.path, first), japanese: japanese)
+                return noted
+            }
+        }
+        return (first, candidates)
+    }
+
     func searchProgramsLogic(_ parameters: [String: Any]) {
-        let templateName = autoDetectionTargetPopUp.titleOfSelectedItem ?? ""
-        let engineName = templateName.lowercased().components(separatedBy: " ").first ?? ""
-        let dviDriverName = templateName.range(of: "dvips") == nil ? "dvipdfmx" : "dvips"
-        let names = [engineName, dviDriverName, "gs"]
+        let initial = parameters["waitUntilDone"] as? Bool == false
+        // At the first launch, the targets to try (C2-1); otherwise the target chosen in Settings.
+        let firstLaunchTargets = initial ? parameters["Targets"] as? [String] : nil
+        let startTemplateName = autoDetectionTargetPopUp.titleOfSelectedItem ?? ""
         guard let latexPathTextField, let dviDriverPathTextField, let gsPathTextField else { return }
         let fields = [latexPathTextField, dviDriverPathTextField, gsPathTextField]
         let snapshot = fields.map(\.stringValue)
-        let initial = parameters["waitUntilDone"] as? Bool == false
         engineSearchGeneration += 1
         let generation = engineSearchGeneration
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let paths = EnginePathDiscovery.systemSearchPaths()
-            let candidates = zip(names, snapshot).map { name, current in
-                EnginePathDiscovery.candidates(program: name, paths: paths,
-                    currentDirectory: current.programPath.deletingLastPathComponent)
+            let currentDirectories = snapshot.map { $0.programPath.deletingLastPathComponent }
+            let found: (target: String, candidates: [[EnginePathDiscovery.Candidate]])
+            if let firstLaunchTargets, !firstLaunchTargets.isEmpty {
+                found = Self.firstLaunchCandidates(targets: firstLaunchTargets, currentDirectories: currentDirectories,
+                                                   paths: paths, japanese: UtilityG.isJapaneseLanguage())
+            } else {
+                let programs = FirstLaunchTemplates.programs(ofTarget: startTemplateName)
+                let names = [programs.engine, programs.dviDriver ?? "dvipdfmx", "gs"]
+                found = (startTemplateName, zip(names, currentDirectories).map { name, directory in
+                    EnginePathDiscovery.candidates(program: name, paths: paths, currentDirectory: directory)
+                })
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard generation == self.engineSearchGeneration,
                       fields.map(\.stringValue) == snapshot,
-                      self.autoDetectionTargetPopUp.titleOfSelectedItem == templateName,
+                      self.autoDetectionTargetPopUp.titleOfSelectedItem == startTemplateName,
                       initial || self.settingsWindowController.window?.isVisible == true else {
                     // At the first launch, the paths were set otherwise meanwhile: there is nothing left to choose.
-                    if initial { self.firstLaunchSetupFinished() }
+                    if initial { self.firstLaunchSearchEnded() }
                     return
                 }
+                // The first launch takes the target found, with its template, unless a source put its own preamble
+                // in meanwhile: then the preamble and the target stay, and only the programs are chosen.
+                if initial, found.target != startTemplateName, !self.preambleImportedDuringFirstLaunchSearch {
+                    self.autoDetectionTargetPopUp.selectItem(withTitle: found.target)
+                    self.putBundledTemplateInPreamble(found.target)
+                }
+                let templateName = self.autoDetectionTargetPopUp.titleOfSelectedItem ?? ""
+                let candidates = found.candidates
+                let programs = FirstLaunchTemplates.programs(ofTarget: found.target)
+                let dviDriverName = programs.dviDriver ?? "dvipdfmx"
+                let names = [programs.engine, dviDriverName, "gs"]
                 let japanese = UtilityG.isJapaneseLanguage()
                 let alert = NSAlert()
                 alert.messageText = parameters["Title"] as? String ?? ""
@@ -2303,7 +2452,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     // preamble question, or it stays behind that alert until the question is answered.
                     alert.window.orderOut(nil)
                     // Applied or put aside, the first launch's choice is over (after the paths, below).
-                    defer { if initial { self?.firstLaunchSetupFinished() } }
+                    defer { if initial { self?.firstLaunchSearchEnded() } }
                     guard let self, response == .alertFirstButtonReturn,
                           generation == self.engineSearchGeneration,
                           fields.map(\.stringValue) == snapshot,
@@ -2313,7 +2462,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                         guard candidates[i].indices.contains(index) else { continue }
                         let path = candidates[i][index].path
                         guard EnginePathDiscovery.isExecutable(path) else { continue }
-                        fields[i].stringValue = path + (i == 1 ? (dviDriverName == "dvipdfmx" ? " -vv" : " -Ppdf") : "")
+                        // A path with a space is kept in quotes, so that the shell and programPath read it whole.
+                        fields[i].stringValue = path.quotingCommandPathIfNeeded() + (i == 1 ? (dviDriverName == "dvipdfmx" ? " -vv" : " -Ppdf") : "")
                     }
                     if !initial, let directory = Bundle.main.path(forResource: templateDirectoryName, ofType: nil) {
                         self.adoptPreambleTemplate(directory.appendingPathComponent(templateName).appendingPathExtension("tex") ?? "")
@@ -2329,6 +2479,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 }
             }
         }
+    }
+
+    /// The first launch's search of the programs is over (applied, put aside, or overtaken): the preamble can be
+    /// edited again, and saving begins.
+    private func firstLaunchSearchEnded() {
+        preambleTextView.isEditable = true
+        firstLaunchSetupFinished()
     }
 
     @IBAction func searchPrograms(_ sender: Any) {

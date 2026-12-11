@@ -14,7 +14,15 @@ private let mergeableExtensions = ["pdf", "tiff", "gif", "svg", "svgz"]
 protocol OutputController: AnyObject {
     func showExtensionError()
     func showNotFoundError(_ aPath: String)
-    func latexExists(atPath latexPath: String, dviDriverPath: String, gsPath: String) -> Bool
+    /// Whether the programs exist; a nil DVI driver is not looked for (it is looked for when a DVI file needs it).
+    func latexExists(atPath latexPath: String, dviDriverPath: String?, gsPath: String) -> Bool
+    /// Whether the DVI driver exists, looked for once a DVI file needs it.
+    func dviDriverExists(atPath dviDriverPath: String) -> Bool
+    /// A directive at the beginning of the source names a program that cannot be run (issue #99); the reasons are
+    /// those of DirectedProgramResolver.
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String])
+    /// The command-line tool compiled with its fixed default (pdflatex), and the compilation failed.
+    func showDefaultCompilerHint()
     func epstopdfExists() -> Bool
     func mudrawExists() -> Bool
     func pdftopsExists() -> Bool
@@ -38,6 +46,12 @@ protocol OutputController: AnyObject {
     func showPageSkippedWarning(_ pages: [Int])
     func showWhitePageWarning(_ pages: [Int])
     func execCommand(_ command: String, atDirectory path: String, withArguments arguments: [String], quiet: Bool) -> Bool
+    /// Runs a program directly, without a shell, with this environment. What it writes is read in the kanji
+    /// encoding outputKanji gives, or in that of the settings when it is nil.
+    func execProgram(_ executablePath: String, atDirectory path: String, withArguments arguments: [String],
+                     environment: [String: String], outputKanji: String?, quiet: Bool) -> Bool
+    /// The environment that a shell has after these commands, in the same environment as execCommand's shell.
+    func shellEnvironment(_ commands: String, atDirectory path: String, quiet: Bool) -> [String: String]?
     func previewFiles(_ files: [String], withApplication app: String)
     func printResult(_ generatedFiles: [String], quiet: Bool)
     func generationDidFinish(_ status: ExitStatus)
@@ -107,6 +121,25 @@ class Converter: NSObject {
     private var whitePageFlags = [Bool]()
     private var bboxDictionary = [String: String]()
     private var fillColor = NSColor.white
+    /// Where the command-line tool took the compiler and the DVI driver from (CommandSource); nil in the app.
+    private var latexSource: CommandSource?
+    private var dviDriverSource: CommandSource?
+    /// The compiler and the DVI driver that directives at the beginning of the source chose (issue #99), run directly.
+    private var directedLatexPath: String?
+    private var directedDviDriverPath: String?
+    /// The name of the engine that compiles: for kpsewhich's -progname and for -kanji.
+    private var engineName = ""
+    /// Whether -kanji is given to the compiler.
+    private var addsKanjiOption = false
+    /// The DVI driver is looked for only when a DVI file needs it.
+    private var dviDriverCheckDeferred = false
+    /// The environment of the programs run directly, made once.
+    private var directEnvironment: [String: String]?
+    /// The source that TeX2img wrote (the app's preamble and body), and the kanji encoding it was written in.
+    private var generatedSource: String?
+    private var sourceEncoding = ""
+    /// The kanji encoding of what a program run directly writes; nil for that of the settings.
+    private var directOutputKanji: String?
 
     // MARK: - Initialization
 
@@ -161,6 +194,10 @@ class Converter: NSObject {
         loopCount = aProfile.integerForKey(LoopCountKey)
         fillColor = aProfile.colorForKey(FillColorKey) ?? .white
         workingDirectoryType = aProfile.integerForKey(WorkingDirectoryTypeKey)
+        latexSource = aProfile.stringForKey(LatexSourceKey).flatMap(CommandSource.init(rawValue:))
+        dviDriverSource = aProfile.stringForKey(DviDriverSourceKey).flatMap(CommandSource.init(rawValue:))
+        engineName = latexPath.programName
+        sourceEncoding = encoding
 
         switch workingDirectoryType {
         case Int(WorkingDirectoryCurrent):
@@ -196,14 +233,14 @@ class Converter: NSObject {
 
     // MARK: - TeX source writing
 
-    private func writeStringWithYenBackslashConverting(_ targetString: String, toFile path: String) -> Bool {
+    private func writeStringWithYenBackslashConverting(_ targetString: String, toFile path: String, kanji: String) -> Bool {
         var output = targetString.replacingYenWithBackslash()
         let enc: UInt
-        if encoding == PTEX_ENCODING_SJIS {
+        if kanji == PTEX_ENCODING_SJIS {
             enc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosJapanese.rawValue))
-        } else if encoding == PTEX_ENCODING_EUC {
+        } else if kanji == PTEX_ENCODING_EUC {
             enc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.EUC_JP.rawValue))
-        } else if encoding == PTEX_ENCODING_JIS {
+        } else if kanji == PTEX_ENCODING_JIS {
             enc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.ISO_2022_JP.rawValue))
         } else {
             enc = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringBuiltInEncodings.UTF8.rawValue))
@@ -222,13 +259,27 @@ class Converter: NSObject {
                              gsPath.programPath.deletingLastPathComponent.quotingWithDoubleQuotations())
 
         if let additionalInputPath {
-            cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), latexPath.programName)
+            cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName)
         }
 
         return cmdline
     }
 
+    /// The environment that the shell gives the commands it runs (the PATH and the TEXINPUTS that
+    /// preliminaryCommandsForEnvironmentVariables exports), for a program run directly.
+    private func environmentForDirectPrograms() -> [String: String]? {
+        if let directEnvironment { return directEnvironment }
+        directEnvironment = controller?.shellEnvironment(preliminaryCommandsForEnvironmentVariables(),
+                                                         atDirectory: workingDirectory, quiet: quietFlag)
+        return directEnvironment
+    }
+
     private func compile(withArguments arguments: [String]) -> Bool {
+        if let directedLatexPath {
+            guard let environment = environmentForDirectPrograms() else { return false }
+            return controller?.execProgram(directedLatexPath, atDirectory: workingDirectory, withArguments: arguments,
+                                           environment: environment, outputKanji: directOutputKanji, quiet: quietFlag) ?? false
+        }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + latexPath
         return controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
     }
@@ -236,11 +287,12 @@ class Converter: NSObject {
     private func tex2dvi(_ texFilePath: String) -> Bool {
         var arguments = ["-interaction=nonstopmode"]
 
-        if encoding != PTEX_ENCODING_NONE {
+        if addsKanjiOption {
             arguments.append("-kanji=" + encoding)
         }
 
-        arguments.append(texFilePath.quotingWithDoubleQuotations())
+        // A program run directly takes its arguments as they are; the shell, as words.
+        arguments.append(directedLatexPath == nil ? texFilePath.quotingWithDoubleQuotations() : texFilePath)
 
         let auxFileBasePath = workingDirectory.appendingPathComponent(tempFileBaseName)
         let auxFilePath = auxFileBasePath.appendingPathExtension("aux") ?? "\(auxFileBasePath).aux"
@@ -276,6 +328,13 @@ class Converter: NSObject {
     }
 
     private func execDviDriver(_ dviFilePath: String) -> Bool {
+        if let directedDviDriverPath {
+            guard let environment = environmentForDirectPrograms() else { return false }
+            let status = controller?.execProgram(directedDviDriverPath, atDirectory: workingDirectory, withArguments: [dviFilePath],
+                                                 environment: environment, outputKanji: nil, quiet: quietFlag) ?? false
+            controller?.appendOutputAndScroll("\n", quiet: quietFlag)
+            return status
+        }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + dviDriverPath
 
         let status = controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: [dviFilePath.quotingWithDoubleQuotations()], quiet: quietFlag) ?? false
@@ -316,7 +375,7 @@ class Converter: NSObject {
 
             controller?.appendOutputAndScroll("TeX2img: Getting the bounding box...\n\n", quiet: quietFlag)
 
-            let success = controller?.execCommand(gsPath.programPath,
+            let success = controller?.execCommand(gsPath.programPath.quotingCommandPathIfNeeded(),
                                                   atDirectory: workingDirectory,
                                                   withArguments: ["-dBATCH",
                                                                   "-dNOPAUSE",
@@ -430,7 +489,7 @@ class Converter: NSObject {
         let gsVerFileName = tempFileBaseName + "-gsver"
         let gsVerFilePath = workingDirectory.appendingPathComponent(gsVerFileName)
 
-        let success = controller?.execCommand(gsPath.programPath,
+        let success = controller?.execCommand(gsPath.programPath.quotingCommandPathIfNeeded(),
                                               atDirectory: workingDirectory,
                                               withArguments: ["--version", "> " + gsVerFileName],
                                               quiet: true) ?? false
@@ -1238,7 +1297,7 @@ class Converter: NSObject {
 
         var detectedEncoding: UInt = 0
         guard let contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding,
-            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: encoding)) else { return }
+            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: sourceEncoding)) else { return }
 
         let extension_ = filePath.pathExtension.lowercased()
         if extension_ == "pdf" {
@@ -1388,6 +1447,9 @@ class Converter: NSObject {
                     errorsIgnored = true
                 } else {
                     controller?.showCompileError()
+                    if latexSource == .fixedDefault && directedLatexPath == nil {
+                        controller?.showDefaultCompilerHint()
+                    }
                     return false
                 }
             }
@@ -1419,6 +1481,10 @@ class Converter: NSObject {
             }
 
             if requireDviDriver {
+                if dviDriverCheckDeferred && directedDviDriverPath == nil
+                    && controller?.dviDriverExists(atPath: dviDriverPath.programPath) != true {
+                    return false
+                }
                 success = execDviDriver(dviFilePath)
                 if !success {
                     if ignoreErrorsFlag {
@@ -1791,9 +1857,92 @@ class Converter: NSObject {
         }
     }
 
+    /// Reads the directives at the beginning of the source (issue #99) and chooses the compiler and the DVI driver
+    /// that they name, unless the command line named them. The lines for the output are added to messages; false
+    /// when a program that a directive names cannot be run (the error has been shown).
+    private func followDirectives(messages: inout [String]) -> Bool {
+        let texFilePath = workingDirectory.appendingPathComponent(tempFileBaseName) + ".tex"
+        let directives = CompileDirectives.read(fileAtPath: texFilePath)
+        for ignored in directives.ignored {
+            let role = ignored.kind == .compiler ? "a LaTeX compiler" : "a DVI driver"
+            messages.append("TeX2img: The line \"\(ignored.line)\" was ignored: \(ignored.name) cannot be used as \(role) by a directive.")
+        }
+        // The folder of the source, the working folder and TeX2img's temporary folder.
+        let excludedFolders = [additionalInputPath ?? "", workingDirectory, fileManager.tex2imgTemporaryDirectory.path]
+        var latexFrom = latexSource
+        var dviDriverFrom = dviDriverSource
+
+        if let name = directives.compiler, latexSource != .option {
+            switch DirectedProgramResolver.resolve(name: name, settingProgram: latexPath.programPath, excludedFolders: excludedFolders) {
+            case .sameAsSettings:
+                break
+            case .found(let path):
+                directedLatexPath = path
+                engineName = name
+                latexFrom = .directive
+                let usesKanji = CompileDirectives.kanjiEngineNames.contains(name)
+                addsKanjiOption = usesKanji && encoding != PTEX_ENCODING_NONE
+                if !usesKanji {
+                    // Other engines read UTF-8: the app writes its source in UTF-8, and what they write is UTF-8.
+                    directOutputKanji = PTEX_ENCODING_UTF8
+                    if let generatedSource, encoding != PTEX_ENCODING_UTF8 && encoding != PTEX_ENCODING_NONE {
+                        guard writeStringWithYenBackslashConverting(generatedSource, toFile: texFilePath, kanji: PTEX_ENCODING_UTF8) else {
+                            controller?.showFileGenerationError(texFilePath)
+                            return false
+                        }
+                        sourceEncoding = PTEX_ENCODING_UTF8
+                    }
+                }
+                messages.append("TeX2img: Compiling with \(name) (\(path)), as a directive in the source says.")
+            case .notFound(let reasons):
+                controller?.showDirectiveError(name: name, kind: .compiler, reasons: reasons)
+                return false
+            }
+        }
+
+        if let name = directives.driver, dviDriverSource != .option {
+            switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath, excludedFolders: excludedFolders) {
+            case .sameAsSettings:
+                break
+            case .found(let path):
+                directedDviDriverPath = path
+                dviDriverFrom = .directive
+                messages.append("TeX2img: Converting DVI files with \(name) (\(path)), as a directive in the source says.")
+            case .notFound(let reasons):
+                controller?.showDirectiveError(name: name, kind: .driver, reasons: reasons)
+                return false
+            }
+        }
+
+        // With a directive that changed a program, the DVI driver is looked for when a DVI file needs it.
+        if directedLatexPath != nil || directedDviDriverPath != nil {
+            dviDriverCheckDeferred = true
+        }
+
+        // The command-line tool tells where it took the compiler and the DVI driver from.
+        if let latexFrom, let dviDriverFrom {
+            let latexName = directedLatexPath.map { _ in engineName } ?? latexPath.programName
+            let dviDriverName = directedDviDriverPath.map { $0.lastPathComponent } ?? dviDriverPath.programName
+            messages.insert("TeX2img: LaTeX compiler: \(latexName) (from \(latexFrom.description(for: .compiler))); "
+                            + "DVI driver: \(dviDriverName) (from \(dviDriverFrom.description(for: .driver)))", at: 0)
+        }
+        return true
+    }
+
     private func compileAndConvertWithCheck() -> Bool {
-        guard controller?.latexExists(atPath: latexPath.programPath,
-                                      dviDriverPath: dviDriverPath.programPath,
+        // The command-line tool's fixed default DVI driver is looked for only when a DVI file needs it.
+        dviDriverCheckDeferred = dviDriverSource == .fixedDefault
+        addsKanjiOption = encoding != PTEX_ENCODING_NONE && latexSource != .fixedDefault
+        var messages = [String]()
+        if !pdfInputMode && !psInputMode {
+            guard followDirectives(messages: &messages) else {
+                controller?.generationDidFinish(.failed)
+                return false
+            }
+        }
+
+        guard controller?.latexExists(atPath: directedLatexPath ?? latexPath.programPath,
+                                      dviDriverPath: dviDriverCheckDeferred ? nil : dviDriverPath.programPath,
                                       gsPath: gsPath.programPath) == true else {
             controller?.generationDidFinish(.failed)
             return false
@@ -1813,6 +1962,9 @@ class Converter: NSObject {
             controller?.showOutputWindow()
         }
         controller?.showMainWindow()
+        for message in messages {
+            controller?.appendOutputAndScroll(message + "\n", quiet: quietFlag)
+        }
 
         let status = compileAndConvert()
         controller?.releaseOutputTextView()
@@ -1989,11 +2141,12 @@ class Converter: NSObject {
     func compileAndConvert(withSource texSourceStr: String) -> Bool {
         let tempTeXFilePath = String(format: "%@.tex", workingDirectory.appendingPathComponent(tempFileBaseName))
 
-        if !writeStringWithYenBackslashConverting(texSourceStr, toFile: tempTeXFilePath) {
+        if !writeStringWithYenBackslashConverting(texSourceStr, toFile: tempTeXFilePath, kanji: encoding) {
             controller?.showFileGenerationError(tempTeXFilePath)
             controller?.generationDidFinish(.failed)
             return false
         }
+        generatedSource = texSourceStr
 
         return compileAndConvertWithCheck()
     }

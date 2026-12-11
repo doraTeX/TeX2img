@@ -52,7 +52,8 @@ FAILED_RESTORE = "        if !loadLastProfileSuccess {\n            // The prese
 if controller.count(FAILED_RESTORE) != 1 or "initProfiles" in controller:
     raise SystemExit("FAIL: a failed restore drops the presets, or does not wait for the first launch's choice")
 search = extract(controller, "    func searchProgramsLogic(")
-if search.count("firstLaunchSetupFinished()") != 2:
+# Both ends go through firstLaunchSearchEnded, which lets the preamble be edited again and ends the wait (C2-1).
+if search.count("firstLaunchSearchEnded()") != 2 or "firstLaunchSetupFinished()" not in extract(controller, "    private func firstLaunchSearchEnded() {"):
     raise SystemExit("FAIL: the first launch's choice of programs does not end the wait in both ways")
 # Generating takes the numbers the fields show as they hold them (not rounded to the digits shown), and the text being
 # typed moves a stepper by the number it shows, decimals too (12th audit mediums 2 and 4).

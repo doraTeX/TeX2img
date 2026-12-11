@@ -40,7 +40,7 @@ class UtilityC: NSObject {
     }
 
     static func suggestLatexOption() {
-        printStdErr("If you want to use another LaTeX compiler, specify it by using --latex option.\n")
+        printStdErr("If you want to use another LaTeX compiler, specify it with the --latex option, the environment variable TEX2IMG_LATEX or a directive at the beginning of the source (see tex2img --help).\n")
     }
 
     static func checkWhich(_ cmdName: String) -> Bool {
