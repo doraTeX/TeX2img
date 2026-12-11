@@ -155,6 +155,23 @@ do {
     step(steppers[0], by: 5)
     expect("a 0 margin left at 0 keeps the ratio", values(fields) == [10, 3, 0, 0], "\(values(fields))")
 
+    // Another margin of 0 left at 0 does not end the margin changing alone.
+    set([10, 3, 0, 0], fields, steppers)
+    lock.isLocked = true
+    type("1", into: fields[2])
+    window.makeFirstResponder(nil)
+    type("", into: fields[3])
+    type("0", into: fields[3])
+    window.makeFirstResponder(nil)
+    step(steppers[2], by: 1)
+    expect("another 0 margin left at 0", values(fields) == [10, 3, 2, 0], "\(values(fields))")
+    // All 0: typed 0, the margins go back to 0 together.
+    set([0, 0, 0, 0], fields, steppers)
+    lock.isLocked = true
+    step(steppers[0], by: 5)
+    step(steppers[1], by: -5)
+    expect("all 0: back to 0 together", values(fields) == [0, 0, 0, 0], "\(values(fields))")
+
     // Opened: the margins change alone again.
     set([26, 20, 20, 20], fields, steppers)
     lock.button.performClick(nil)
@@ -232,7 +249,8 @@ MUTATIONS = [
     (".rounded(.toNearestOrAwayFromZero)", ".rounded(.down)", "rounded down"),
     ("            reference[index] = value\n            return\n", "            return\n", "a margin changed alone does not join the ratio"),
     ("            marginChangedAlone = index\n", "", "the digits typed in a margin of 0 multiply"),
-    ("        } else if value != 0 {\n", "        } else {\n", "a 0 margin left at 0 takes the reference"),
+    ("        if base == 0 && value == 0 && !noRatioYet { return }\n", "", "a 0 margin left at 0 takes the reference"),
+    ("value == 0 && !noRatioYet", "value == 0", "all 0: the margins do not go back to 0 together"),
     ("            takeReference()\n            reference[index] = value\n", "            reference[index] = value\n", "the ratio of two references mixed"),
     ("            for other in fields.indices where other != index { set(value, at: other) }\n", "", "all 0: the others stay"),
 ]

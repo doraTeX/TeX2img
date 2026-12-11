@@ -88,17 +88,20 @@ final class MarginRatioLock: NSObject {
             reference[index] = value
             return
         }
-        marginChangedAlone = nil
         let base = reference[index]
+        let noRatioYet = reference.allSatisfy { $0 == 0 }
+        // A margin of 0 left at 0 (emptied, 0, out of range) among others with a ratio changes nothing.
+        if base == 0 && value == 0 && !noRatioYet { return }
+        marginChangedAlone = nil
         if base > 0 {
             for other in fields.indices where other != index {
                 let scaled = (Double(reference[other]) * Double(value) / Double(base)).rounded(.toNearestOrAwayFromZero)
                 set(Int(min(max(scaled, 0), Double(maximum))), at: other)
             }
-        } else if reference.allSatisfy({ $0 == 0 }) {
+        } else if noRatioYet {
             // No ratio yet (all 0): the margins change together.
             for other in fields.indices where other != index { set(value, at: other) }
-        } else if value != 0 {
+        } else {
             // No number times 0 gives this margin: it changes alone, and the ratio becomes that of the margins shown
             // (with the old reference for the others, it would mix the margins of two ratios).
             takeReference()
