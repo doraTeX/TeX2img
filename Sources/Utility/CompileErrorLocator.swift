@@ -104,14 +104,22 @@ enum CompileErrorLocator {
         private enum NameGoesOn {
             case none
             case quoted
-            case unquoted
+            case unquoted(String)
         }
+        /// TeX's working folder, for the names relative to it ("./child.tex").
+        private let workingDirectory: String?
+        private let fileExists: (String) -> Bool
         /// TeX's max_print_line: a line this long (in bytes) was broken by TeX.
         private static let maximumPrintLine = 79
         /// The end of the output not yet read: a line without its line ending (and a CR that a LF may follow).
         private var pending = ""
 
-        init() {}
+        /// A name is looked for as a file (TeX's output is read while TeX runs, and the files it opens are there):
+        /// with `fileExists` left out, no name is.
+        init(workingDirectory: String? = nil, fileExists: @escaping (String) -> Bool = { _ in false }) {
+            self.workingDirectory = workingDirectory
+            self.fileExists = fileExists
+        }
 
         mutating func append(_ text: String) {
             pending += text
@@ -182,9 +190,9 @@ enum CompileErrorLocator {
             case .quoted:
                 i = Self.quotedNameEnd(units, from: 0)
                 nameGoesOn = i > units.count ? .quoted : .none
-            case .unquoted:
-                i = Self.unquotedNameEnd(units, from: 0)
-                nameGoesOn = i == units.count && wrapped ? .unquoted : .none
+            case .unquoted(let prefix):
+                nameGoesOn = .none
+                i = unquotedNameEnd(units, from: 0, prefix: prefix, wrapped: wrapped)
             }
             while i < units.count {
                 let unit = units[i]
@@ -196,8 +204,7 @@ enum CompileErrorLocator {
                 }
                 if unit == 0x28, Self.beginsPath(units, at: i + 1) {
                     openFiles += 1
-                    i = Self.unquotedNameEnd(units, from: i + 1)
-                    if i == units.count && wrapped { nameGoesOn = .unquoted }
+                    i = unquotedNameEnd(units, from: i + 1, prefix: "", wrapped: wrapped)
                     continue
                 }
                 if unit == 0x28 {
@@ -220,21 +227,46 @@ enum CompileErrorLocator {
             return k + 1
         }
 
-        /// Where a name without quotation marks ends: at a space, tab or ")" that a letter, digit, ".", "-" or "_"
-        /// does not follow (TeX writes a name with a space without quotation marks too: "(./a b.tex"). So the
-        /// parentheses in a name ("(./a(b.tex)", "(./a)b.tex") do not count, and those that close files right after
-        /// it ("(./size10.clo))", "(./x.tex)]", "(./x.tex [1]") do.
-        private static func unquotedNameEnd(_ units: [UInt16], from start: Int) -> Int {
+        /// Where a name without quotation marks ends, `prefix` being its part in the lines before. TeX writes names
+        /// with a space without quotation marks too ("(./a b.tex"), and other output may follow a name after a space
+        /// ("(./child.tex label)ok)" of \message): the name ends at the last space, tab, ")" or end of the line
+        /// before which it is a file. If it is none, and TeX broke the line, the name goes on in the next line;
+        /// else it ends at the first space or tab, or at the first ")" that a letter, digit, ".", "-" or "_" does
+        /// not follow ("(./a)b.tex"). So the parentheses in a name do not count, and those that close files right
+        /// after it ("(./size10.clo))", "(./x.tex)]", "(./x.tex [1]") do.
+        private mutating func unquotedNameEnd(_ units: [UInt16], from start: Int, prefix: String, wrapped: Bool) -> Int {
             func continuesName(_ k: Int) -> Bool {
                 guard k < units.count, let scalar = Unicode.Scalar(units[k]) else { return false }
                 return CharacterSet.alphanumerics.contains(scalar) || scalar == "." || scalar == "-" || scalar == "_"
             }
-            var k = start
-            while k < units.count {
-                if (units[k] == 0x29 || units[k] == 0x20 || units[k] == 0x09) && !continuesName(k + 1) { break }
-                k += 1
+            var ends: [Int] = []
+            for k in start...units.count where k == units.count || units[k] == 0x20 || units[k] == 0x09 || units[k] == 0x29 {
+                ends.append(k)
             }
-            return k
+            for end in ends.reversed() where isFile(prefix + String(utf16CodeUnits: Array(units[start..<end]), count: end - start)) {
+                return end
+            }
+            let end = wrapped ? units.count
+                : ends.first { $0 == units.count || units[$0] != 0x29 || !continuesName($0 + 1) } ?? units.count
+            if end == units.count && wrapped {
+                nameGoesOn = .unquoted(prefix + String(utf16CodeUnits: Array(units[start..<end]), count: end - start))
+            }
+            return end
+        }
+
+        private func isFile(_ name: String) -> Bool {
+            guard !name.isEmpty else { return false }
+            let path: String
+            if name.hasPrefix("/") {
+                path = name
+            } else if name.hasPrefix("~") {
+                path = (name as NSString).expandingTildeInPath
+            } else if let workingDirectory {
+                path = ((workingDirectory as NSString).appendingPathComponent(name) as NSString).standardizingPath
+            } else {
+                return false
+            }
+            return fileExists(path)
         }
 
         /// Whether a path begins there: "/", "./", "../" or "~".

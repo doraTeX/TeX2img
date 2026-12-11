@@ -2445,7 +2445,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         converter = Converter.converter(withProfile: profile)
         resetPendingOutput()
         outputTextView.textStorage?.mutableString.setString("")
-        errorOutputReader = CompileErrorLocator.OutputReader()
+        // TeX's working folder (Converter's workingDirectory), for the names of the files TeX opens.
+        let workingDirectory = profile.integerForKey(WorkingDirectoryTypeKey) == WorkingDirectoryCurrent
+            ? profile.stringForKey(WorkingDirectoryPathKey) ?? ""
+            : FileManager.default.tex2imgTemporaryDirectory.path
+        errorOutputReader = CompileErrorLocator.OutputReader(workingDirectory: workingDirectory) {
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && !isDirectory.boolValue
+        }
         printCurrentStatus(profile)
 
         errorJumpIndex = 0

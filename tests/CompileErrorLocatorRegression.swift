@@ -1,7 +1,7 @@
 import Foundation
 
 // Checks CompileErrorLocator (Go to Error, issue #81). Run through tests/test_compile_error_locator.py.
-// With arguments (preamble file, body file, raw output file) it prints the targets of a real compilation instead.
+// With arguments (preamble file, body file, raw output file, TeX's working folder) it prints the targets of a real compilation instead.
 
 func check(_ condition: Bool, _ message: String) {
     if !condition {
@@ -21,13 +21,18 @@ func describe(_ target: L.Target) -> String {
 }
 
 let arguments = CommandLine.arguments
-if arguments.count == 4 {
+if arguments.count == 5 {
     let preamble = try! String(contentsOfFile: arguments[1], encoding: .utf8)
     let body = try! String(contentsOfFile: arguments[2], encoding: .utf8)
     let output = ConsoleOutputDecoder.displayString(try! Data(contentsOf: URL(fileURLWithPath: arguments[3])), encoding: .utf8)
     let source = L.composedSource(preamble: preamble, body: body).replacingOccurrences(of: "\u{00A5}", with: "\\")
     let input = L.Input(preamble: preamble, body: body, sources: [source])
-    for target in L.targets(inOutput: output, input: input) {
+    var reader = L.OutputReader(workingDirectory: arguments[4]) {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+    reader.append(output)
+    for target in L.targets(for: reader.errorsSoFar(), input: input) {
         let text = target.field == .preamble ? preamble : body
         let range = L.selection(for: target, in: text)
         print("\(describe(target))\t\((text as NSString).substring(with: range))")
@@ -181,8 +186,21 @@ check(L.errors(inOutput: "\(unquoted)\nddd(e.tex)\n! E.\nl.3 \\undefinedA\n") ==
 check(L.errors(inOutput: "(/t.tex (./short.tex\n(x\n! E.\nl.3 \\undefinedA\n") == [],
       "a name in a line that is not broken does not go on")
 
-check(L.errors(inOutput: "(/t.tex (./a b(c.tex)\n! E.\nl.3 \\undefinedA\n") == [L.OutputError(line: 3, context: "\\undefinedA")],
-      "a name with a space, without quotation marks")
+func errors(_ output: String, files: Set<String>) -> [L.OutputError] {
+    var reader = L.OutputReader(workingDirectory: "/w") { files.contains($0) }
+    reader.append(output)
+    return reader.errorsSoFar()
+}
+check(errors("(/t.tex (./a b(c.tex)\n! E.\nl.3 \\undefinedA\n", files: ["/w/a b(c.tex"]) == [L.OutputError(line: 3, context: "\\undefinedA")],
+      "a name with a space, without quotation marks: the file there")
+check(errors("(/t.tex (status (./child.tex label)ok)\n! E.\nl.3 \\undefinedA\n", files: ["/w/child.tex"])
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "a message after a name: the file there")
+check(L.errors(inOutput: "(/t.tex (status (./child.tex label)ok)\n! E.\nl.3 \\undefinedA\n") == [L.OutputError(line: 3, context: "\\undefinedA")],
+      "a message after a name: no file there, the name ends at the space")
+check(errors("(/t.tex (/s/x y.sty) (./c.tex)\n! E.\nl.3 \\undefinedA\n", files: ["/s/x y.sty", "/w/c.tex"])
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "an absolute name with a space")
+check(errors("(/t.tex (~/m y.tex)\n! E.\nl.3 \\undefinedA\n", files: [("~/m y.tex" as NSString).expandingTildeInPath])
+      == [L.OutputError(line: 3, context: "\\undefinedA")], "a name from ~")
 check(L.errors(inOutput: "(/t.tex (./x.tex [1] (./y.tex)\n! E.\nl.3 \\inX\n") == [],
       "a space and [ end a name")
 

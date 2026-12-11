@@ -108,19 +108,23 @@ PDFLATEX_CASE = (
 )
 
 # Files whose names have a space (written in quotation marks by LuaTeX) or a parenthesis, and long names that
-# TeX breaks at the end of a line. Line 4 of "child file.tex"
+# TeX breaks at the end of a line. A message with parentheses follows the name of a file. Line 4 of "child file.tex"
 # has an error, and line 4 of the compiled file is a comment with the same text.
 NAMES_CASE = (
     "\\documentclass{article}",
     "\\input{\"child file.tex\"}\n% \\badChild\n\\undefinedA\n\\input{a(b}\n\\undefinedB\n"
-    "\\input{\"a " + "b" * 86 + "(c.tex\"}\n\\undefinedC\n\\input{" + "d" * 86 + "(e}\n\\undefinedD",
+    "\\input{\"a " + "b" * 86 + "(c.tex\"}\n\\undefinedC\n\\input{" + "d" * 86 + "(e}\n\\undefinedD\n"
+    "\\message{(status}\\input{msg}\n\\undefinedE\n\\input{\"a (b.tex\"}\n\\undefinedF",
     {"child file.tex": "x\n" * 3 + "\\badChild\n", "a(b.tex": "% a comment\n",
-     "a " + "b" * 86 + "(c.tex": "% a comment\n", "d" * 86 + "(e.tex": "% a comment\n"},
+     "a " + "b" * 86 + "(c.tex": "% a comment\n", "d" * 86 + "(e.tex": "% a comment\n",
+     "msg.tex": "\\message{label)ok}\n", "a (b.tex": "% a comment\n"},
     [
         "body:3\t\\undefinedA",
         "body:5\t\\undefinedB",
         "body:7\t\\undefinedC",
         "body:9\t\\undefinedD",
+        "body:11\t\\undefinedE",
+        "body:13\t\\undefinedF",
     ],
 )
 
@@ -157,7 +161,7 @@ def check_real_output(binary, engine, work, name, preamble, body, files, expecte
     with open(os.path.join(work, name, "output"), "wb") as f:
         f.write(b"$ " + engine.encode() + b"\n" + run.stdout)
     result = subprocess.run([binary, os.path.join(work, name, "preamble"), os.path.join(work, name, "body"),
-                             os.path.join(work, name, "output")], stdout=subprocess.PIPE, text=True, check=True)
+                             os.path.join(work, name, "output"), tex], stdout=subprocess.PIPE, text=True, check=True)
     got = result.stdout.splitlines()
     if got != expected:
         return ["%s: expected %r, got %r\n%s" % (name, expected, got, run.stdout.decode("utf-8", "replace"))]
