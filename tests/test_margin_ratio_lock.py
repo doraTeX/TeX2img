@@ -91,10 +91,12 @@ do {
     type("15", into: fields[2])
     expect("typed 15", values(fields) == [30, 60, 15, 0], "\(values(fields))")
     expect("the steppers follow typing", steppers[0].integerValue == 30 && steppers[1].integerValue == 60, "\(steppers.map(\.integerValue))")
+    window.makeFirstResponder(nil)
+    // Held 15 (confirmed): an empty field or a number out of range counts as 15.
     type("", into: fields[2])
-    expect("an empty field counts as its number", values(fields)[0...1] == [10, 20] || values(fields)[0...1] == [20, 40], "\(values(fields))")
+    expect("an empty field counts as its number", values(fields)[0...1] == [30, 60], "\(values(fields))")
     type("2000", into: fields[2])
-    expect("out of range counts as its number, not 2000", values(fields)[0] <= 1000 && values(fields)[1] <= 1000, "\(values(fields))")
+    expect("out of range counts as its number, not 2000", values(fields)[0...1] == [30, 60], "\(values(fields))")
     window.makeFirstResponder(nil)
 
     // Rounding and the upper bound.
@@ -132,7 +134,18 @@ do {
     step(steppers[1], by: 10)
     expect("another margin keeps the new ratio", values(fields) == [26, 20, 20, 20], "\(values(fields))")
 
+    // A margin of 0 joining after the others were changed: the ratio is that of the margins shown, not of the old reference.
+    set([10, 20, 0, 0], fields, steppers)
+    lock.isLocked = true
+    step(steppers[0], by: 10)
+    expect("before joining", values(fields) == [20, 40, 0, 0], "\(values(fields))")
+    step(steppers[2], by: 5)
+    expect("the 0 margin changes alone", values(fields) == [20, 40, 5, 0], "\(values(fields))")
+    step(steppers[0], by: 1)
+    expect("the margins shown are the ratio", values(fields) == [21, 42, 5, 0], "\(values(fields))")
+
     // Opened: the margins change alone again.
+    set([26, 20, 20, 20], fields, steppers)
     lock.button.performClick(nil)
     step(steppers[0], by: 1)
     expect("opened: alone", !lock.isLocked && values(fields) == [27, 20, 20, 20], "\(values(fields))")
@@ -208,6 +221,7 @@ MUTATIONS = [
     (".rounded(.toNearestOrAwayFromZero)", ".rounded(.down)", "rounded down"),
     ("            reference[index] = value\n            return\n", "            return\n", "a margin changed alone does not join the ratio"),
     ("            marginChangedAlone = index\n", "", "the digits typed in a margin of 0 multiply"),
+    ("            takeReference()\n            reference[index] = value\n", "            reference[index] = value\n", "the ratio of two references mixed"),
     ("            for other in fields.indices where other != index { set(value, at: other) }\n", "", "all 0: the others stay"),
 ]
 

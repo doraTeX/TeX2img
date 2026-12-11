@@ -13,8 +13,8 @@ final class MarginRatioLock: NSObject {
     private let steppers: [NSStepper]
     private let maximum: Int
     private var observers: [NSObjectProtocol] = []
-    /// A margin whose reference was 0 and that changes alone (the others had a ratio): its reference follows it until
-    /// another margin changes, and the others then keep the new ratio.
+    /// A margin whose reference was 0 and that changes alone (the others had a ratio): the margins shown then are the
+    /// reference, and this margin's follows it until another margin changes.
     private var marginChangedAlone: Int?
 
     /// fields and steppers are those of the margins, in the same order. Each field keeps its stepper as target (its
@@ -99,7 +99,9 @@ final class MarginRatioLock: NSObject {
             // No ratio yet (all 0): the margins change together.
             for other in fields.indices where other != index { set(value, at: other) }
         } else {
-            // No number times 0 gives this margin: it changes alone, and its value joins the ratio.
+            // No number times 0 gives this margin: it changes alone, and the ratio becomes that of the margins shown
+            // (with the old reference for the others, it would mix the margins of two ratios).
+            takeReference()
             reference[index] = value
             marginChangedAlone = index
         }
