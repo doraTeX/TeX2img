@@ -2,5 +2,6 @@
 % DVI driver: dvips
 \documentclass[fleqn,dvips]{article}
 \usepackage{amsmath,amssymb}
-\usepackage{graphicx,xcolor}
+\usepackage{graphicx}
+\IfFileExists{xcolor.sty}{\usepackage{xcolor}}{\usepackage{color}}
 \pagestyle{empty}

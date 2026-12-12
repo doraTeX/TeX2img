@@ -728,9 +728,13 @@ class TeXTextView: NSTextView {
     }
 
     func replaceEntireContents(with contents: String) {
+        // Also into a view that the user cannot edit for a while (the preamble at the first launch's search).
+        let wasEditable = isEditable
+        isEditable = true
         replacingEntireContents = true
         insertText(contents, replacementRange: NSRange(location: 0, length: string.nsLength))
         replacingEntireContents = false
+        isEditable = wasEditable
         selectedRange = NSRange(location: 0, length: 0)
         scrollRangeToVisible(NSRange(location: 0, length: 0))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in

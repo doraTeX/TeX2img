@@ -40,7 +40,7 @@ class UtilityC: NSObject {
     }
 
     static func suggestLatexOption() {
-        printStdErr("If you want to use another LaTeX compiler, specify it by using --latex option.\n")
+        printStdErr("If you want to use another LaTeX compiler, specify it with the --latex option, the environment variable TEX2IMG_LATEX or a directive at the beginning of the source (see tex2img --help).\n")
     }
 
     static func checkWhich(_ cmdName: String) -> Bool {
@@ -77,7 +77,8 @@ class UtilityC: NSObject {
         return getPath("mudraw")
     }
 
-    static func getPath(_ cmdName: String) -> String? {
+    /// - Parameter directory: the folder from which a relative folder of PATH is read (by default the current one).
+    static func getPath(_ cmdName: String, atDirectory directory: String? = nil) -> String? {
         // 別の場所に残る旧TeX2imgのライブラリを使わないよう、実行中の配布物を優先する。
         // 絶対パス等を明示された場合はこの分岐に入らず、指定を尊重する。
         let bundled: String?
@@ -97,6 +98,7 @@ class UtilityC: NSObject {
         let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: whichPath)
         task.arguments = [cmdName]
+        if let directory { task.currentDirectoryURL = URL(fileURLWithPath: directory) }
         task.environment = processEnvironment()
         task.standardOutput = pipe
         task.standardError = FileHandle.nullDevice

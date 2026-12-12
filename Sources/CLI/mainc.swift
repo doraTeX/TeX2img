@@ -9,6 +9,8 @@ private let defaultMaximalNumberOfCompilation = 3
 private let enabledStatus = "enabled"
 private let disabledStatus = "disabled"
 private let inputExtensions = ["tex", "pdf", "ps", "eps"]
+private let defaultLatex = "pdflatex"
+private let defaultDviDriver = "dvipdfmx"
 
 private enum Tex2imgCLIError: Error {
     case usage
@@ -25,8 +27,8 @@ struct Tex2imgCommand: ParsableCommand {
 
     // MARK: - Conversion Settings
 
-    @Option(name: [.customLong("latex"), .customLong("compiler")], help: "LaTeX compiler (default: platex)")
-    var latex = "platex"
+    @Option(name: [.customLong("latex"), .customLong("compiler")], help: "LaTeX compiler (default: pdflatex, or $TEX2IMG_LATEX)")
+    var latex: String?
 
     @Option(name: .customLong("kanji"), help: "Japanese encoding (no|utf8|sjis|jis|euc)")
     var kanji: String?
@@ -40,8 +42,8 @@ struct Tex2imgCommand: ParsableCommand {
     @Option(name: .customLong("num"), help: "Maximal number of compilation")
     var num: Int?
 
-    @Option(name: [.customLong("dvidriver"), .customLong("dviware"), .customLong("dvipdfmx")], help: "DVI driver (default: dvipdfmx)")
-    var dviDriver = "dvipdfmx"
+    @Option(name: [.customLong("dvidriver"), .customLong("dviware"), .customLong("dvipdfmx")], help: "DVI driver (default: dvipdfmx, or $TEX2IMG_DVIDRIVER)")
+    var dviDriver: String?
 
     @Option(name: .customLong("gs"), help: "Ghostscript (default: gs)")
     var gs = "gs"
@@ -370,13 +372,18 @@ struct Tex2imgCommand: ParsableCommand {
 
         let controller = ControllerC()
         ControllerC.stopRunningCommandOnSignals()
-        guard let latexPath = UtilityC.getPath(latex.programPath) else {
+        // --latex > a directive in the source > $TEX2IMG_LATEX > pdflatex, and likewise for the DVI driver (the
+        // directives are read by the converter).
+        let (latex, latexSource) = Self.command(option: latex, environmentVariable: CommandSource.latexEnvironmentVariable,
+                                                defaultValue: defaultLatex)
+        let (dviDriver, dviDriverSource) = Self.command(option: dviDriver, environmentVariable: CommandSource.dviDriverEnvironmentVariable,
+                                                        defaultValue: defaultDviDriver)
+        // A compiler named with an option must exist. One from the environment or the default may be replaced by a
+        // directive, and a DVI driver may not be needed: the converter looks for it when it is to be run.
+        let latexPath = UtilityC.getPath(latex.programPath)
+        if latexPath == nil && latexSource == .option {
             controller.showNotFoundError(latex.programName)
             UtilityC.suggestLatexOption()
-            throw Tex2imgCLIError.failed
-        }
-        guard let dviDriverPath = UtilityC.getPath(dviDriver.programPath) else {
-            controller.showNotFoundError(dviDriver.programName)
             throw Tex2imgCLIError.failed
         }
         guard let gsPath = UtilityC.getPath(gs.programPath) else {
@@ -395,9 +402,14 @@ struct Tex2imgCommand: ParsableCommand {
         guard let outputFilePath = Utility.getFullPath(outputFile) else { throw Tex2imgCLIError.failed }
 
         var profile: Profile = [:]
-        profile[LatexPathKey] = latexPath.appendingStringSeparatedBySpace(latex.argumentsString)
-        profile[DviDriverPathKey] = dviDriverPath.appendingStringSeparatedBySpace(dviDriver.argumentsString)
-        profile[GsPathKey] = gsPath.appendingStringSeparatedBySpace(gs.argumentsString)
+        // The path found is written as one word of the command (it may have a space); a program not found is kept
+        // as it was given.
+        profile[LatexPathKey] = latexPath.map { $0.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(latex.argumentsString) } ?? latex
+        // The DVI driver is kept as it was given: it is looked for when it is checked or a DVI file needs it.
+        profile[DviDriverPathKey] = dviDriver
+        profile[LatexSourceKey] = latexSource.rawValue
+        profile[DviDriverSourceKey] = dviDriverSource.rawValue
+        profile[GsPathKey] = gsPath.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(gs.argumentsString)
         profile[EpstopdfPathKey] = epstopdfPath
         profile[MudrawPathKey] = mudrawPath
         profile[PdftopsPathKey] = pdftopsPath
@@ -486,6 +498,15 @@ struct Tex2imgCommand: ParsableCommand {
         // Converter holds the controller weakly; it must live until the conversion has finished.
         let success = withExtendedLifetime(controller) { converter.compileAndConvert(withInputPath: inputFile) }
         return success ? Int32(ExitStatus.succeeded.rawValue) : Int32(ExitStatus.failed.rawValue)
+    }
+
+    /// A command from its option, else from its environment variable (an empty value counts as not set), else the
+    /// default.
+    static func command(option: String?, environmentVariable: String, defaultValue: String,
+                        environment: [String: String] = ProcessInfo.processInfo.environment) -> (String, CommandSource) {
+        if let option { return (option, .option) }
+        if let value = environment[environmentVariable], !value.isEmpty { return (value, .environment) }
+        return (defaultValue, .fixedDefault)
     }
 
     private func resolveKanjiEncoding() throws -> String {
@@ -728,12 +749,14 @@ private func printUsage() {
     print("               (*extension: eps/pdf/svg/svgz/jpg/png/gif/tiff/bmp)")
     print("")
     print("Conversion Settings:")
-    print("  --latex      COMPILER      : set the LaTeX compiler (default: platex)")
+    print("  --latex      COMPILER      : set the LaTeX compiler (default: pdflatex, or $TEX2IMG_LATEX if set)")
     print("   *synonym: --compiler")
     print("  --kanji      ENCODING      : set the Japanese encoding (no|utf8|sjis|jis|euc) (default: no)")
+    print("                               (*passed to the compiler of --latex or $TEX2IMG_LATEX, as before;")
+    print("                                 not passed to the default pdflatex; see \"Choosing the compiler\")")
     print("  --[no-]guess-compile       : disable/enable guessing the appropriate number of compilation (default: enabled)")
     print("  --num        NUMBER        : set the (maximal) number of compilation")
-    print("  --dvidriver  DRIVER        : set the DVI driver    (default: dvipdfmx)")
+    print("  --dvidriver  DRIVER        : set the DVI driver    (default: dvipdfmx, or $TEX2IMG_DVIDRIVER if set)")
     print("   *synonym: --dviware, --dvipdfmx")
     print("  --gs         GS            : set ghostscript (default: gs)")
     print("  --[no-]ignore-errors       : disable/enable ignoring nonfatal errors (default: disabled)")
@@ -790,6 +813,40 @@ private func printUsage() {
     print("  --[no-]embed-source        : disable/enable embedding of the source in products (default: enabled)")
     print("  --[no-]copy-to-clipboard   : disable/enable copying products to the clipboard (default: disabled)")
     print("")
+    print("Choosing the compiler:")
+    print("  The LaTeX compiler and the DVI driver are chosen in this order (each one on its own):")
+    print("    1. --latex (--compiler) / --dvidriver (--dviware, --dvipdfmx)")
+    print("    2. a directive at the beginning of the source (TeX input only)")
+    print("    3. the environment variable TEX2IMG_LATEX / TEX2IMG_DVIDRIVER (an empty value is ignored)")
+    print("    4. the default: pdflatex / dvipdfmx")
+    print("  The environment variables take what the options take, arguments included:")
+    print("      export TEX2IMG_LATEX=uplatex")
+    print("      export TEX2IMG_LATEX='uplatex -shell-escape'")
+    print("      export TEX2IMG_DVIDRIVER='dvipdfmx -vv'")
+    print("  Earlier versions (up to 4.0) used platex as the default. To compile as before:")
+    print("      export TEX2IMG_LATEX=platex")
+    print("    This applies to a source without a directive; to win over a directive, use --latex platex.")
+    print("  Directives: the lines that begin with \"%\" at the top of the source are read, up to an empty line or")
+    print("  another line:")
+    print("      % LaTeX compiler: NAME      (NAME: latex, pdflatex, platex, uplatex, lualatex, xelatex)")
+    print("      % !TEX program = NAME       (also \"% !TEX TS-program = NAME\"; \"% LaTeX compiler:\" comes first)")
+    print("      % DVI driver: NAME          (NAME: dvipdfmx, dvips)")
+    print("    Other names are ignored, with a message. A directive is not followed when its option is given.")
+    print("    Unlike TeXShop, which looks for \"% !TEX\" lines in the first 20 lines of a file, also after an empty")
+    print("    line or other lines, TeX2img stops at the first line that does not begin with \"%\".")
+    print("    The program is looked for in the folder of the compiler (or DVI driver) that would be used otherwise,")
+    print("    then in /Library/TeX/texbin, and run without the arguments of that compiler (or DVI driver):")
+    print("      --latex 'uplatex -synctex=1'           : the directive is not read; uplatex -synctex=1 compiles")
+    print("      TEX2IMG_LATEX='uplatex -synctex=1' and \"% LaTeX compiler: uplatex\"")
+    print("                                             : the same name; uplatex -synctex=1 compiles")
+    print("      TEX2IMG_LATEX='uplatex -synctex=1' and \"% LaTeX compiler: lualatex\"")
+    print("                                             : lualatex compiles, without -synctex=1")
+    print("    With a directive that is followed (for the compiler or the DVI driver, even with the same name), the DVI")
+    print("    driver is looked for only when the compiler has made a DVI file; without one, a DVI driver from an option or")
+    print("    the environment is checked before compiling.")
+    print("    When a directive changes the compiler, -kanji is given to it only if it is platex or uplatex.")
+    print("  The output tells where the compiler and the DVI driver were taken from.")
+    print("")
     print("Other Options:")
     print("  --[no-]quiet               : disable/enable quiet mode (default: disabled)")
     print("  --version                  : display version info")
@@ -806,17 +863,13 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
     let outputFilePath = profile.stringForKey(OutputFileKey) ?? ""
     print("Output file: \(outputFilePath)")
 
-    let latex = profile.stringForKey(LatexPathKey) ?? ""
-    let encoding = profile.stringForKey(EncodingKey) ?? PTEX_ENCODING_NONE
-    let kanjiSuffix: String
-    if encoding == PTEX_ENCODING_NONE {
-        kanjiSuffix = ""
-    } else {
-        kanjiSuffix = " -kanji=\(encoding)"
+    // The compiler and the DVI driver are told once the directives of the source have been read (TeX input):
+    // "TeX2img: LaTeX compiler: ..." and "TeX2img: DVI driver: ...".
+    let inputExtension = inputFilePath.pathExtension.lowercased()
+    let compiles = !["pdf", "ps", "eps"].contains(inputExtension)
+    if !compiles {
+        print("LaTeX compiler: not used (\(inputExtension.uppercased()) input)")
     }
-
-    let latexPath = UtilityC.getPath(latex.programName) ?? ""
-    print("LaTeX compiler: \(latexPath)\(kanjiSuffix) \(latex.argumentsString)")
 
     print("Auto detection of the number of compilation: ", terminator: "")
     if profile.boolForKey(GuessCompilationKey) {
@@ -827,12 +880,8 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
         print("The number of compilation: \(profile.integerForKey(NumberOfCompilationKey))")
     }
 
-    let dviDriver = profile.stringForKey(DviDriverPathKey) ?? ""
-    let dviDriverPath = UtilityC.getPath(dviDriver.programName) ?? ""
-    print("DVI Driver: \(dviDriverPath) \(dviDriver.argumentsString)")
-
     let gs = profile.stringForKey(GsPathKey) ?? ""
-    let gsPath = UtilityC.getPath(gs.programName) ?? ""
+    let gsPath = UtilityC.getPath(gs.programPath) ?? ""
     print("Ghostscript: \(gsPath) \(gs.argumentsString)")
 
     let epstopdfPath = UtilityC.getPath(profile.stringForKey(EpstopdfPathKey) ?? "") ?? "NOT FOUND"

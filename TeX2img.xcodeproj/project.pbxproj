@@ -66,6 +66,8 @@
 		34867AC91B7B4804002AD2CF /* NSColorWell-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34867AC81B7B4804002AD2CF /* NSColorWell-Extension.swift */; };
 		348BBF961B795AB900EDE00C /* NSColor-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348BBF951B795AB900EDE00C /* NSColor-Extension.swift */; };
 		349276B01BFA19FB00C0BD99 /* NSColor-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348BBF951B795AB900EDE00C /* NSColor-Extension.swift */; };
+		99D1EC7B2F0A000100A1B2C3 /* CompileDirectives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D1EC7A2F0A000100A1B2C3 /* CompileDirectives.swift */; };
+		99D1EC7C2F0A000100A1B2C3 /* CompileDirectives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D1EC7A2F0A000100A1B2C3 /* CompileDirectives.swift */; };
 		34A5C63B251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */; };
 		34A5C63C251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */; };
 		34A5C64D251B54A800FCF7BA /* ControllerG-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C64C251B54A800FCF7BA /* ControllerG-Extension.swift */; };
@@ -218,6 +220,7 @@
 		34867AC81B7B4804002AD2CF /* NSColorWell-Extension.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "NSColorWell-Extension.swift"; sourceTree = "<group>"; };
 		348BBF951B795AB900EDE00C /* NSColor-Extension.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "NSColor-Extension.swift"; sourceTree = "<group>"; };
 		34A5C638251B170A00FCF7BA /* Bridging-Header-G.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header-G.h"; sourceTree = "<group>"; };
+		99D1EC7A2F0A000100A1B2C3 /* CompileDirectives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompileDirectives.swift; sourceTree = "<group>"; };
 		34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Converter-BoundingBox.swift"; sourceTree = "<group>"; };
 		34A5C64C251B54A800FCF7BA /* ControllerG-Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ControllerG-Extension.swift"; sourceTree = "<group>"; };
 		34A5C6FF251B700000FCF7BA /* NSArray-Extension.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "NSArray-Extension.swift"; sourceTree = "<group>"; };
@@ -474,6 +477,7 @@
 				34A5C71F251B700000FCF7BE /* Converter.swift */,
 				34A95CB1E7D04F2A9C3E00F1 /* AutoPasteScript.swift */,
 				7C3E51A0B1D24F6A8E9000F1 /* PrivacyPermission.swift */,
+				99D1EC7A2F0A000100A1B2C3 /* CompileDirectives.swift */,
 				34A5C63A251B170B00FCF7BA /* Converter-BoundingBox.swift */,
 			);
 			path = Converter;
@@ -747,6 +751,7 @@
 				34BFF6D41B9F1A9F00E8DE77 /* PDFDocument-Extension.swift in Sources */,
 				348659072526458600B8B190 /* Pipe-Extension.swift in Sources */,
 				340F4D61252C086000FA56D7 /* Data-Extension.swift in Sources */,
+				99D1EC7C2F0A000100A1B2C3 /* CompileDirectives.swift in Sources */,
 				34A5C63C251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */,
 				348658FC2526421000B8B190 /* PDFPage-Extension.swift in Sources */,
 				34865902252643BE00B8B190 /* NSIndexSet-Extension.swift in Sources */,
@@ -798,6 +803,7 @@
 				34865920252659A600B8B190 /* MyATSTypesetter.swift in Sources */,
 				348659062526458600B8B190 /* Pipe-Extension.swift in Sources */,
 				340F4D63252C086A00FA56D7 /* Data-Extension.swift in Sources */,
+				99D1EC7B2F0A000100A1B2C3 /* CompileDirectives.swift in Sources */,
 				34A5C63B251B170B00FCF7BA /* Converter-BoundingBox.swift in Sources */,
 				3402125A2534AF36002D1545 /* NSWindow-Extension.swift in Sources */,
 				3408DF47252F47B1002A9D9F /* LosslessStringConvertible.swift in Sources */,

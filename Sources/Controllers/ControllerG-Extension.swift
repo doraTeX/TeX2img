@@ -11,10 +11,12 @@ enum EnginePathDiscovery {
         /// (TeXShop 6.00).
         var release: String = ""
         var dev: Bool = false
+        /// What the first launch found out about this path (the files of the template it lacks), shown after it.
+        var note: String = ""
         var label: String {
             let name = release.isEmpty ? (year > 0 ? "TeX Live \(year)" : "") : release
             let description = [name, version].filter { !$0.isEmpty }.joined(separator: " ")
-            return "\(description.isEmpty ? "?" : description) — \(path)"
+            return "\(description.isEmpty ? "?" : description) — \(path)" + (note.isEmpty ? "" : " — \(note)")
         }
     }
 
@@ -108,10 +110,19 @@ enum EnginePathDiscovery {
 
     // Never invoke a shell; bound runtime and output even for broken/custom executables.
     static func versionOutput(_ path: String, timeout: TimeInterval = 2) -> String? {
+        guard let result = boundedOutput(path, arguments: ["--version"], timeout: timeout),
+              !result.timedOut, !result.tooLong, result.status == 0 else { return nil }
+        return result.output
+    }
+
+    /// Runs a program without a shell for at most `timeout` seconds and reads at most 64 KiB of its standard output;
+    /// nil when it cannot be started.
+    static func boundedOutput(_ path: String, arguments: [String], timeout: TimeInterval)
+        -> (output: String?, status: Int32, timedOut: Bool, tooLong: Bool)? {
         let task = Process()
         let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: path)
-        task.arguments = ["--version"]
+        task.arguments = arguments
         task.standardInput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         task.standardOutput = pipe
@@ -129,26 +140,30 @@ enum EnginePathDiscovery {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var failed = false
+        var timedOut = false
+        var tooLong = false
         repeat {
             let exited = !task.isRunning
             while true {
                 let count = read(fd, &buffer, buffer.count)
                 if count <= 0 { break }
-                if data.count + count > 65536 || ProcessInfo.processInfo.systemUptime > deadline {
-                    failed = true
+                if ProcessInfo.processInfo.systemUptime > deadline {
+                    timedOut = true
+                    break
+                }
+                if data.count + count > 65536 {
+                    tooLong = true
                     break
                 }
                 data.append(contentsOf: buffer.prefix(count))
             }
-            if ProcessInfo.processInfo.systemUptime > deadline { failed = true }
-            if failed || exited { break }
+            if ProcessInfo.processInfo.systemUptime > deadline { timedOut = true }
+            if timedOut || tooLong || exited { break }
             Thread.sleep(forTimeInterval: 0.01)
         } while true
         if task.isRunning { kill(task.processIdentifier, SIGKILL) }
         task.waitUntilExit()
-        guard !failed, task.terminationStatus == 0 else { return nil }
-        return String(data: data, encoding: .utf8)
+        return (String(data: data, encoding: .utf8), task.terminationStatus, timedOut, tooLong)
     }
 
     static func capture(_ pattern: String, in text: String) -> String {
@@ -158,7 +173,11 @@ enum EnginePathDiscovery {
         return String(text[range])
     }
 
-    static func candidates(program: String, paths: [String], currentDirectory: String = "") -> [Candidate] {
+    /// - Parameter accepts: whether a path may be a candidate, asked of every executable path before the paths of one
+    ///   file are taken as one (the first launch's check of the template's files), so that a path that is not
+    ///   accepted leaves the place to another path of the same file.
+    static func candidates(program: String, paths: [String], currentDirectory: String = "",
+                           accepts: ((String) -> Bool)? = nil) -> [Candidate] {
         guard !program.isEmpty, !program.contains("/") else { return [] }
         var seen = Set<String>()
         var matches: [(Int, Candidate)] = []
@@ -167,7 +186,9 @@ enum EnginePathDiscovery {
             let path = (directory as NSString).appendingPathComponent(program)
             guard isExecutable(path) else { continue }
             let identity = (path as NSString).resolvingSymlinksInPath
-            guard !seen.contains(identity), let output = versionOutput(path) else { continue }
+            if let accepts, !accepts(path) { continue }
+            guard !seen.contains(identity) else { continue }
+            guard let output = versionOutput(path) else { continue }
             seen.insert(identity)
             let release = program == "gs" ? nil : release(inBanner: output)
             let version = program == "gs" ? capture(#"^\s*([0-9]+(?:\.[0-9]+)+)"#, in: output)
@@ -184,5 +205,92 @@ enum EnginePathDiscovery {
             let order = a.1.version.compare(b.1.version, options: .numeric)
             return order == .orderedSame ? a.0 < b.0 : order == .orderedDescending
         }.map { $0.1 }
+    }
+}
+
+/// The first launch's choice of the programs (C2-1): the targets of the automatic detection tried in order, each
+/// engine found taken only when kpsewhich next to it finds every file that the target's template reads.
+enum FirstLaunchTemplates {
+    /// The tags of the targets in the pop-up of Settings, in the order they are tried: for Japanese (the first
+    /// preferred language's code is "ja"), upLaTeX first; otherwise pdfLaTeX first.
+    static func targetTags(preferredLanguages: [String] = Locale.preferredLanguages) -> [Int] {
+        let code = preferredLanguages.first?.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() }
+        return code == "ja" ? [3, 2, 5, 4, 1, 6] : [1, 6]
+    }
+
+    /// The files that each template reads directly (its \documentclass and \usepackage), but xcolor where the
+    /// template reads it only when it is there (alternativeFiles). Tests check this against the templates.
+    static let requiredFiles: [String: [String]] = [
+        "pdfLaTeX": ["article.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty"],
+        "pLaTeX + dvipdfmx": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+        "upLaTeX + dvipdfmx": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+        "XeLaTeX (Japanese)": ["bxjsarticle.cls", "zxjatype.sty", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+        "LuaLaTeX (Japanese)": ["jlreq.cls", "luatexja-preset.sty", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+        "LaTeX + dvips + gs": ["article.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty"],
+        "pLaTeX + dvips + gs": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+        "upLaTeX + dvips + gs": ["jsarticle.cls", "amsmath.sty", "amssymb.sty", "graphicx.sty", "xcolor.sty"],
+    ]
+
+    /// The files of which a template reads one: \IfFileExists{xcolor.sty}{\usepackage{xcolor}}{\usepackage{color}}.
+    static let alternativeFiles: [String: [[String]]] = [
+        "pdfLaTeX": [["xcolor.sty", "color.sty"]],
+        "LaTeX + dvips + gs": [["xcolor.sty", "color.sty"]],
+    ]
+
+    enum Check: Equatable {
+        case passed
+        case missing([String])
+        case noKpsewhich
+        case timedOut
+        case failed
+    }
+
+    static let kpsewhichTimeout: TimeInterval = 2
+
+    /// The kpsewhich for an engine's path: the one in the same folder, else the one in the folder of its real file.
+    static func kpsewhichPath(forEngine path: String) -> String? {
+        let besides = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent("kpsewhich")
+        if EnginePathDiscovery.isExecutable(besides) { return besides }
+        let real = (path as NSString).resolvingSymlinksInPath
+        let underReal = ((real as NSString).deletingLastPathComponent as NSString).appendingPathComponent("kpsewhich")
+        return EnginePathDiscovery.isExecutable(underReal) ? underReal : nil
+    }
+
+    /// Asks kpsewhich, once, for all the files at a time, as the engine finds them (-progname): every file of files,
+    /// and one file at least of each group of alternatives.
+    static func check(engine path: String, files: [String], alternatives: [[String]] = [],
+                      timeout: TimeInterval = kpsewhichTimeout) -> Check {
+        guard let kpsewhich = kpsewhichPath(forEngine: path) else { return .noKpsewhich }
+        let progname = (path as NSString).lastPathComponent
+        let asked = files + alternatives.flatMap { $0 }.filter { !files.contains($0) }
+        guard let result = EnginePathDiscovery.boundedOutput(kpsewhich, arguments: ["-progname=\(progname)"] + asked,
+                                                             timeout: timeout) else { return .failed }
+        if result.timedOut { return .timedOut }
+        guard !result.tooLong, let output = result.output else { return .failed }
+        let found = Set(output.components(separatedBy: .newlines).filter { !$0.isEmpty }.map { ($0 as NSString).lastPathComponent })
+        let missing = files.filter { !found.contains($0) }
+            + alternatives.filter { !$0.contains(where: found.contains) }.map { $0.joined(separator: "/") }
+        return missing.isEmpty ? .passed : .missing(missing)
+    }
+
+    /// What the window shows after a path that did not pass.
+    static func note(for check: Check, japanese: Bool) -> String {
+        switch check {
+        case .passed: return ""
+        case .missing(let files):
+            return japanese ? "\(files.joined(separator: "・"))がありません" : "\(files.joined(separator: ", ")) not found"
+        case .noKpsewhich: return japanese ? "確認できません（kpsewhichがありません）" : "cannot be checked (no kpsewhich)"
+        case .timedOut: return japanese ? "確認できません（時間切れ）" : "cannot be checked (timed out)"
+        case .failed: return japanese ? "確認できません" : "cannot be checked"
+        }
+    }
+
+    /// The engine and the DVI driver of a target, from its title ("upLaTeX + dvipdfmx" → uplatex, dvipdfmx); the
+    /// driver is nil for an engine that makes PDF.
+    static func programs(ofTarget title: String) -> (engine: String, dviDriver: String?) {
+        let engine = title.lowercased().components(separatedBy: " ").first ?? ""
+        if title.contains("dvips") { return (engine, "dvips") }
+        if title.contains("dvipdfmx") { return (engine, "dvipdfmx") }
+        return (engine, nil)
     }
 }

@@ -330,3 +330,10 @@
 "Fullwidth Letters and Symbols" = "Fullwidth";
 "Fullwidth Letters and Symbols Background" = "Fullwidth (background)";
 "Choose the path of each program to use." = "Choose the path of each program to use.";
+"directiveCompilerErrorMsg" = "The LaTeX compiler %1$@ that a directive at the beginning of the source names cannot be used.\n%2$@\nInstall it in the folder of the LaTeX compiler in Settings or in /Library/TeX/texbin, or change the directive.";
+"directiveDriverErrorMsg" = "The DVI driver %1$@ that a directive at the beginning of the source names cannot be used.\n%2$@\nInstall it in the folder of the DVI driver in Settings or in /Library/TeX/texbin, or change the directive.";
+"directiveReasonFolderInside" = "%1$@ is in %2$@.";
+"directiveReasonNotExecutable" = "%@ is not an executable file.";
+"directiveReasonLeadsInside" = "%1$@ leads to %2$@, which is in %3$@.";
+"directiveReasonNotIn" = "%1$@ is not in %2$@.";
+"directiveReasonFolderSeparator" = " or ";

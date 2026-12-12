@@ -26,20 +26,61 @@ extension String {
         (self as NSString).expandingTildeInPath
     }
 
+    /// The program of a command line as the shell reads its first word: up to the matching quote when the command
+    /// begins with " or ' (inside double quotes, a backslash before \\, ", $ or ` is taken away, as the shell does), and
+    /// otherwise up to the first space or tab. A quote that is not closed gives no program (an empty string).
     var programPath: String {
-        components(separatedBy: " ").first ?? ""
+        splitCommand().program
     }
 
     var programName: String {
         programPath.lastPathComponent
     }
 
+    /// What follows the program (programPath) in a command line, without the one space or tab that separates them.
     var argumentsString: String {
-        var components = self.components(separatedBy: " ")
-        if !components.isEmpty {
-            components.removeFirst()
+        splitCommand().arguments
+    }
+
+    private func splitCommand() -> (program: String, arguments: String) {
+        let scalars = Array(unicodeScalars)
+        func rest(from index: Int) -> String {
+            var start = index
+            if start < scalars.count, scalars[start] == " " || scalars[start] == "\t" { start += 1 }
+            var result = ""
+            result.unicodeScalars.append(contentsOf: scalars[min(start, scalars.count)...])
+            return result
         }
-        return components.joined(separator: " ")
+        guard let first = scalars.first, first == "\"" || first == "'" else {
+            let end = scalars.firstIndex { $0 == " " || $0 == "\t" } ?? scalars.count
+            var program = ""
+            program.unicodeScalars.append(contentsOf: scalars[..<end])
+            return (program, rest(from: end))
+        }
+        var program = ""
+        var index = 1
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar == first {
+                return (program, rest(from: index + 1))
+            }
+            if first == "\"", scalar == "\\", index + 1 < scalars.count, "\\\"$`".unicodeScalars.contains(scalars[index + 1]) {
+                program.unicodeScalars.append(scalars[index + 1])
+                index += 2
+                continue
+            }
+            program.unicodeScalars.append(scalar)
+            index += 1
+        }
+        return ("", "")
+    }
+
+    /// The path as one word of a command line: in double quotes when it has a character that the shell would read
+    /// otherwise (a space, a quote, $ and the like); characters outside ASCII are taken as they are.
+    func quotingCommandPathIfNeeded() -> String {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._+-@%,:=")
+        let needsQuotes = unicodeScalars.contains { $0.isASCII && !plain.contains($0) }
+        return needsQuotes ? quotingWithDoubleQuotations() : self
     }
 
     func appendingPathComponent(_ component: String) -> String {

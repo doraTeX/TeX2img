@@ -29,7 +29,7 @@ def extract_method(source, marker):
 
 controller = ROOT / 'Sources/Controllers/ControllerG.swift'
 methods = '\n'.join(extract_method(controller, marker) for marker in (
-    'func execCommand(_ command: String,', 'private func stopTracking(', 'func exitCurrentThreadIfTaskKilled(',
+    'func execCommand(_ command: String,', 'private func runCommand(', 'private func stopTracking(', 'func exitCurrentThreadIfTaskKilled(',
     'private func takeRunningCommand(', '@IBAction func abortCompilation(', 'private func beginTracking('))
 
 MAIN = r'''

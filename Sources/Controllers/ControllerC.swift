@@ -1,6 +1,10 @@
 import Foundation
 
 class ControllerC: NSObject, OutputController {
+    /// The folder in which tex2img was started: programs are looked for on PATH from there, as the options are read,
+    /// also after the conversion has moved to its working folder.
+    private let launchDirectory = FileManager.default.currentDirectoryPath
+
     var mudrawPath = "mudraw"
     private static let runningTaskLock = NSLock()
     private static var runningTask: Process?
@@ -57,20 +61,74 @@ class ControllerC: NSObject, OutputController {
                            atDirectory path: String,
                            withArguments arguments: [String],
                            quiet: Bool) -> Bool {
-        FileManager.default.changeCurrentDirectoryPath(path)
-
         var cmdline = command + " "
         for argument in arguments {
             cmdline += argument + " "
         }
         cmdline += "2>&1"
-        appendOutputAndScroll(String(format: "$ %@\n", cmdline), quiet: quiet)
+        return runCommand(executable: "/bin/sh", arguments: ["-c", cmdline], environment: nil, display: cmdline,
+                          atDirectory: path, outputEncoding: outputEncoding, quiet: quiet)
+    }
+
+    func execProgram(_ executablePath: String,
+                     atDirectory path: String,
+                     withArguments arguments: [String],
+                     environment: [String: String],
+                     outputKanji: String?,
+                     quiet: Bool) -> Bool {
+        let display = ([executablePath] + arguments).map { $0.quotingCommandPathIfNeeded() }.joined(separator: " ")
+        let encoding = outputKanji.map { ConsoleOutputDecoder.encoding(forKanji: $0) } ?? outputEncoding
+        return runCommand(executable: executablePath, arguments: arguments, environment: environment, display: display,
+                          atDirectory: path, outputEncoding: encoding, quiet: quiet)
+    }
+
+    func shellEnvironment(_ commands: String, atDirectory path: String, quiet: Bool) -> [String: String]? {
+        let task = Process()
+        let pipe = Pipe()
+        let errorPipe = Pipe()
+        task.currentDirectoryURL = URL(fileURLWithPath: path)
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", commands + "/usr/bin/env -0"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = errorPipe
+        guard Self.launch(task) else { return nil }
+        // Read at the same time: either pipe could fill up while the other is read.
+        var errorData = Data()
+        let errorReading = DispatchGroup()
+        errorReading.enter()
+        DispatchQueue.global().async {
+            errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            errorReading.leave()
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        errorReading.wait()
+        task.waitUntilExit()
+        Self.setRunningTask(nil)
+        if let message = String(data: errorData, encoding: .utf8), !message.isEmpty {
+            appendOutputAndScroll(message, quiet: quiet)
+        }
+        guard task.terminationStatus == 0 else { return nil }
+        return Utility.environment(fromNullSeparated: data)
+    }
+
+    private func runCommand(executable: String,
+                            arguments: [String],
+                            environment: [String: String]?,
+                            display: String,
+                            atDirectory path: String,
+                            outputEncoding: String.Encoding,
+                            quiet: Bool) -> Bool {
+        FileManager.default.changeCurrentDirectoryPath(path)
+
+        appendOutputAndScroll(String(format: "$ %@\n", display), quiet: quiet)
 
         let task = Process()
         let pipe = Pipe()
         task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", cmdline]
+        task.executableURL = URL(fileURLWithPath: executable)
+        task.arguments = arguments
+        if let environment { task.environment = environment }
         task.standardOutput = pipe
         task.standardError = pipe
 
@@ -104,15 +162,14 @@ class ControllerC: NSObject, OutputController {
     }
 
     func latexExists(atPath latexPath: String,
-                           dviDriverPath: String,
+                           dviDriverPath: String?,
                            gsPath: String) -> Bool {
         if !UtilityC.checkWhich(latexPath) {
-            showNotFoundError(latexPath.programName)
+            showNotFoundError(latexPath.lastPathComponent)
             UtilityC.suggestLatexOption()
             return false
         }
-        if !UtilityC.checkWhich(dviDriverPath) {
-            showNotFoundError(dviDriverPath.programName)
+        if let dviDriverPath, !dviDriverExists(atPath: dviDriverPath) {
             return false
         }
         if !UtilityC.checkWhich(gsPath) {
@@ -120,6 +177,49 @@ class ControllerC: NSObject, OutputController {
             return false
         }
         return true
+    }
+
+    func dviDriverExists(atPath dviDriverPath: String) -> Bool {
+        // Looked for as when it is run (resolvedCommand): from the folder where tex2img was started.
+        if pathFromLaunchDirectory(dviDriverPath) == nil {
+            showNotFoundError(dviDriverPath.lastPathComponent)
+            UtilityC.printStdErr("Specify the DVI driver with --dvidriver or $\(CommandSource.dviDriverEnvironmentVariable), or use a LaTeX compiler that makes PDF files.\n")
+            return false
+        }
+        return true
+    }
+
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [DirectedProgramResolver.Reason]) {
+        let role = kind == .compiler ? "LaTeX compiler" : "DVI driver"
+        let option = kind == .compiler ? "--latex" : "--dvidriver"
+        UtilityC.printStdErr("tex2img: [Error] The \(role) \(name) that a directive at the beginning of the source names cannot be used: "
+                             + reasons.map(\.description).joined(separator: "; ") + ".\nInstall it, or specify the \(role) with \(option).\n")
+    }
+
+    /// The program found on PATH (or the path given) from the folder where tex2img was started, as an absolute path
+    /// of an executable file; nil when there is none.
+    private func pathFromLaunchDirectory(_ program: String) -> String? {
+        guard let found = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
+        // A relative folder of PATH gives a path from the folder where tex2img was started.
+        let path = found.hasPrefix("/") ? found
+            : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
+    /// The command with its program found from the folder where tex2img was started; as it is when not found (it is
+    /// then not run: dviDriverExists looks for it in the same way).
+    func resolvedCommand(_ command: String) -> String {
+        guard let path = pathFromLaunchDirectory(command.programPath) else { return command }
+        return path.quotingCommandPathIfNeeded().appendingStringSeparatedBySpace(command.argumentsString)
+    }
+
+    func showDefaultCompilerHint() {
+        UtilityC.printStdErr("""
+            tex2img: The LaTeX compiler was the default, pdflatex. For another compiler, write a directive such as \
+            "% LaTeX compiler: platex" at the beginning of the source, set $\(CommandSource.latexEnvironmentVariable) \
+            (export \(CommandSource.latexEnvironmentVariable)=platex), or use --latex. See tex2img --help.
+
+            """)
     }
 
     func epstopdfExists() -> Bool {
