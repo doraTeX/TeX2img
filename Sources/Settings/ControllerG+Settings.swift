@@ -78,11 +78,16 @@ extension ControllerG {
         (loopCountTextField, loopCountStepper) = numberPair(label("Loop count"), min: 0, max: 9999)
         let delayRow = SettingsUI.row(label("Delay between frames"), SettingsUI.numberAccessory(field: delayTextField, stepper: delayStepper, unit: label("sec")), indent: 1)
         let loopRow = SettingsUI.row(label("Loop count"), note: label("0 = forever"), SettingsUI.numberAccessory(field: loopCountTextField, stepper: loopCountStepper, unit: nil), indent: 1)
+        // The level scales vector images too, margins included (bitmaps: their pixels): above the margins, not under the
+        // bitmap images. Words for its other uses still find it.
+        let resolutionLevelRow = SettingsUI.row(label("Resolution level"), note: "1–100",
+                                                SettingsUI.numberAccessory(field: resolutionTextField, stepper: resolutionStepper, unit: nil))
+        resolutionLevelRow.searchKeywords = label("Resolution level keywords")
         let image = SettingsUI.pane(header: header("Image"), groups: [
+            SettingsUI.group(label("Scale"), [resolutionLevelRow]),
             SettingsUI.group(label("Margins"), marginRows),
             SettingsUI.group(label("Page Size"), [SettingsUI.row(label("Keep the original page size"), keepPageSizeCheckBox), pageBoxRow]),
             SettingsUI.group(label("Bitmap Images"), [
-                SettingsUI.row(label("Resolution level"), note: "1–100", SettingsUI.numberAccessory(field: resolutionTextField, stepper: resolutionStepper, unit: nil)),
                 SettingsUI.row(label("Resolution"), SettingsUI.numberAccessory(field: dpiTextField, stepper: dpiStepper, unit: "dpi")),
             ]),
             SettingsUI.group(label("Background"), [

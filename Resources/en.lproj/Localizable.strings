@@ -132,6 +132,7 @@
 "Presets" = "Presets";
 "Saved presets" = "Saved presets";
 "Presets…" = "Presets…";
+"Scale" = "Scale";
 "Margins" = "Margins";
 "Unit" = "Unit";
 "Top" = "Top";
@@ -142,6 +143,7 @@
 "Keep the original page size" = "Keep the original page size";
 "Page box" = "Page box";
 "Bitmap Images" = "Bitmap Images";
+"Resolution level keywords" = "Zoom Enlarge Size Bitmap Vector";
 "Resolution level" = "Resolution level";
 "Resolution" = "Resolution";
 "Background" = "Background";

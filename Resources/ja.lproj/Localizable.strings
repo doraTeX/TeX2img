@@ -132,6 +132,7 @@
 "Presets" = "プリセット";
 "Saved presets" = "保存したプリセット";
 "Presets…" = "プリセット…";
+"Scale" = "倍率";
 "Margins" = "余白";
 "Unit" = "単位";
 "Top" = "上";
@@ -142,6 +143,7 @@
 "Keep the original page size" = "元のページサイズを維持する";
 "Page box" = "採用するボックス";
 "Bitmap Images" = "ビットマップ画像";
+"Resolution level keywords" = "拡大 縮小 大きさ ビットマップ ベクター";
 "Resolution level" = "解像度レベル";
 "Resolution" = "解像度";
 "Background" = "背景";
