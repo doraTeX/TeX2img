@@ -7,6 +7,36 @@ private let legacyFilenamesType = NSPasteboard.PasteboardType("NSFilenamesPboard
 /// The old name of plain text, under which AppKit asks a text view to paste it.
 private let legacyStringType = NSPasteboard.PasteboardType("NSStringPboardType")
 
+/// The image types that TeXShop inserts with \includegraphics when they are dropped.
+private let dropGraphicsExtensions = ["pdf", "png", "jpeg", "jpg", "tiff", "tif", "eps", "ps"]
+
+/// A dropped file, or the original of a Finder alias, as in TeXShop (the alias itself when it cannot be resolved).
+/// Symbolic links are kept.
+func resolvedDropPath(_ file: String) -> String {
+    let url = URL(fileURLWithPath: file)
+    guard (try? url.resourceValues(forKeys: [.isAliasFileKey]))?.isAliasFile == true,
+          (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,
+          let original = try? URL(resolvingAliasFileAt: url, options: [.withoutUI, .withoutMounting]) else { return file }
+    return original.path
+}
+
+/// The TeX code that TeXShop inserts for dropped files, one line each, but always with absolute paths: TeX2img
+/// typesets in a temporary folder (issue #92).
+func droppedFilesInsertionText(_ files: [String]) -> String {
+    files.map { path -> String in
+        let ext = (path as NSString).pathExtension.lowercased()
+        let base = (path as NSString).deletingPathExtension
+        switch ext {
+        case "cls": return "\\documentclass{\(base)}\n"
+        case "sty": return "\\usepackage{\(base)}\n"
+        case "bib": return "\\bibliography{\(base)}\n"
+        case "bst": return "\\bibliographystyle{\(base)}\n"
+        case _ where dropGraphicsExtensions.contains(ext): return "\\includegraphics[]{\(path)}\n"
+        default: return "\\input{\(path)}\n"
+        }
+    }.joined()
+}
+
 private func localizedString(_ key: String) -> String {
     NSLocalizedString(key, comment: "")
 }
@@ -1034,7 +1064,27 @@ class TeXTextView: NSTextView {
         info.draggingPasteboard.propertyList(forType: legacyFilenamesType) as? [String] ?? []
     }
 
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    /// Whether the Option key is down: files dropped with it are inserted as TeX code (issue #92).
+    var optionKeyIsDown: Bool {
+        NSEvent.modifierFlags.contains(.option)
+    }
+
+    /// The files of a drag that are inserted as TeX code: the Option key is down, this view can be edited, and every
+    /// dragged item is a file (not a folder) that exists. nil when the drag is not such an insertion (issue #92).
+    private func filesToInsert(_ info: any NSDraggingInfo) -> [String]? {
+        guard optionKeyIsDown, isEditable else { return nil }
+        let files = filelist(in: info).map(resolvedDropPath)
+        guard !files.isEmpty,
+              files.allSatisfy({ FileManager.default.fileExists(atPath: $0) && !FileManager.default.isDirectory(atPath: $0) })
+        else { return nil }
+        return files
+    }
+
+    /// What a drop would do without the Option key: restore the source from a PDF of TeX2img, or read one file
+    /// (only in the source view). Decided once, when the drag enters.
+    private var importDragOperation: NSDragOperation = []
+
+    private func importOperation(for sender: any NSDraggingInfo) -> NSDragOperation {
         guard self === controller.sourceTextView else { return [] }
 
         let pboard = sender.draggingPasteboard
@@ -1045,8 +1095,7 @@ class TeXTextView: NSTextView {
                   let page = doc.page(at: 0) else { return [] }
 
             for annotation in page.annotations where Utility.isTeX2imgAnnotation(annotation) {
-                draggingState = true
-                return currentDragOperation
+                return .copy
             }
             return []
         }
@@ -1062,8 +1111,31 @@ class TeXTextView: NSTextView {
         let ext = fileURL.pathExtension
         guard importExtensions.contains(ext) else { return [] }
 
-        draggingState = true
-        return currentDragOperation
+        return .copy
+    }
+
+    /// The operation of the drag as it is now: an insertion while the Option key is down (the insertion point follows
+    /// the mouse, as in TeXShop), otherwise what was decided when the drag entered.
+    private func updateDragOperation(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let operation: NSDragOperation
+        if filesToInsert(sender) != nil {
+            let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+            if selectedRange != NSRange(location: index, length: 0) {
+                setSelectedRange(NSRange(location: index, length: 0))
+            }
+            operation = .copy
+        } else {
+            operation = importDragOperation
+        }
+        if draggingState != !operation.isEmpty {
+            draggingState = !operation.isEmpty
+        }
+        return operation
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        importDragOperation = importOperation(for: sender)
+        return updateDragOperation(sender)
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -1071,10 +1143,22 @@ class TeXTextView: NSTextView {
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        currentDragOperation
+        updateDragOperation(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let files = filesToInsert(sender) {
+            let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+            insertDroppedFiles(files, at: index)
+            return true
+        }
+        // A drop that is no longer an insertion (the Option key released, or a file gone) reads only what a drop
+        // without the Option key would read.
+        guard !importOperation(for: sender).isEmpty else {
+            draggingState = false
+            return false
+        }
+
         let pboard = sender.draggingPasteboard
 
         if pboard.types?.contains(.pdf) == true {
@@ -1086,6 +1170,21 @@ class TeXTextView: NSTextView {
             dropDelegate?.textViewDroppedFile(file)
         }
         return true
+    }
+
+    /// Inserts the TeX code for dropped files at a character index, as one change that one Undo takes back, and puts
+    /// the insertion point after it (issue #92).
+    func insertDroppedFiles(_ files: [String], at index: Int) {
+        let text = droppedFilesInsertionText(files)
+        let range = NSRange(location: min(max(index, 0), string.nsLength), length: 0)
+        window?.makeFirstResponder(self)
+        breakUndoCoalescing()
+        if shouldChangeText(in: range, replacementString: text) {
+            replaceCharacters(in: range, with: text)
+            didChangeText()
+            setSelectedRange(NSRange(location: range.location + text.nsLength, length: 0))
+        }
+        colorizeText()
     }
 
     override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
