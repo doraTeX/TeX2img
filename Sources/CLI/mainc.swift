@@ -69,7 +69,7 @@ struct Tex2imgCommand: ParsableCommand {
 
     // MARK: - Image Settings
 
-    @Option(name: .customLong("resolution"), help: "Resolution level (default: 15)")
+    @Option(name: .customLong("resolution"), help: "Resolution level: 5 is the actual size, RESOLUTION / 5 is the scale (default: 15)")
     var resolution: Float = 15
 
     @Option(name: .customLong("dpi"), help: "DPI for bitmap images (default: 72)")
@@ -747,6 +747,13 @@ private func printUsage() {
     print("")
     print("Image Settings:")
     print("  --resolution RESOLUTION    : set the resolution level (default: 15)")
+    print("                               5 is the actual size, 15 is 3 times as large: the scale is RESOLUTION / 5,")
+    print("                               for vector images (EPS/PDF/SVG/SVGZ) too. Use 5 to make them at their")
+    print("                               actual size, as older versions did. The margins are scaled with the image.")
+    print("                               *EPS/PDF: in bp. SVG/SVGZ: width and height without a unit (CSS px,")
+    print("                                so 1 in SVG is 0.75 bp, at any scale). A scaled PDF does not keep")
+    print("                                forms (fields and their values) of an input PDF. Ghostscript 9.15 or")
+    print("                                later is needed to scale vector images.")
     print("  --dpi        DPI           : set the DPI value for bitmap images (default: 72)")
     print("  --margins    \"VALUE\"       : set the margins (default: \"0 0 0 0\")")
     print("   *VALUE format:")

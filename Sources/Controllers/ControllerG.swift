@@ -671,6 +671,24 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    func showVectorScaleError(_ error: VectorScaleError) {
+        if generationWasAborted() { return }
+        let message: String
+        switch error {
+        case .oldGhostscript:
+            message = NSLocalizedString("oldGhostscriptScaleErrorMsg", comment: "")
+        case .unreadableEPS(let path):
+            message = String(format: NSLocalizedString("unreadableEPSScaleErrorMsg", comment: ""), path)
+        case .unreadableSVG(let path):
+            message = String(format: NSLocalizedString("unreadableSVGScaleErrorMsg", comment: ""), path)
+        case .tooSmallPDF(let path):
+            message = String(format: NSLocalizedString("tooSmallPDFScaleErrorMsg", comment: ""), path)
+        }
+        performOnMainThread {
+            UtilityG.runErrorPanel(message: message)
+        }
+    }
+
     func showPermissionError(_ permission: PrivacyPermission, appName: String?) {
         performOnMainThread(waitUntilDone: false) {
             let message: String
@@ -1712,7 +1730,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
         let annotations = page.annotations
         for annotation in annotations where Utility.isTeX2imgAnnotation(annotation) {
-            let contents = annotation.contents?.replacingOccurrences(of: "\r\n", with: "\n") ?? ""
+            // CR alone too, as in reading a file: Ghostscript (the scaling of a vector image) writes the line breaks
+            // of a note as CR.
+            let contents = annotation.contents?.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") ?? ""
             return contents.substring(from: AnnotationHeader.count)
         }
         return nil

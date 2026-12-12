@@ -418,6 +418,19 @@ check(controller.commandCompletionKeyPopUp.itemArray.map(\.tag) == [ESCAPE_KEY, 
 for query in language == "ja" ? ["無効", "オフ", "なし"] : ["turn off", "disable", "none"] {
     check(hits(query).contains(NSLocalizedString("Command completion key", comment: "")), "searching for \(query) finds the command completion key: \(hits(query))")
 }
+// The resolution level scales vector images too: it stands alone under Scale, above the margins, and the bitmap images
+// keep only the dpi. Words for the scale and for the bitmap images, the old heading in full included, find it.
+let imageEntries = SettingsWindowController.searchEntries(in: settings.category("Image")!.view)
+let levelTitle = NSLocalizedString("Resolution level", comment: "")
+let scaleHeading = NSLocalizedString("Scale", comment: "")
+check(imageEntries.filter { $0.group == scaleHeading }.map(\.title) == [levelTitle], "the resolution level alone under Scale: \(imageEntries.map { ($0.group, $0.title) })")
+check(imageEntries.filter { $0.group == NSLocalizedString("Bitmap Images", comment: "") }.map(\.title) == [NSLocalizedString("Resolution", comment: "")],
+      "only the dpi under the bitmap images")
+let imageHeadings = all(NSTextField.self, in: settings.category("Image")!.view).filter { $0.identifier?.rawValue == "group.heading" }.map(\.stringValue)
+check(imageHeadings.prefix(2) == [scaleHeading, NSLocalizedString("Margins", comment: "")], "Scale comes first, then the margins: \(imageHeadings)")
+for query in (language == "ja" ? ["倍率", "拡大", "ビットマップ", "ベクター"] : ["scale", "zoom", "bitmap", "vector"]) + [NSLocalizedString("Bitmap Images", comment: "")] {
+    check(hits(query).contains(levelTitle), "searching for \(query) finds the resolution level: \(hits(query))")
+}
 // The actions of the list of themes are found, the names of the menus included.
 for query in language == "ja" ? ["ゴミ箱", "Finder", "複製", "書き出す"] : ["Trash", "Finder", "Duplicate", "Export"] {
     check(SettingsWindowController.searchEntries(in: settings.category("Appearance")!.view).contains { entry in

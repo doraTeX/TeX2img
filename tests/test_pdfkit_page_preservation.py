@@ -72,7 +72,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-pdfkit-preserve-') as tmp:
             cases.append((f'rotation-{rotation}',path,['--with-text','--margins','10']))
         for label, input_path, flags in cases:
             output = root/f'{arch}-{label}.pdf'
-            result = subprocess.run(['/usr/bin/arch','-'+arch,str(cli),'--resolution','6',
+            # At the actual size (level 5): other levels scale vector images with Ghostscript (#120), below.
+            result = subprocess.run(['/usr/bin/arch','-'+arch,str(cli),'--resolution','5',
                                      *flags,str(input_path),str(output)],capture_output=True,text=True,timeout=120)
             assert result.returncode == 0, result.stdout+result.stderr
             assert shading_count(output) == expected_shadings, label
@@ -94,6 +95,16 @@ with tempfile.TemporaryDirectory(prefix='tex2img-pdfkit-preserve-') as tmp:
                     assert rendering.returncode==0,rendering.stderr
                     hashes.append(re.findall(r'[0-9a-f]{32}',rendering.stdout+rendering.stderr)[-1])
                 assert hashes[0]==hashes[1],(label,hashes)
+            if label in ('mesh', 'outline'):
+                # Scaled 3 times by Ghostscript's pdfwrite (not PDFKit): the meshes are kept too.
+                scaled = root/f'{arch}-{label}-15.pdf'
+                result = subprocess.run(['/usr/bin/arch','-'+arch,str(cli),'--resolution','15',
+                                         *flags,str(input_path),str(scaled)],capture_output=True,text=True,timeout=120)
+                assert result.returncode == 0, result.stdout+result.stderr
+                assert shading_count(scaled) == expected_shadings, (label, 'scaled')
+                small, large = doc.pages[0].mediabox, PdfReader(scaled).pages[0].mediabox
+                assert abs(float(large.width) - 3*float(small.width)) < 0.01 and \
+                    abs(float(large.height) - 3*float(small.height)) < 0.01, (label, small, large)
             if label=='source':
                 annotations = [item.get_object() for item in doc.pages[0]['/Annots']]
                 notes = [a for a in annotations if a.get('/Contents','').startswith('%%TeX2img Document\n')]
