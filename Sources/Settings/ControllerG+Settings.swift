@@ -63,6 +63,10 @@ extension ControllerG {
                                         ("Left", leftMarginTextField!, leftMarginStepper!), ("Right", rightMarginTextField!, rightMarginStepper!)] {
             marginRows.append(SettingsUI.row(label(title), SettingsUI.numberAccessory(field: field, stepper: stepper, unit: nil)))
         }
+        marginRatioLock = MarginRatioLock(fields: [topMarginTextField, bottomMarginTextField, leftMarginTextField, rightMarginTextField],
+                                          steppers: [topMarginStepper, bottomMarginStepper, leftMarginStepper, rightMarginStepper],
+                                          maximum: 1000, title: label("Keep the ratio of the margins"))
+        marginRows.append(SettingsUI.row(label("Keep the ratio of the margins"), marginRatioLock.button))
         keepPageSizeCheckBox = makeSwitch(changed)
         pageBoxPopUp = SettingsUI.makePopUp([("MediaBox", 0), ("CropBox", 1), ("BleedBox", 2), ("TrimBox", 3), ("ArtBox", 4)])
         let pageBoxRow = SettingsUI.row(label("Page box"), pageBoxPopUp, indent: 1)
@@ -337,6 +341,7 @@ extension ControllerG {
         for (popup, tag) in tags {
             popup?.selectItem(withTag: tag)
         }
+        marginRatioLock?.isLocked = false
         fillColorWell?.color = NSColor(calibratedRed: 1, green: 1, blue: 1, alpha: 1)
     }
 

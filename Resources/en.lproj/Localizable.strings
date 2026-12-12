@@ -134,6 +134,7 @@
 "Bottom" = "Bottom";
 "Left" = "Left";
 "Right" = "Right";
+"Keep the ratio of the margins" = "Keep the ratio of the margins";
 "Page Size" = "Page Size";
 "Keep the original page size" = "Keep the original page size";
 "Page box" = "Page box";

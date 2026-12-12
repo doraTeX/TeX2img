@@ -134,6 +134,7 @@
 "Bottom" = "下";
 "Left" = "左";
 "Right" = "右";
+"Keep the ratio of the margins" = "余白の比を固定する";
 "Page Size" = "ページの大きさ";
 "Keep the original page size" = "元のページサイズを維持する";
 "Page box" = "採用するボックス";
