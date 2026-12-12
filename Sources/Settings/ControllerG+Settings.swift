@@ -79,10 +79,10 @@ extension ControllerG {
         let delayRow = SettingsUI.row(label("Delay between frames"), SettingsUI.numberAccessory(field: delayTextField, stepper: delayStepper, unit: label("sec")), indent: 1)
         let loopRow = SettingsUI.row(label("Loop count"), note: label("0 = forever"), SettingsUI.numberAccessory(field: loopCountTextField, stepper: loopCountStepper, unit: nil), indent: 1)
         // The level scales vector images too, margins included (bitmaps: their pixels): above the margins, not under the
-        // bitmap images. Words for its other uses still find it.
+        // bitmap images. Words for its other uses, and the old heading, still find it.
         let resolutionLevelRow = SettingsUI.row(label("Resolution level"), note: "1–100",
                                                 SettingsUI.numberAccessory(field: resolutionTextField, stepper: resolutionStepper, unit: nil))
-        resolutionLevelRow.searchKeywords = label("Resolution level keywords")
+        resolutionLevelRow.searchKeywords = [label("Resolution level keywords"), label("Bitmap Images")].joined(separator: " ")
         let image = SettingsUI.pane(header: header("Image"), groups: [
             SettingsUI.group(label("Scale"), [resolutionLevelRow]),
             SettingsUI.group(label("Margins"), marginRows),
