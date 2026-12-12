@@ -2478,10 +2478,12 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 alert.informativeText = NSLocalizedString("Choose the path of each program to use.", comment: "")
                 let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 180))
                 var menus: [NSPopUpButton] = []
+                var noteLabels: [CandidateNoteLabel] = []
                 for i in names.indices {
                     let y = CGFloat(2 - i) * 60
                     let label = NSTextField(labelWithString: names[i])
                     label.frame = NSRect(x: 0, y: y + 32, width: 600, height: 20)
+                    label.lineBreakMode = .byTruncatingTail
                     view.addSubview(label)
                     let menu = NSPopUpButton(frame: NSRect(x: 0, y: y, width: 600, height: 30))
                     menu.addItems(withTitles: candidates[i].map(\.label))
@@ -2490,6 +2492,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     if candidates[i].isEmpty {
                         menu.addItem(withTitle: japanese ? "見つかりません" : "Not found")
                         menu.isEnabled = false
+                    }
+                    // When no path passed (the first launch), why the chosen path did not pass is also shown after the
+                    // program's name: the pop-up cuts a long title at its end, where the reason is.
+                    if candidates[i].contains(where: { !$0.note.isEmpty }) {
+                        noteLabels.append(CandidateNoteLabel(label: label, name: names[i], notes: candidates[i].map(\.note), menu: menu))
                     }
                     menus.append(menu)
                     view.addSubview(menu)
@@ -2501,6 +2508,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     // The sheet is still on screen while its completion handler runs: take it away before the
                     // preamble question, or it stays behind that alert until the question is answered.
                     alert.window.orderOut(nil)
+                    // The labels follow their pop-ups until the window is closed.
+                    withExtendedLifetime(noteLabels) {}
                     // Applied or put aside, the first launch's choice is over (after the paths, below).
                     defer { if initial { self?.firstLaunchSearchEnded() } }
                     guard let self, response == .alertFirstButtonReturn,
@@ -2854,5 +2863,29 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     func invisibleColor() -> NSColor {
         ThemeLibrary.shared.color(.invisible, lightTitle: themeSettings.lightTitle, darkTitle: themeSettings.darkTitle, dark: NSApp.isDarkMode)
+    }
+}
+
+/// The name of a program over its pop-up in the window of the paths, followed by why the chosen path did not pass
+/// ("uplatex — jsarticle.clsがありません"), kept up to date as another path is chosen.
+private final class CandidateNoteLabel: NSObject {
+    private let label: NSTextField
+    private let name: String
+    private let notes: [String]
+
+    init(label: NSTextField, name: String, notes: [String], menu: NSPopUpButton) {
+        self.label = label
+        self.name = name
+        self.notes = notes
+        super.init()
+        menu.target = self
+        menu.action = #selector(chosen(_:))
+        chosen(menu)
+    }
+
+    @objc func chosen(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        let note = notes.indices.contains(index) ? notes[index] : ""
+        label.stringValue = note.isEmpty ? name : "\(name) — \(note)"
     }
 }

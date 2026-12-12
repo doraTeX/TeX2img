@@ -124,7 +124,7 @@ func check(_ condition: Bool, _ message: String) {
         check(none.isEmpty, "no path passes")
         var noted = EnginePathDiscovery.Candidate(path: "/x/pdflatex", version: "3.14", year: 2026)
         noted.note = "article.cls not found"
-        check(noted.label == "TeX Live 2026 3.14 — article.cls not found — /x/pdflatex", "the note comes before the path: \(noted.label)")
+        check(noted.label == "TeX Live 2026 3.14 — /x/pdflatex — article.cls not found", "the note follows the path: \(noted.label)")
 
         print(failures == 0 ? "PASS: first launch templates" : "\(failures) failures")
         exit(failures == 0 ? 0 : 1)
