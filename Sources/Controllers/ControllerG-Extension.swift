@@ -16,7 +16,8 @@ enum EnginePathDiscovery {
         var label: String {
             let name = release.isEmpty ? (year > 0 ? "TeX Live \(year)" : "") : release
             let description = [name, version].filter { !$0.isEmpty }.joined(separator: " ")
-            return "\(description.isEmpty ? "?" : description) — \(path)" + (note.isEmpty ? "" : " — \(note)")
+            // Why a path did not pass comes before the path: a pop-up cuts a long title at its end.
+            return "\(description.isEmpty ? "?" : description)" + (note.isEmpty ? "" : " — \(note)") + " — \(path)"
         }
     }
 
