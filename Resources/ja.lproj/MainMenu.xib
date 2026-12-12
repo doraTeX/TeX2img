@@ -100,6 +100,12 @@
                                     <action selector="abortCompilation:" target="450" id="br6-1k-cVX"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="エラー箇所へ移動" keyEquivalent="e" id="gtE-r8-1aE">
+                                <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
+                                <connections>
+                                    <action selector="goToError:" target="450" id="gtE-r8-1aA"/>
+                                </connections>
+                            </menuItem>
                             <menuItem title="閉じる" keyEquivalent="w" id="488">
                                 <connections>
                                     <action selector="closeWindow:" target="450" id="494"/>

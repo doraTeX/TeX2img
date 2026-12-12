@@ -100,6 +100,12 @@
                                     <action selector="abortCompilation:" target="450" id="TC9-Qz-FU5"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Go to Error" keyEquivalent="e" id="gtE-r8-1aE">
+                                <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
+                                <connections>
+                                    <action selector="goToError:" target="450" id="gtE-r8-1aA"/>
+                                </connections>
+                            </menuItem>
                             <menuItem title="Close" keyEquivalent="w" id="488">
                                 <connections>
                                     <action selector="closeWindow:" target="450" id="494"/>

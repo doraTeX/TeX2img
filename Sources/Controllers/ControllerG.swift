@@ -195,6 +195,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var generationAborted = false
     /// Whether a conversion thread is running (main thread only).
     private var generationThreadRunning = false
+    /// The direct input of the last generation, for Go to Error (nil after a generation from a file).
+    private var errorJumpInput: (preamble: String, body: String, utfExport: Bool, encoding: String.Encoding)?
+    /// errorJumpInput read for Go to Error, the first time it is used.
+    private var errorJumpLocatorInput: CompileErrorLocator.Input?
+    /// The errors of the output of the last generation, read as it comes (the output window drops its beginning).
+    /// nil when the last generation was not from the direct input.
+    private var errorOutputReader: CompileErrorLocator.OutputReader?
+    private var errorJumpIndex = 0
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
     private var sourceFont: NSFont = ControllerG.defaultSourceFont() ?? .systemFont(ofSize: 13)
@@ -438,6 +446,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         guard !str.isEmpty, let textStorage = outputTextView.textStorage else { return }
         let selection = outputTextView.selectedRanges.map(\.rangeValue)
         let selecting = selection.contains { $0.length > 0 }
+        errorOutputReader?.append(str)
         textStorage.beginEditing()
         textStorage.append(NSAttributedString(string: str, attributes: outputTextAttributes()))
         var removed = 0
@@ -2430,11 +2439,27 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         converter = Converter.converter(withProfile: profile)
         resetPendingOutput()
         outputTextView.textStorage?.mutableString.setString("")
+        errorOutputReader = nil
+        if (InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct) == .direct {
+            // TeX's working folder (Converter's workingDirectory), for the names of the files TeX opens.
+            let workingDirectory = profile.integerForKey(WorkingDirectoryTypeKey) == WorkingDirectoryCurrent
+                ? profile.stringForKey(WorkingDirectoryPathKey) ?? ""
+                : FileManager.default.tex2imgTemporaryDirectory.path
+            errorOutputReader = CompileErrorLocator.OutputReader(workingDirectory: workingDirectory) {
+                var isDirectory: ObjCBool = false
+                return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && !isDirectory.boolValue
+            }
+        }
         printCurrentStatus(profile)
 
+        errorJumpIndex = 0
+        errorJumpInput = nil
+        errorJumpLocatorInput = nil
         switch InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct {
         case .direct:
             let body = sourceTextView.textStorage?.string ?? ""
+            errorJumpInput = (profile.stringForKey(PreambleKey) ?? "", body, profile.boolForKey(UtfExportKey),
+                              stringEncoding(from: profile.stringForKey(EncodingKey)))
             runGenerationThread { converter in converter?.compileAndConvert(withBody: body) }
         case .fromFile:
             let inputSourceFilePath = profile.stringForKey(InputSourceFilePathKey)?.standardizingPath ?? ""
@@ -2514,6 +2539,53 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         runningTask = nil
         runningGroup = 0
         return task.map { ($0, group) }
+    }
+
+    /// Goes to the next error of the output in the preamble or the body, as TeXShop's Go to Error does
+    /// (CompileErrorLocator). Beeps when the last generation was not from the direct input or has no such error.
+    @IBAction func goToError(_ sender: Any) {
+        guard let input = errorJumpInput, let reader = errorOutputReader else {
+            NSSound.beep()
+            return
+        }
+        flushPendingOutputOnMainThread()
+        let locatorInput: CompileErrorLocator.Input
+        if let cached = errorJumpLocatorInput {
+            locatorInput = cached
+        } else {
+            let composed = CompileErrorLocator.composedSource(preamble: input.preamble, body: input.body).replacingYenWithBackslash()
+            var sources = [composed]
+            if input.utfExport {
+                sources.append(composed.stringByReplacingUnicodeCharactersWithUTF(outputEncoding: input.encoding))
+            }
+            locatorInput = CompileErrorLocator.Input(preamble: input.preamble, body: input.body, sources: sources)
+            errorJumpLocatorInput = locatorInput
+        }
+        let targets = CompileErrorLocator.targets(for: reader.errorsSoFar(), input: locatorInput)
+        guard !targets.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        // The index is kept as it is: output that comes during the generation adds errors after it.
+        let target = targets[errorJumpIndex % targets.count]
+        errorJumpIndex = errorJumpIndex % targets.count + 1
+
+        let textView: NSTextView
+        switch target.field {
+        case .preamble:
+            if !preambleWindow.isVisible {
+                togglePreambleWindow(self)
+            }
+            preambleWindow.makeKeyAndOrderFront(nil)
+            textView = preambleTextView
+        case .body:
+            mainWindow.makeKeyAndOrderFront(nil)
+            textView = sourceTextView
+        }
+        textView.window?.makeFirstResponder(textView)
+        let range = CompileErrorLocator.selection(for: target, in: textView.string)
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
     }
 
     @IBAction func abortCompilation(_ sender: Any) {
