@@ -134,29 +134,31 @@ check(resolve("pdflatex", "/elsewhere/PDFLATEX") == .sameAsSettings, "the same n
 check(resolve("xelatex", tex + "/pdflatex") == .found(texBin + "/xelatex"), "then /Library/TeX/texbin")
 check(resolve("dvips", tex + "/pdflatex") == .found(texBin + "/dvips"), "a file that cannot be run is passed over")
 if case .notFound(let reasons) = resolve("uplatex", tex + "/pdflatex") {
-    check(reasons.contains { $0.contains("leads to") }, "a link into the folder of the source is told: \(reasons)")
+    check(reasons.contains { $0.description.contains("leads to") }, "a link into the folder of the source is told: \(reasons)")
 } else {
     check(false, "a link into the folder of the source is not run")
 }
 check(resolve("uplatex", source + "/pdflatex") != .found(source + "/uplatex"), "the folder of the source is never searched")
 makeProgram(source + "/pdflatex")
 if case .notFound(let reasons) = resolve("uplatex", source + "/pdflatex") {
-    check(reasons.contains { $0.contains("is in") }, "a folder of the settings inside the folder of the source is told: \(reasons)")
+    check(reasons.contains { $0.description.contains("is in") }, "a folder of the settings inside the folder of the source is told: \(reasons)")
 } else {
     check(false, "a folder of the settings inside the folder of the source is not searched")
 }
 makeProgram(work + "/lualatex")
 makeProgram(work + "/pdflatex")
 if case .notFound(let reasons) = resolve("lualatex", work + "/pdflatex") {
-    check(reasons.first == "\(work) is in \(R.realPath(work)!)", "the working folder is told: \(reasons) \(work) \(R.realPath(work)!)")
+    check(reasons.first?.description == "\(work) is in \(R.realPath(work)!)", "the working folder is told: \(reasons) \(work) \(R.realPath(work)!)")
 } else {
     check(false, "the working folder is never searched")
 }
-check(resolve("lualatex", "pdflatex") == .notFound(reasons: ["lualatex is not in \(texBin)"]),
+check(resolve("lualatex", "pdflatex") == .notFound(reasons: [.notIn(name: "lualatex", folders: [texBin])]),
       "a program of the settings without its folder gives no folder (PATH is not searched)")
-check(resolve("lualatex", "") == .notFound(reasons: ["lualatex is not in \(texBin)"]), "no program in the settings")
-check(resolve("lualatex", tex + "/missing") == .notFound(reasons: ["lualatex is not in \(texBin)"]),
+check(resolve("lualatex", "") == .notFound(reasons: [.notIn(name: "lualatex", folders: [texBin])]), "no program in the settings")
+check(resolve("lualatex", tex + "/missing") == .notFound(reasons: [.notIn(name: "lualatex", folders: [texBin])]),
       "a program of the settings that does not exist gives no folder")
+check(R.Reason.notIn(name: "lualatex", folders: ["/a", texBin]).description == "lualatex is not in /a or \(texBin)",
+      "the English of the command-line tool")
 check(R.isInside("/a/b", "/a") && R.isInside("/a", "/a") && !R.isInside("/ab", "/a") && R.isInside("/x", "/"), "isInside")
 
 // MARK: The environment that env -0 writes
@@ -167,6 +169,32 @@ check(environment == ["A": "1", "PATH": "/x:/y", "E": "", "V": "a=b"], "env -0: 
 print(failures == 0 ? "PASS: compile directives" : "\(failures) failures")
 exit(failures == 0 ? 0 : 1)
 '''
+
+def check_reason_strings():
+    """The app's error panel tells the reasons in the user's language; the command-line tool keeps its English."""
+    problems = []
+    counts = {'FolderInside': 2, 'NotExecutable': 1, 'LeadsInside': 3, 'NotIn': 2, 'FolderSeparator': 0}
+    for language in ('en', 'ja'):
+        strings = (ROOT / f'Resources/{language}.lproj/Localizable.strings').read_text()
+        for name, count in counts.items():
+            found = re.search(rf'^"directiveReason{name}" = "(.*)";$', strings, re.M)
+            if not found:
+                problems.append(f'{language}: no directiveReason{name}')
+            elif len(re.findall(r'%(?:\d\$)?@', found.group(1))) != count:
+                problems.append(f'{language}: directiveReason{name} does not take {count} values: {found.group(1)}')
+    app = (ROOT / 'Sources/Controllers/ControllerG.swift').read_text()
+    tool = (ROOT / 'Sources/Controllers/ControllerC.swift').read_text()
+    if 'reasons.map(\\.localizedDescription)' not in app:
+        problems.append('the error panel of the app does not tell the reasons in the user\'s language')
+    if 'reasons.map(\\.description)' not in tool:
+        problems.append('the command-line tool does not tell the reasons in English')
+    for problem in problems:
+        print('FAIL:', problem)
+    return not problems
+
+
+if not check_reason_strings():
+    sys.exit(1)
 
 with tempfile.TemporaryDirectory(prefix='tex2img-compile-directives-') as tmp:
     root = Path(tmp).resolve()

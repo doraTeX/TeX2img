@@ -20,7 +20,7 @@ protocol OutputController: AnyObject {
     func dviDriverExists(atPath dviDriverPath: String) -> Bool
     /// A directive at the beginning of the source names a program that cannot be run (issue #99); the reasons are
     /// those of DirectedProgramResolver.
-    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String])
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [DirectedProgramResolver.Reason])
     /// The command-line tool compiled with its fixed default (pdflatex), and the compilation failed.
     func showDefaultCompilerHint()
     /// The command with its program as it is run (the command-line tool looks for it on PATH when a DVI file needs it).

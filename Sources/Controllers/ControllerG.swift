@@ -682,11 +682,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return true
     }
 
-    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String]) {
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [DirectedProgramResolver.Reason]) {
         if generationWasAborted() { return }
         let key = kind == .compiler ? "directiveCompilerErrorMsg" : "directiveDriverErrorMsg"
         performOnMainThread {
-            UtilityG.runErrorPanel(message: String(format: NSLocalizedString(key, comment: ""), name, reasons.joined(separator: "\n")))
+            UtilityG.runErrorPanel(message: String(format: NSLocalizedString(key, comment: ""), name, reasons.map(\.localizedDescription).joined(separator: "\n")))
         }
     }
 

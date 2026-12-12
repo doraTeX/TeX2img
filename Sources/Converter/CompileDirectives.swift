@@ -117,7 +117,43 @@ enum DirectedProgramResolver {
         /// The program to run, by the path found (a link keeps its name: TeX reads its format from it).
         case found(String)
         /// Not found, or found only where it cannot be trusted; the reasons are for the message.
-        case notFound(reasons: [String])
+        case notFound(reasons: [Reason])
+    }
+
+    /// Why the program was not taken. `description` is the English of the command-line tool; the app shows
+    /// `localizedDescription` (its error panel is in the user's language).
+    enum Reason: Equatable, CustomStringConvertible {
+        /// A folder to search is inside a folder whose programs are never run.
+        case folderInside(folder: String, excluded: String)
+        /// The file of that name is not a regular executable file.
+        case notExecutable(path: String)
+        /// The file is a link to a file inside a folder whose programs are never run.
+        case leadsInside(path: String, real: String, excluded: String)
+        /// No file of that name in the folders searched.
+        case notIn(name: String, folders: [String])
+
+        var description: String {
+            switch self {
+            case .folderInside(let folder, let excluded): return "\(folder) is in \(excluded)"
+            case .notExecutable(let path): return "\(path) is not an executable file"
+            case .leadsInside(let path, let real, let excluded): return "\(path) leads to \(real), which is in \(excluded)"
+            case .notIn(let name, let folders): return "\(name) is not in \(folders.joined(separator: " or "))"
+            }
+        }
+
+        var localizedDescription: String {
+            switch self {
+            case .folderInside(let folder, let excluded):
+                return String(format: NSLocalizedString("directiveReasonFolderInside", comment: ""), folder, excluded)
+            case .notExecutable(let path):
+                return String(format: NSLocalizedString("directiveReasonNotExecutable", comment: ""), path)
+            case .leadsInside(let path, let real, let excluded):
+                return String(format: NSLocalizedString("directiveReasonLeadsInside", comment: ""), path, real, excluded)
+            case .notIn(let name, let folders):
+                let separator = NSLocalizedString("directiveReasonFolderSeparator", comment: "")
+                return String(format: NSLocalizedString("directiveReasonNotIn", comment: ""), name, folders.joined(separator: separator))
+            }
+        }
     }
 
     /// The path that a path names with its symbolic links resolved (realpath), or nil when it does not exist.
@@ -153,28 +189,28 @@ enum DirectedProgramResolver {
         }
         if !folders.contains(texBin) { folders.append(texBin) }
 
-        var reasons = [String]()
+        var reasons = [Reason]()
         for folder in folders {
             guard let realFolder = realPath(folder) else { continue }
             if let inside = excluded.first(where: { isInside(realFolder, $0) }) {
-                reasons.append("\(folder) is in \(inside)")
+                reasons.append(.folderInside(folder: folder, excluded: inside))
                 continue
             }
             let path = folder.appendingPathComponent(name)
             // The first folder with an executable file of that name.
             guard fileManager.isExecutableFile(atPath: path) else { continue }
             guard let real = realPath(path), isRegularExecutable(real, fileManager: fileManager) else {
-                reasons.append("\(path) is not an executable file")
+                reasons.append(.notExecutable(path: path))
                 continue
             }
             if let inside = excluded.first(where: { isInside(real, $0) }) {
-                reasons.append("\(path) leads to \(real), which is in \(inside)")
+                reasons.append(.leadsInside(path: path, real: real, excluded: inside))
                 continue
             }
             return .found(path)
         }
         if reasons.isEmpty {
-            reasons.append("\(name) is not in \(folders.joined(separator: " or "))")
+            reasons.append(.notIn(name: name, folders: folders))
         }
         return .notFound(reasons: reasons)
     }

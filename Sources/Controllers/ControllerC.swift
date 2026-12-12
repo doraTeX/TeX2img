@@ -189,11 +189,11 @@ class ControllerC: NSObject, OutputController {
         return true
     }
 
-    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [String]) {
+    func showDirectiveError(name: String, kind: CompileDirectives.Kind, reasons: [DirectedProgramResolver.Reason]) {
         let role = kind == .compiler ? "LaTeX compiler" : "DVI driver"
         let option = kind == .compiler ? "--latex" : "--dvidriver"
         UtilityC.printStdErr("tex2img: [Error] The \(role) \(name) that a directive at the beginning of the source names cannot be used: "
-                             + reasons.joined(separator: "; ") + ".\nInstall it, or specify the \(role) with \(option).\n")
+                             + reasons.map(\.description).joined(separator: "; ") + ".\nInstall it, or specify the \(role) with \(option).\n")
     }
 
     /// The program found on PATH (or the path given) from the folder where tex2img was started, as an absolute path

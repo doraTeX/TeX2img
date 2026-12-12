@@ -325,3 +325,8 @@
 "Choose the path of each program to use." = "使用するプログラムのパスを選んでください。";
 "directiveCompilerErrorMsg" = "原稿の先頭の指示行で指定されたLaTeXコンパイラ%1$@を使えないので処理を中止します。\n%2$@\n「設定」のLaTeXコンパイラと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を直してください。";
 "directiveDriverErrorMsg" = "原稿の先頭の指示行で指定されたDVIドライバ%1$@を使えないので処理を中止します。\n%2$@\n「設定」のDVIドライバと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を直してください。";
+"directiveReasonFolderInside" = "%1$@は%2$@の中にあります。";
+"directiveReasonNotExecutable" = "%@は実行できるファイルではありません。";
+"directiveReasonLeadsInside" = "%1$@の実体%2$@は%3$@の中にあります。";
+"directiveReasonNotIn" = "%1$@が見つかりません（探したフォルダ：%2$@）。";
+"directiveReasonFolderSeparator" = "，";
