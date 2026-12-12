@@ -107,6 +107,7 @@ final class ControllerG: NSObject {
     @objc func openSystemPreferencePane(_ sender: Any) {}
     @objc func openAccessibilityPreferencePane(_ sender: Any) {}
     @objc func showFontPanelOfSource(_ sender: Any) {}
+    @objc func restoreDefaultSourceFont(_ sender: Any) {}
     @objc func tabWidthStepperPressed(_ sender: Any) {}
     @objc func invisibleCharacterKindChanged(_ sender: Any?) {}
     @objc func fullwidthHighlightChanged(_ sender: Any?) {}
@@ -218,6 +219,8 @@ check(settings.categories.map(\.identifier) == ["General", "Image", "Conversion"
       "category order: Keyboard after Editor, as in TeXShop 6.00")
 
 controller.themeSettings.prepareForDisplay(dark: false)
+// The font row as a new user sees it (SourceFont.displayName).
+controller.fontTextField.stringValue = "SF Mono Regular - 13.0pt"
 // The theme colors stand three to a row, in columns that line up from group to group (TeXShop 6.00); the window is
 // never too narrow for them.
 let colorGrids = all(NSGridView.self, in: settings.category("Appearance")!.view).filter { $0.identifier?.rawValue == "settings.color-grid" }
@@ -266,6 +269,26 @@ check(automationRow.buttons == 1 && automationRow.texts.contains(NSLocalizedStri
 check(accessibilityRow.buttons == 1 && accessibilityRow.texts.contains(NSLocalizedString("Permission to send keystrokes", comment: ""))
       && accessibilityRow.texts.contains(NSLocalizedString("Pasting needs this permission too.", comment: "")),
       "the Accessibility row: \(accessibilityRow)")
+
+// A long font name is cut at its end, and leaves the title of the row and both buttons whole (TeXShop 6.01).
+controller.fontTextField.stringValue = "Hiragino Kaku Gothic StdN W8 Extra Long Name For Testing - 13.0pt"
+do {
+    let editor = settings.category("Editor")!.view
+    _ = layOut(editor, width: settings.minimumContentWidth)
+    let buttons = all(NSButton.self, in: editor).filter { $0.target === controller &&
+        ($0.action == #selector(ControllerG.restoreDefaultSourceFont(_:)) || $0.action == #selector(ControllerG.showFontPanelOfSource(_:))) }
+    check(buttons.count == 2, "the font row has Restore Default and Select…")
+    for button in buttons {
+        check(button.frame.width >= button.fittingSize.width - 1, "“\(button.title)” is whole beside a long font name: \(button.frame.width) for \(button.fittingSize.width)")
+    }
+    let name = controller.fontTextField!.convert(controller.fontTextField.bounds, to: editor)
+    let restore = buttons.first { $0.action == #selector(ControllerG.restoreDefaultSourceFont(_:)) }.map { $0.convert($0.bounds, to: editor) }
+    let select = buttons.first { $0.action == #selector(ControllerG.showFontPanelOfSource(_:)) }.map { $0.convert($0.bounds, to: editor) }
+    check(restore != nil && select != nil && name.maxX <= restore!.minX + 0.5 && restore!.maxX <= select!.minX + 0.5,
+          "the font row reads name, Restore Default, Select…")
+    check(name.width > 40, "the font name keeps some room: \(name.width)")
+    editor.removeFromSuperview()
+}
 
 // Every label of the cards and the title of each category show their whole text, at the default width and at the
 // narrowest the window allows (TeXShop 6.00): a one-line label is as wide as its text, a wrapping one as tall. Labels that are meant to truncate, and the lists, are left out.

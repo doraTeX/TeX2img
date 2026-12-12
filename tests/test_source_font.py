@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Checks the default source font (SF Mono), what stands in for it, saved fonts and their sizes, the name Settings
+shows, and that Settings has Restore Default beside the font, which keeps the size in use. No window is shown.
+With --mutations, checks that broken versions fail."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import defaults_guard
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCE = os.path.join(ROOT, "Sources/Utility/SourceFont.swift")
+CONTROLLER = os.path.join(ROOT, "Sources/Controllers/ControllerG.swift")
+SETTINGS = os.path.join(ROOT, "Sources/Settings/ControllerG+Settings.swift")
+
+
+def run_probe(source_text):
+    work = tempfile.mkdtemp(prefix="tex2img-source-font-")
+    try:
+        source = os.path.join(work, "SourceFont.swift")
+        with open(source, "w") as f:
+            f.write(source_text)
+        main_file = os.path.join(work, "main.swift")
+        shutil.copy(os.path.join(ROOT, "tests/SourceFontRegression.swift"), main_file)
+        name = defaults_guard.unique_tool_name("source-font")
+        binary = os.path.join(work, name)
+        subprocess.run(["xcrun", "swiftc", "-module-name", "TeX2img", source, main_file, "-o", binary], check=True)
+        home = os.path.join(work, "home")
+        os.makedirs(home)
+        env = dict(os.environ, CFFIXED_USER_HOME=home, HOME=home, TMPDIR=work + "/")
+        out = subprocess.run([binary], env=env, capture_output=True, text=True)
+        return out.returncode or defaults_guard.check_untouched(name), out.stdout + out.stderr
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def structure(controller, settings):
+    """The failures in how the app uses SourceFont."""
+    problems = []
+    if not re.search(r'makeButton\(label\("Restore Default"\), target: self, action: #selector\(restoreDefaultSourceFont\(_:\)\)\)', settings):
+        problems.append("Settings has no Restore Default button for the font")
+    if "SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton])" not in settings:
+        problems.append("the font row is not name, Restore Default, Select… (as TeXShop)")
+    body = controller[controller.find("func restoreDefaultSourceFont"):]
+    body = body[:body.find("\n    }\n")]
+    if "defaultSourceFont(size: resolvedSourceFont().pointSize)" not in body:
+        problems.append("Restore Default does not keep the size in use")
+    if "applySourceFont(font)" not in body:
+        problems.append("Restore Default does not give the font to the editors and Settings")
+    if "manager.target === self" not in body:
+        problems.append("Restore Default changes a Font panel another window uses")
+    if "SourceFont.displayName(font)" not in controller:
+        problems.append("Settings does not name the font by SourceFont.displayName")
+    if "SourceFont.saved(name:" not in controller:
+        problems.append("saved fonts are not read by SourceFont.saved")
+    if "SourceFont.size(selected.pointSize)" not in controller:
+        problems.append("a size from the Font panel is not kept between 1 and 288")
+    return problems
+
+
+def main():
+    source = open(SOURCE).read()
+    controller = open(CONTROLLER).read()
+    settings = open(SETTINGS).read()
+    code, output = run_probe(source)
+    print(output, end="")
+    problems = structure(controller, settings)
+    for p in problems:
+        print(f"FAIL: {p}")
+    failed = code != 0 or bool(problems)
+    if "--mutations" in sys.argv:
+        mutations = [
+            ("source", "the default skips the system font", "if let system = present(systemFont), let stable", "if false, let system = present(systemFont), let stable"),
+            # Removing the Menlo step is not detected where the user's fixed-pitch font is Menlo (the macOS default).
+            ("source", "Menlo stands in when the Font panel lacks it", 'present(NSFont(name: "Menlo-Regular", size: size)), available.contains(menlo.fontName)', 'present(NSFont(name: "Menlo-Regular", size: size)), !available.isEmpty || true'),
+            ("source", "sizes are not capped", "return min(max(size, 1), 288)", "return max(size, 1)"),
+            ("source", "a non-finite size is kept", "guard size.isFinite else { return defaultSize }", "guard size.isFinite || true else { return defaultSize }"),
+            ("source", "the display name keeps the dot", 'return "SF Mono \\(face)"', 'return font.displayName ?? ""'),
+            ("source", "Osaka-Mono stays", 'name != "Osaka-Mono", ', ""),
+            ("source", "a saved size is not kept to 288", "let size = Self.size(size ?? defaultSize)", "let size = size ?? defaultSize"),
+            ("controller", "Restore Default goes back to 13 points", "defaultSourceFont(size: resolvedSourceFont().pointSize)", "defaultSourceFont(size: SourceFont.defaultSize)"),
+            ("controller", "Restore Default takes another window's Font panel", "manager.target === self", "manager.target !== nil"),
+            ("settings", "no Restore Default button", "SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton])", "SettingsUI.hstack([fontTextField, fontButton])"),
+        ]
+        for kind, name, old, new in mutations:
+            texts = {"source": source, "controller": controller, "settings": settings}
+            if texts[kind].count(old) != 1:
+                print(f"FAIL: mutation '{name}' does not apply")
+                failed = True
+                continue
+            texts[kind] = texts[kind].replace(old, new)
+            if kind == "source":
+                bad = run_probe(texts["source"])[0] != 0
+            else:
+                bad = bool(structure(texts["controller"], texts["settings"]))
+            print(f"{'PASS' if bad else 'FAIL'}: {'detected' if bad else 'missed'} mutation: {name}")
+            failed = failed or not bad
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

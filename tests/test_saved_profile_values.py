@@ -116,10 +116,13 @@ USES = {
     'Sources/Controllers/ControllerG.swift': [
         'aProfile.windowFrame(xKey: XKey, yKey: YKey, widthKey: MainWindowWidthKey, heightKey: MainWindowHeightKey,\n'
         '                                            screens: NSScreen.screens.map(\\.frame))',
-        'profile.positiveFiniteNumberForKey(SourceFontSizeKey) ?? 13',
-        'let size = size.isFinite && size > 0 ? size : 13',
+        'SourceFont.saved(name: profile.stringForKey(SourceFontNameKey), size: profile.positiveFiniteNumberForKey(SourceFontSizeKey))',
         'tabWidthTextField.integerValue = validTabWidth(aProfile.integerForKey(TabWidthKey))',
         'currentProfile[TabWidthKey] = validTabWidth(integerValue(of: tabWidthTextField))',
+    ],
+    'Sources/Utility/SourceFont.swift': [
+        'guard size.isFinite else { return defaultSize }',
+        'let size = Self.size(size ?? defaultSize)',
     ],
     'Sources/Editor/TeXTextView.swift': [
         'CGFloat(validTabWidth(currentProfile.integerForKey(TabWidthKey)))',

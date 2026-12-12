@@ -1455,25 +1455,15 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
-    /// Hidden system SF Mono (.AppleSystemUIFontMonospaced), not the SF Mono family installed under /Library/Fonts.
-    /// Look the face up by name: the object monospacedSystemFont returns is not safe to hand to NSTextView.setFont: later.
-    private static func defaultSourceFont(size: CGFloat = 13) -> NSFont? {
-        let size = size.isFinite && size > 0 ? size : 13
-        if let system = presentFont(.monospacedSystemFont(ofSize: size, weight: .regular)),
-           let stable = NSFont(name: system.fontName, size: size) {
-            return stable
-        }
-        if let fixed = presentFont(.userFixedPitchFont(ofSize: size)) {
-            return fixed
-        }
-        return presentFont(.systemFont(ofSize: size))
+    private static func defaultSourceFont(size: CGFloat = SourceFont.defaultSize) -> NSFont? {
+        presentFont(SourceFont.defaultFont(size: size))
     }
 
     /// NSFont is a class, so a value typed as non-optional can still be a null pointer. setFont: raises on that.
     /// Not inlined: the compiler would otherwise delete the check because the static type is non-optional.
     @inline(never)
     @_optimize(none)
-    private static func presentFont(_ font: NSFont?) -> NSFont? { font }
+    private static func presentFont(_ font: NSFont?) -> NSFont? { SourceFont.present(font) }
 
     /// How the source shows text, for the sample of a theme in Settings: the source font at its own size, how the
     /// source reads commands and the marker of tabs. The sample shows every highlight of a theme, whatever the settings
@@ -1496,40 +1486,30 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         textView.font = font
     }
 
-    /// A saved Osaka-Mono is the old built-in default, written into profiles on quit, so it follows the new default. Any other saved face stays.
     private func editorFont(from profile: Profile) -> NSFont {
         // A size that is not finite and positive makes no font.
-        let size = profile.positiveFiniteNumberForKey(SourceFontSizeKey) ?? 13
-        if let name = profile.stringForKey(SourceFontNameKey),
-           name != "Osaka-Mono",
-           let font = NSFont(name: name, size: size) {
-            return font
-        }
-        return Self.defaultSourceFont(size: size) ?? .systemFont(ofSize: size)
+        SourceFont.saved(name: profile.stringForKey(SourceFontNameKey), size: profile.positiveFiniteNumberForKey(SourceFontSizeKey))
     }
 
     private func loadDefaultFont() {
-        guard let defaultFont = Self.presentFont(Self.defaultSourceFont()) else { return }
-        sourceFont = defaultFont
-        setTextViewFont(defaultFont, on: sourceTextView)
-        setTextViewFont(defaultFont, on: preambleTextView)
-        setTextViewFont(defaultFont, on: outputTextView)
-        setupFontTextField(defaultFont)
+        guard let defaultFont = Self.defaultSourceFont() else { return }
+        applySourceFont(defaultFont)
+    }
+
+    /// Shows `font` in Settings and gives it to the source, the preamble and the output.
+    private func applySourceFont(_ font: NSFont) {
+        guard let font = Self.presentFont(font) else { return }
+        sourceFont = font
+        setTextViewFont(font, on: sourceTextView)
+        setTextViewFont(font, on: preambleTextView)
+        setTextViewFont(font, on: outputTextView)
+        setupFontTextField(font)
     }
 
     private func setupFontTextField(_ font: NSFont) {
         guard let font = Self.presentFont(font) else { return }
-        fontTextField.stringValue = String(format: "%@ - %.1fpt", sourceFontTitle(font), font.pointSize)
-    }
-
-    /// AppKit reports every weight of the hidden system mono face as ".SF NS Mono Light".
-    private func sourceFontTitle(_ font: NSFont) -> String {
-        guard let font = Self.presentFont(font) else { return ".SF NS Mono Regular" }
-        if font.fontName.hasPrefix(".AppleSystemUIFontMonospaced") {
-            let face = font.fontDescriptor.object(forKey: .face) as? String ?? "Regular"
-            return ".SF NS Mono \(face)"
-        }
-        return font.displayName ?? font.fontName
+        fontTextField.stringValue = String(format: "%@ - %.1fpt", SourceFont.displayName(font), font.pointSize)
+        fontTextField.toolTip = fontTextField.stringValue
     }
 
     private func applicationWillTerminate() {
@@ -2203,14 +2183,27 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     @IBAction private func changeFont(_ sender: Any) {
-        guard let font = Self.presentFont(NSFontManager.shared.selectedFont) else { return }
-        setupFontTextField(font)
-        sourceFont = font
-        setTextViewFont(font, on: sourceTextView)
-        setTextViewFont(font, on: preambleTextView)
-        setTextViewFont(font, on: outputTextView)
+        guard let selected = Self.presentFont(NSFontManager.shared.selectedFont) else { return }
+        let size = SourceFont.size(selected.pointSize)
+        guard let font = size == selected.pointSize ? selected : Self.presentFont(NSFont(descriptor: selected.fontDescriptor, size: size)) else { return }
+        applySourceFont(font)
         if let displayFont = NSFont(name: font.fontName, size: NSFont.systemFontSize) {
             setInvisibleCharacterFont(displayFont)
+        }
+    }
+
+    /// Gives back the default font (SF Mono) at the size in use.
+    @IBAction func restoreDefaultSourceFont(_ sender: Any) {
+        guard let font = Self.defaultSourceFont(size: resolvedSourceFont().pointSize) else { return }
+        applySourceFont(font)
+        if let displayFont = NSFont(name: font.fontName, size: NSFont.systemFontSize) {
+            setInvisibleCharacterFont(displayFont)
+        }
+        // The Font panel shows the font again, while it is open for the source font. Not when another window has made
+        // itself the panel's target.
+        let manager = NSFontManager.shared
+        if let panel = manager.fontPanel(false), panel.isVisible, manager.target === self {
+            manager.setSelectedFont(font, isMultiple: false)
         }
     }
 

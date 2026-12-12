@@ -186,6 +186,7 @@ extension ControllerG {
         fontTextField.lineBreakMode = .byTruncatingTail
         fontTextField.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(250), for: .horizontal)
         let fontButton = SettingsUI.makeButton(label("Select…"), target: self, action: #selector(showFontPanelOfSource(_:)))
+        let fontDefaultButton = SettingsUI.makeButton(label("Restore Default"), target: self, action: #selector(restoreDefaultSourceFont(_:)))
         wrapLineCheckBox = makeSwitch(refresh)
         tabWidthTextField = SettingsUI.makeNumberField(minimum: 1, maximum: 100)
         tabWidthTextField.toolTip = label("Tab width")
@@ -224,7 +225,7 @@ extension ControllerG {
         showTabCharacterCheckBox = makeSwitch(refresh)
         let editor = SettingsUI.pane(header: header("Editor"), groups: [
             SettingsUI.group(label("Display"), [
-                SettingsUI.row(label("Font"), SettingsUI.hstack([fontTextField, fontButton])),
+                SettingsUI.row(label("Font"), SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton])),
                 SettingsUI.row(label("Wrap lines"), wrapLineCheckBox),
             ]),
             SettingsUI.group(label("Formatting"), [

@@ -79,6 +79,7 @@
 		34A5C70D251B700000FCF7BA /* Utility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C70C251B700000FCF7BA /* Utility.swift */; };
 		34A5C70E251B700000FCF7BA /* UtilityC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C70F251B700000FCF7BA /* UtilityC.swift */; };
 		34A5C710251B700000FCF7BA /* UtilityG.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C711251B700000FCF7BA /* UtilityG.swift */; };
+		5F0A1C2D3E4F5061728394A1 /* SourceFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0A1C2D3E4F5061728394A2 /* SourceFont.swift */; };
 		34A5C713251B700000FCF7BA /* ProfileController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C712251B700000FCF7BA /* ProfileController.swift */; };
 		34A5C715251B700000FCF7BA /* NSString-Unicode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C714251B700000FCF7BA /* NSString-Unicode.swift */; };
 		34A5C715251B700000FCF7BB /* MyGlyphPopoverController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A5C714251B700000FCF7BB /* MyGlyphPopoverController.swift */; };
@@ -222,6 +223,7 @@
 		34A5C70C251B700000FCF7BA /* Utility.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Utility.swift; sourceTree = "<group>"; };
 		34A5C70F251B700000FCF7BA /* UtilityC.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UtilityC.swift; sourceTree = "<group>"; };
 		34A5C711251B700000FCF7BA /* UtilityG.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UtilityG.swift; sourceTree = "<group>"; };
+		5F0A1C2D3E4F5061728394A2 /* SourceFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceFont.swift; sourceTree = "<group>"; };
 		34A5C712251B700000FCF7BA /* ProfileController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileController.swift; sourceTree = "<group>"; };
 		34A5C714251B700000FCF7BA /* NSString-Unicode.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "NSString-Unicode.swift"; sourceTree = "<group>"; };
 		34A5C714251B700000FCF7BB /* MyGlyphPopoverController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MyGlyphPopoverController.swift; sourceTree = "<group>"; };
@@ -419,6 +421,7 @@
 				34A5C70C251B700000FCF7BA /* Utility.swift */,
 				34A5C70F251B700000FCF7BA /* UtilityC.swift */,
 				34A5C711251B700000FCF7BA /* UtilityG.swift */,
+				5F0A1C2D3E4F5061728394A2 /* SourceFont.swift */,
 				342AAA2AF321A20442F5C3DB /* EncodingDetector.swift */,
 				34EC7EB0DA530D59780FDDBF /* ConsoleOutputDecoder.swift */,
 				3402126C2534D272002D1545 /* UserNotificationDelegate.swift */,
@@ -812,6 +815,7 @@
 				3402126D2534D273002D1545 /* UserNotificationDelegate.swift in Sources */,
 				3408DF36252ED251002A9D9F /* MyLayoutManager.swift in Sources */,
 				34A5C710251B700000FCF7BA /* UtilityG.swift in Sources */,
+				5F0A1C2D3E4F5061728394A1 /* SourceFont.swift in Sources */,
 				34A5C718251B700000FCF7BD /* ControllerG.swift in Sources */,
 				34A5C715251B700000FCF7BA /* NSString-Unicode.swift in Sources */,
 				34A5C720251B700000FCF7BE /* Converter.swift in Sources */,
