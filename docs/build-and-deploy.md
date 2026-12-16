@@ -145,12 +145,9 @@ scripts/build.sh tex2img Debug
 
 ### 2.1 バージョン番号の更新
 
-次の **2 箇所** を揃えて更新します。
-
-| ファイル | キー / 変数 |
-|----------|-------------|
-| `Resources/Info.plist` | `CFBundleVersion`（GUI） |
-| `Sources/CLI/mainc.swift` | `let tex2imgVersion`（CUI） |
+Xcode のプロジェクト設定で `MARKETING_VERSION` を更新します（Debug・Release 共通）。
+GUI の `CFBundleShortVersionString` と `CFBundleVersion`、CUI の `--version` はこの値を使います。
+CUI の実行ファイルにはビルド時に番号が埋め込まれ、単体でも表示できます。
 
 ### 2.2 動作確認
 
@@ -226,7 +223,7 @@ scripts/deploy-cui.sh
 ### 内部で行われること
 
 1. `build.sh tex2img Release`
-2. `tex2imgcMac{version}.zip` を作成（中身は `tex2img` 単体）
+2. ビルドした `tex2img --version` の番号で `tex2imgcMac{version}.zip` を作成（中身は `tex2img` 単体）
 
 CUI 版には公証フローは組み込まれていません。
 
@@ -346,8 +343,7 @@ Brotliの修正確認、無効化したオプション機能、最低OS判定の
 
 GUI 本番リリース時に上から順に確認する一覧です。
 
-- [ ] `Resources/Info.plist` の `CFBundleVersion` を更新
-- [ ] `Sources/CLI/mainc.swift` の `tex2imgVersion` を更新
+- [ ] プロジェクトの `MARKETING_VERSION` を更新（Debug・Release）
 - [ ] `scripts/build.sh TeX2img Release` + `verify-bundle.sh` で動作確認
 - [ ] `NOTARY_KEYCHAIN_PROFILE`（または環境変数）が設定済み
 - [ ] `../TeX2img_Appcast/TeX2img_Appcast.xml` と DSA 鍵が存在

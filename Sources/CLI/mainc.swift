@@ -3,7 +3,7 @@ import ArgumentParser
 import Foundation
 import Quartz
 
-let tex2imgVersion = "4.0.0"
+let tex2imgVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 
 private let defaultMaximalNumberOfCompilation = 3
 private let enabledStatus = "enabled"

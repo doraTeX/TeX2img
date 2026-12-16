@@ -41,10 +41,15 @@ if [[ ! -x "$CUI_IN_BUNDLE" ]]; then
     exit 1
 fi
 
-BUNDLE_VERSION="$("$CUI_IN_BUNDLE" --version 2>&1 | head -1 || true)"
+GUI_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+BUNDLE_VERSION=$("$CUI_IN_BUNDLE" --version)
+if [[ "$BUNDLE_VERSION" != "tex2img Ver.$GUI_VERSION" ]]; then
+    echo "ERROR: Version mismatch: TeX2img.app $GUI_VERSION, bundled $BUNDLE_VERSION" >&2
+    exit 1
+fi
 
 if [[ -f "$STANDALONE" ]]; then
-    STANDALONE_VERSION="$("$STANDALONE" --version 2>&1 | head -1 || true)"
+    STANDALONE_VERSION=$("$STANDALONE" --version)
     if [[ "$BUNDLE_VERSION" != "$STANDALONE_VERSION" ]]; then
         echo "ERROR: Version mismatch between bundled and standalone tex2img." >&2
         echo "  bundle:     $BUNDLE_VERSION" >&2
