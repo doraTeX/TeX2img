@@ -666,19 +666,25 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    /// What the error names for a program that cannot be found: its path, or, when no path is set, the name of its
+    /// row in Settings.
+    static func notFoundName(path: String, settingsRow: String) -> String {
+        path.trimmingCharacters(in: .whitespaces).isEmpty ? settingsRow : path
+    }
+
     /// The paths are the programs themselves (programPath), without their arguments.
     func latexExists(atPath latexPath: String, dviDriverPath: String?, gsPath: String) -> Bool {
         let fileManager = FileManager.default
 
         if !fileManager.fileExists(atPath: latexPath) {
-            showNotFoundError(latexPath)
+            showNotFoundError(Self.notFoundName(path: latexPath, settingsRow: "LaTeX"))
             return false
         }
         if let dviDriverPath, !dviDriverExists(atPath: dviDriverPath) {
             return false
         }
         if !fileManager.fileExists(atPath: gsPath) {
-            showNotFoundError(gsPath)
+            showNotFoundError(Self.notFoundName(path: gsPath, settingsRow: "Ghostscript"))
             return false
         }
         return true
@@ -686,7 +692,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     func dviDriverExists(atPath dviDriverPath: String) -> Bool {
         if !FileManager.default.fileExists(atPath: dviDriverPath) {
-            showNotFoundError(dviDriverPath)
+            showNotFoundError(Self.notFoundName(path: dviDriverPath, settingsRow: NSLocalizedString("DVI driver", comment: "")))
             return false
         }
         return true
