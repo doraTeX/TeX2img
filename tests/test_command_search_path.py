@@ -32,14 +32,14 @@ let paths = work + "/paths"
 let pathsD = work + "/paths.d"
 try! FileManager.default.createDirectory(atPath: pathsD, withIntermediateDirectories: true)
 try! "/usr/local/bin\n/usr/bin\n\n  /bin  \nrelative/bin\n/usr/bin\n".write(toFile: paths, atomically: true, encoding: .utf8)
-try! "/from/ten\n".write(toFile: pathsD + "/10-ten", atomically: true, encoding: .utf8)
+try! "/from/ten\n/opt/Example:bin\n/opt/Example::/opt/end\n".write(toFile: pathsD + "/10-ten", atomically: true, encoding: .utf8)
 try! "/from/two\n~/mine/bin\n~\n/a/./b/../c\n".write(toFile: pathsD + "/2-two", atomically: true, encoding: .utf8)
 try! "/from/zero\n".write(toFile: pathsD + "/02-two", atomically: true, encoding: .utf8)
 
 let folders = Probe.fallbackSearchFolders(pathsFile: paths, pathsDirectory: pathsD, home: home)
 let expected = ["/opt/homebrew/bin", "/opt/local/bin", "/usr/local/bin", "/usr/bin", "/bin",
                 "/from/zero", "/from/two", home + "/mine/bin", home, "/a/c", "/from/ten"]
-check(folders == expected, "the fallback folders, in order, absolute, once each: \(folders)")
+check(folders == expected, "the fallback folders, in order, absolute, once each, none with a colon: \(folders)")
 check(Probe.fallbackSearchFolders(pathsFile: work + "/none", pathsDirectory: work + "/none.d", home: home)
       == ["/opt/homebrew/bin", "/opt/local/bin"], "without the paths files, Homebrew and MacPorts")
 
@@ -48,6 +48,8 @@ let command = Probe.searchPathCommand(texFolder: "/Library/TeX/texbin", gsFolder
                                       fallbackFolders: ["/opt/homebrew/bin", "/opt/local/bin", "/usr/bin", "/Library/TeX/texbin", "/Library/Apple/usr/bin"])
 check(command == "export PATH=$PATH:\"/Library/TeX/texbin\":\"/usr/local/bin\":\"/opt/homebrew/bin\":\"/opt/local/bin\":\"/Library/Apple/usr/bin\";",
       "the TeX and Ghostscript folders first, then the fallback folders not in the PATH: \(command)")
+let colons = Probe.searchPathCommand(texFolder: "/T", gsFolder: "/G", shellPath: "/usr/bin", fallbackFolders: ["/x:y", "", "/ok", "/ok"])
+check(colons == "export PATH=$PATH:\"/T\":\"/G\":\"/ok\";", "a fallback folder that is empty or has a colon is left out, and none twice: \(colons)")
 let quoted = Probe.searchPathCommand(texFolder: "/T", gsFolder: "/G", shellPath: "", fallbackFolders: ["/a b/$x"])
 check(quoted == "export PATH=$PATH:\"/T\":\"/G\":\"/a b/\\$x\";", "folders are quoted for the shell: \(quoted)")
 
@@ -122,17 +124,30 @@ MUTATIONS = [
     ("relative folders kept", '                guard folder.hasPrefix("/") else { continue }\n', ""),
     ("~ not expanded", '} else if folder.hasPrefix("~/") {', '} else if false {'),
     ("folders twice", "if !folders.contains(folder) { folders.append(folder) }", "folders.append(folder)"),
-    ("fallback before TeX", "let added = [texFolder, gsFolder] + fallbackFolders.filter", "let added = fallbackFolders.filter { _ in true } + [texFolder, gsFolder] + fallbackFolders.filter"),
-    ("the shell's folders again", "fallbackFolders.filter { !given.contains($0) }", "fallbackFolders"),
+    ("fallback before TeX", "        var added = [texFolder, gsFolder]\n", "        var added = fallbackFolders + [texFolder, gsFolder]\n"),
+    ("the shell's folders again", " && !given.contains(folder) && ", " && "),
+    ("colons kept", '                guard !folder.contains(":") else { continue }\n', ""),
+    ("colons kept in the command", 'where !folder.isEmpty && !folder.contains(":") &&', "where !folder.isEmpty &&"),
     ("unquoted", "added.map { $0.quotingWithDoubleQuotations() }", "added.map { $0 }"),
 ]
 
 
 def main():
     converter = open(CONVERTER).read()
-    if "shellPath: controller?.commandSearchPath ?? \"\"" not in converter or "fallbackFolders: Self.fallbackSearchFolders()" not in converter:
+    if "shellPath: controller?.commandSearchPath ?? \"\"" not in converter or "fallbackFolders: shown ? [] : Self.fallbackSearchFolders()" not in converter:
         print("FAIL: the commands are not given the fallback folders")
         return 1
+    # The output shows the commands without the fallback folders: each of the three commands run with them is shown
+    # as preliminaryCommandsForEnvironmentVariables(shown: true) gives it.
+    if converter.count("preliminaryCommandsForEnvironmentVariables() + ") != 3 or converter.count("preliminaryCommandsForEnvironmentVariables(shown: true) + ") != 3 \
+            or converter.count("shownAs: shown") != 3:
+        print("FAIL: a command run with the fallback folders is shown with them")
+        return 1
+    for controller in ("Sources/Controllers/ControllerG.swift", "Sources/Controllers/ControllerC.swift"):
+        text = open(os.path.join(ROOT, controller)).read()
+        if 'arguments: ["-c", command + tail]' not in text or "display: shown + tail" not in text:
+            print(f"FAIL: {controller} does not run the command and show the shown one")
+            return 1
     code, output = run(converter)
     print(output, end="")
     failed = code != 0

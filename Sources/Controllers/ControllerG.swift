@@ -346,13 +346,21 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                      atDirectory path: String,
                      withArguments arguments: [String],
                      quiet: Bool) -> Bool {
-        var cmdline = command + " "
+        execCommand(command, shownAs: command, atDirectory: path, withArguments: arguments, quiet: quiet)
+    }
+
+    func execCommand(_ command: String,
+                     shownAs shown: String,
+                     atDirectory path: String,
+                     withArguments arguments: [String],
+                     quiet: Bool) -> Bool {
+        var tail = " "
         for argument in arguments {
-            cmdline += argument + " "
+            tail += argument + " "
         }
-        cmdline += "2>&1"
-        return runCommand(executable: "/bin/sh", arguments: ["-c", cmdline], environment: Self.commandEnvironment,
-                          display: cmdline, atDirectory: path, outputKanji: nil, quiet: quiet)
+        tail += "2>&1"
+        return runCommand(executable: "/bin/sh", arguments: ["-c", command + tail], environment: Self.commandEnvironment,
+                          display: shown + tail, atDirectory: path, outputKanji: nil, quiet: quiet)
     }
 
     func execProgram(_ executablePath: String,

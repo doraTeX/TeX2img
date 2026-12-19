@@ -67,6 +67,9 @@ protocol OutputController: AnyObject {
     func showPageSkippedWarning(_ pages: [Int])
     func showWhitePageWarning(_ pages: [Int])
     func execCommand(_ command: String, atDirectory path: String, withArguments arguments: [String], quiet: Bool) -> Bool
+    /// Runs a command as execCommand does, showing `shown` in its place in the output (with the same arguments).
+    func execCommand(_ command: String, shownAs shown: String, atDirectory path: String, withArguments arguments: [String],
+                     quiet: Bool) -> Bool
     /// Runs a program directly, without a shell, with this environment. What it writes is read in the kanji
     /// encoding outputKanji gives, or in that of the settings when it is nil.
     func execProgram(_ executablePath: String, atDirectory path: String, withArguments arguments: [String],
@@ -287,7 +290,7 @@ class Converter: NSObject {
     /// the PATH they were given and the TeX and Ghostscript folders of the settings (TeXShop 6.01), so that a program
     /// that TeX runs, such as Graphviz of MacPorts, is found also from an app opened in the Finder. The files of
     /// /etc/paths.d are read in the order of their names (numbers by their value), each line an absolute folder or one
-    /// beginning with ~.
+    /// beginning with ~. A folder with a colon is left out, as the PATH would split it (TeXShop 6.01).
     static func fallbackSearchFolders(pathsFile: String = "/etc/paths", pathsDirectory: String = "/etc/paths.d",
                                       home: String = NSHomeDirectory()) -> [String] {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: pathsDirectory)) ?? []).sorted { first, second in
@@ -308,6 +311,7 @@ class Converter: NSObject {
                 }
                 guard folder.hasPrefix("/") else { continue }
                 folder = (folder as NSString).standardizingPath
+                guard !folder.contains(":") else { continue }
                 if !folders.contains(folder) { folders.append(folder) }
             }
         }
@@ -316,18 +320,24 @@ class Converter: NSObject {
 
     /// The PATH the commands are given: the shell's PATH, the TeX and Ghostscript folders of the settings, then the
     /// fallback folders that are not among them (TeXShop 6.01). A program that the earlier places have is found there as
-    /// before.
+    /// before. Empty fallback folders and those with a colon are left out; the TeX and Ghostscript folders are given as
+    /// they were before.
     static func searchPathCommand(texFolder: String, gsFolder: String, shellPath: String, fallbackFolders: [String]) -> String {
         let given = Set(shellPath.split(separator: ":").map(String.init) + [texFolder, gsFolder])
-        let added = [texFolder, gsFolder] + fallbackFolders.filter { !given.contains($0) }
+        var added = [texFolder, gsFolder]
+        for folder in fallbackFolders where !folder.isEmpty && !folder.contains(":") && !given.contains(folder) && !added.contains(folder) {
+            added.append(folder)
+        }
         return "export PATH=$PATH:" + added.map { $0.quotingWithDoubleQuotations() }.joined(separator: ":") + ";"
     }
 
-    private func preliminaryCommandsForEnvironmentVariables() -> String {
+    /// The commands that set the PATH (and TEXINPUTS) before a program. `shown`: as the output shows them, without the
+    /// fallback folders, which would make the command hard to find there.
+    private func preliminaryCommandsForEnvironmentVariables(shown: Bool = false) -> String {
         var cmdline = Self.searchPathCommand(texFolder: latexPath.programPath.deletingLastPathComponent,
                                              gsFolder: gsPath.programPath.deletingLastPathComponent,
                                              shellPath: controller?.commandSearchPath ?? "",
-                                             fallbackFolders: Self.fallbackSearchFolders())
+                                             fallbackFolders: shown ? [] : Self.fallbackSearchFolders())
 
         if let additionalInputPath {
             cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName)
@@ -352,7 +362,8 @@ class Converter: NSObject {
                                            environment: environment, outputKanji: directOutputKanji, quiet: quietFlag) ?? false
         }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + latexPath
-        return controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + latexPath
+        return controller?.execCommand(cmdline, shownAs: shown, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
     }
 
     private func tex2dvi(_ texFilePath: String) -> Bool {
@@ -407,16 +418,19 @@ class Converter: NSObject {
             return status
         }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + dviDriverPath
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + dviDriverPath
 
-        let status = controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: [dviFilePath.quotingWithDoubleQuotations()], quiet: quietFlag) ?? false
+        let status = controller?.execCommand(cmdline, shownAs: shown, atDirectory: workingDirectory, withArguments: [dviFilePath.quotingWithDoubleQuotations()], quiet: quietFlag) ?? false
         controller?.appendOutputAndScroll("\n", quiet: quietFlag)
         return status
     }
 
     private func ps2pdf(_ psFilePath: String, outputFile pdfFilePath: String) -> Bool {
         let cmdline = preliminaryCommandsForEnvironmentVariables() + gsPath
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + gsPath
 
         let status = controller?.execCommand(cmdline,
+                                             shownAs: shown,
                                              atDirectory: workingDirectory,
                                              withArguments: ["-dSAFER",
                                                              "-dNOPAUSE",
