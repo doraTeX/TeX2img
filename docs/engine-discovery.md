@@ -34,6 +34,10 @@ Ghostscript のフォルダを従来どおり加え，続いて `/opt/homebrew/b
 MacPorts の Graphviz などを検出する。前のフォルダにあるプログラムは従来どおりそちらを使う。ほかの変換（epstopdf や
 バウンディングボックスの取得などの Ghostscript の呼び出し）の PATH は変更していない。
 出力ウインドウには，追加したフォルダを除いた従来のコマンド行を表示する。
+CLI が PATH の相対フォルダ（`bin`・`link/..` など）で検出したプログラムは，起動したフォルダを基点に，そのフォルダを
+システムと同じく（リンクと `..` を出現順に）解決したパスに検索した名前を付けた絶対パスで実行する（TeXShop 6.01 と同じ。
+`UtilityC.absoluteProgramPath`）。プログラム自体のリンクは解決しないので，起動名で動作の変わる TeX のプログラムも
+その名前のまま実行する。解決できないとき・長すぎるときは，起動したフォルダの後に与えられたとおりのフォルダを付ける。
 コードは `Converter.fallbackSearchFolders`・`Converter.searchPathCommand`，試験は `tests/test_command_search_path.py`。
 
 色設定は[設定ウインドウとカラーテーマ](settings-and-themes.md)を参照。

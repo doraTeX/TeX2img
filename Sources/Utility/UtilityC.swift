@@ -106,6 +106,22 @@ class UtilityC: NSObject {
         task.waitUntilExit()
         guard task.terminationStatus == 0 else { return nil }
         let output = pipe.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return output.isEmpty ? nil : output
+        return output.isEmpty ? nil : absoluteProgramPath(output, from: directory ?? FileManager.default.currentDirectoryPath)
+    }
+
+    /// A program found in a relative folder of PATH, as a full path from `directory` (the folder it was looked for
+    /// from), so that it is run from another folder too: the folder resolved as the system does, links and ".." in the
+    /// order they come, and the name that was looked for after it, so that a program started by its name (a link to
+    /// another TeX program) keeps it. When the folder cannot be resolved, or the path would be too long to start the
+    /// program by, the folder is kept as it was given, after `directory` (TeXShop 6.01). A full path is kept as it is.
+    static func absoluteProgramPath(_ found: String, from directory: String) -> String {
+        guard !found.hasPrefix("/") else { return found }
+        let name = (found as NSString).lastPathComponent
+        let folder = (directory as NSString).appendingPathComponent((found as NSString).deletingLastPathComponent)
+        let given = (folder as NSString).appendingPathComponent(name)
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard realpath(FileManager.default.fileSystemRepresentation(withPath: folder), &buffer) != nil else { return given }
+        let resolved = (String(cString: buffer) as NSString).appendingPathComponent(name)
+        return resolved.utf8.count < Int(PATH_MAX) ? resolved : given
     }
 }

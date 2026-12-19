@@ -207,12 +207,10 @@ class ControllerC: NSObject, OutputController {
     }
 
     /// The program found on PATH (or the path given) from the folder where tex2img was started, as an absolute path
-    /// of an executable file; nil when there is none.
+    /// of an executable file; nil when there is none. A relative folder of PATH gives a path from the folder where
+    /// tex2img was started (UtilityC.absoluteProgramPath).
     private func pathFromLaunchDirectory(_ program: String) -> String? {
-        guard let found = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
-        // A relative folder of PATH gives a path from the folder where tex2img was started.
-        let path = found.hasPrefix("/") ? found
-            : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
+        guard let path = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
         return FileManager.default.isExecutableFile(atPath: path) ? path : nil
     }
 

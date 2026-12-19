@@ -67,6 +67,12 @@ def same(path):
     return str(path).replace('/private/tmp/', '/tmp/')
 
 
+def ran(block, path):
+    """Whether a recorded block is of the program at `path` (links of the folders resolved: a program found through a
+    relative folder of PATH is run by the folder the system resolves)."""
+    return block.startswith('program=') and os.path.realpath(block.split('\n', 1)[0][len('program='):]) == os.path.realpath(path)
+
+
 def told(result, kind, source):
     """The line in which the converter tells the compiler (kind 'LaTeX compiler') or the DVI driver that runs, and where
     it was taken from; '' when there is none."""
@@ -279,7 +285,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
         result = run('--workingdir', 'file', f'{work}/{name}.tex', f'{work}/{name}.pdf', cwd=launch,
                      extra={'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'PATH': 'relbin:' + env['PATH']})
         recorded = calls(root)
-        check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(good)}'),
+        check(result.returncode == 0 and recorded and ran(recorded[-1], good),
               f'{name}: the DVI driver of the folder where tex2img was started: {recorded}', result)
 
     # A DVI driver from the environment, checked before compiling (no directive), from the folder where tex2img was
@@ -288,7 +294,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
                  extra={'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'TEX2IMG_DVIDRIVER': 'dvipdfmx -vv',
                         'PATH': 'relbin:' + env['PATH']})
     recorded = calls(root)
-    check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(good)}') and 'arg=-vv' in recorded[-1],
+    check(result.returncode == 0 and recorded and ran(recorded[-1], good) and 'arg=-vv' in recorded[-1],
           f'a DVI driver of the environment, from the folder where tex2img was started: {recorded}', result)
     # Not found from there, it is not taken from the working folder: neither when it is checked before compiling nor
     # when a DVI file needs it.
@@ -308,6 +314,41 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
             check(len(recorded) == 1 and recorded[0].startswith(f'program={same(dvi_folder)}/uplatex')
                   and (work / f'{name}-none.pdf').exists() is False,
                   f'{name}: the default DVI driver is looked for once the compiler has made a DVI file: {recorded}', result)
+
+    # A program found on PATH through a relative folder is run by its full path, also from the temporary folder where
+    # the conversion works (TeXShop 6.01): the folder is resolved from the folder where tex2img was started, links and
+    # '..' in the order they come, and the name that was looked for is kept.
+    rel_launch = root / 'rellaunch'
+    (rel_launch / 'real' / 'bin').mkdir(parents=True)
+    (rel_launch / 'link').symlink_to(rel_launch / 'real' / 'bin')
+    rel_compiler = rel_launch / 'real' / 'pdflatex'
+    rel_compiler.write_text(FAKE.replace('$(dirname "$0")/..', str(root)))
+    rel_compiler.chmod(0o755)
+    rel_driver = rel_launch / 'real' / 'dvipdfmx'
+    rel_driver.write_text(dvi_driver.read_text().replace('$(dirname "$0")/..', str(root)))
+    rel_driver.chmod(0o755)
+    # Where '..' of link/.. would be without following the link: it must not be run.
+    decoy = rel_launch / 'dvipdfmx'
+    decoy.write_text(f'#!/bin/sh\nprintf \'program=BAD %s\\n--\\n\' "$0" >> "{root}/calls.log"\nexit 1\n')
+    decoy.chmod(0o755)
+    (rel_launch / 'rel.tex').write_text('\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+
+    def program_of(block):
+        return block.split('\n', 1)[0][len('program='):]
+
+    for folder in ('real', 'link/..', './link/../'):
+        result = run('rel.tex', 'rel.pdf', cwd=rel_launch, extra={'PATH': folder + ':' + env['PATH']})
+        recorded = calls(root)
+        program = program_of(recorded[-1]) if recorded else ''
+        check(result.returncode == 0 and program.startswith('/') and '/link' not in program and '/./' not in program
+              and os.path.realpath(program) == os.path.realpath(rel_compiler),
+              f'a compiler found through the relative folder {folder} of PATH runs by its full path: {recorded}', result)
+    result = run('rel.tex', 'reldvi.pdf', cwd=rel_launch, extra={'TEX2IMG_LATEX': f'{dvi_folder}/uplatex', 'PATH': 'link/..:' + env['PATH']})
+    recorded = calls(root)
+    program = program_of(recorded[-1]) if recorded else ''
+    check(result.returncode == 0 and not any(block.startswith('program=BAD') for block in recorded)
+          and os.path.realpath(program) == os.path.realpath(rel_driver) and '/link' not in program,
+          f'a DVI driver found through link/.. of PATH is the one the link leads to: {recorded}', result)
 
     # An output format that is not taken: the ignored lines are told all the same.
     result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
