@@ -311,7 +311,8 @@ class Converter: NSObject {
                 }
                 guard folder.hasPrefix("/") else { continue }
                 folder = (folder as NSString).standardizingPath
-                guard !folder.contains(":") else { continue }
+                // By its byte: a colon followed by a combining mark is still where the PATH is split.
+                guard !folder.utf8.contains(0x3A) else { continue }
                 if !folders.contains(folder) { folders.append(folder) }
             }
         }
@@ -325,7 +326,7 @@ class Converter: NSObject {
     static func searchPathCommand(texFolder: String, gsFolder: String, shellPath: String, fallbackFolders: [String]) -> String {
         let given = Set(shellPath.split(separator: ":").map(String.init) + [texFolder, gsFolder])
         var added = [texFolder, gsFolder]
-        for folder in fallbackFolders where !folder.isEmpty && !folder.contains(":") && !given.contains(folder) && !added.contains(folder) {
+        for folder in fallbackFolders where !folder.isEmpty && !folder.utf8.contains(0x3A) && !given.contains(folder) && !added.contains(folder) {
             added.append(folder)
         }
         return "export PATH=$PATH:" + added.map { $0.quotingWithDoubleQuotations() }.joined(separator: ":") + ";"

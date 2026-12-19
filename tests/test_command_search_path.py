@@ -32,7 +32,7 @@ let paths = work + "/paths"
 let pathsD = work + "/paths.d"
 try! FileManager.default.createDirectory(atPath: pathsD, withIntermediateDirectories: true)
 try! "/usr/local/bin\n/usr/bin\n\n  /bin  \nrelative/bin\n/usr/bin\n".write(toFile: paths, atomically: true, encoding: .utf8)
-try! "/from/ten\n/opt/Example:bin\n/opt/Example::/opt/end\n".write(toFile: pathsD + "/10-ten", atomically: true, encoding: .utf8)
+try! "/from/ten\n/opt/Example:bin\n/opt/Example::/opt/end\n/opt/Example:\u{0301}bin\n".write(toFile: pathsD + "/10-ten", atomically: true, encoding: .utf8)
 try! "/from/two\n~/mine/bin\n~\n/a/./b/../c\n".write(toFile: pathsD + "/2-two", atomically: true, encoding: .utf8)
 try! "/from/zero\n".write(toFile: pathsD + "/02-two", atomically: true, encoding: .utf8)
 
@@ -48,7 +48,7 @@ let command = Probe.searchPathCommand(texFolder: "/Library/TeX/texbin", gsFolder
                                       fallbackFolders: ["/opt/homebrew/bin", "/opt/local/bin", "/usr/bin", "/Library/TeX/texbin", "/Library/Apple/usr/bin"])
 check(command == "export PATH=$PATH:\"/Library/TeX/texbin\":\"/usr/local/bin\":\"/opt/homebrew/bin\":\"/opt/local/bin\":\"/Library/Apple/usr/bin\";",
       "the TeX and Ghostscript folders first, then the fallback folders not in the PATH: \(command)")
-let colons = Probe.searchPathCommand(texFolder: "/T", gsFolder: "/G", shellPath: "/usr/bin", fallbackFolders: ["/x:y", "", "/ok", "/ok"])
+let colons = Probe.searchPathCommand(texFolder: "/T", gsFolder: "/G", shellPath: "/usr/bin", fallbackFolders: ["/x:y", "", "/ok", "/ok", "/x:\u{0301}y", "/x:\u{3099}y"])
 check(colons == "export PATH=$PATH:\"/T\":\"/G\":\"/ok\";", "a fallback folder that is empty or has a colon is left out, and none twice: \(colons)")
 let quoted = Probe.searchPathCommand(texFolder: "/T", gsFolder: "/G", shellPath: "", fallbackFolders: ["/a b/$x"])
 check(quoted == "export PATH=$PATH:\"/T\":\"/G\":\"/a b/\\$x\";", "folders are quoted for the shell: \(quoted)")
@@ -126,8 +126,10 @@ MUTATIONS = [
     ("folders twice", "if !folders.contains(folder) { folders.append(folder) }", "folders.append(folder)"),
     ("fallback before TeX", "        var added = [texFolder, gsFolder]\n", "        var added = fallbackFolders + [texFolder, gsFolder]\n"),
     ("the shell's folders again", " && !given.contains(folder) && ", " && "),
-    ("colons kept", '                guard !folder.contains(":") else { continue }\n', ""),
-    ("colons kept in the command", 'where !folder.isEmpty && !folder.contains(":") &&', "where !folder.isEmpty &&"),
+    ("colons kept", '                guard !folder.utf8.contains(0x3A) else { continue }\n', ""),
+    ("colons kept in the command", 'where !folder.isEmpty && !folder.utf8.contains(0x3A) &&', "where !folder.isEmpty &&"),
+    ("a colon before a combining mark kept", "guard !folder.utf8.contains(0x3A) else", 'guard !folder.contains(":") else'),
+    ("a colon before a combining mark kept in the command", "where !folder.isEmpty && !folder.utf8.contains(0x3A) &&", 'where !folder.isEmpty && !folder.contains(":") &&'),
     ("unquoted", "added.map { $0.quotingWithDoubleQuotations() }", "added.map { $0 }"),
 ]
 
