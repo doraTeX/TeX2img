@@ -67,12 +67,17 @@ protocol OutputController: AnyObject {
     func showPageSkippedWarning(_ pages: [Int])
     func showWhitePageWarning(_ pages: [Int])
     func execCommand(_ command: String, atDirectory path: String, withArguments arguments: [String], quiet: Bool) -> Bool
+    /// Runs a command as execCommand does, showing `shown` in its place in the output (with the same arguments).
+    func execCommand(_ command: String, shownAs shown: String, atDirectory path: String, withArguments arguments: [String],
+                     quiet: Bool) -> Bool
     /// Runs a program directly, without a shell, with this environment. What it writes is read in the kanji
     /// encoding outputKanji gives, or in that of the settings when it is nil.
     func execProgram(_ executablePath: String, atDirectory path: String, withArguments arguments: [String],
                      environment: [String: String], outputKanji: String?, quiet: Bool) -> Bool
     /// The environment that a shell has after these commands, in the same environment as execCommand's shell.
     func shellEnvironment(_ commands: String, atDirectory path: String, quiet: Bool) -> [String: String]?
+    /// The PATH that execCommand's shell starts with.
+    var commandSearchPath: String { get }
     func previewFiles(_ files: [String], withApplication app: String)
     func printResult(_ generatedFiles: [String], quiet: Bool)
     func generationDidFinish(_ status: ExitStatus)
@@ -281,13 +286,64 @@ class Converter: NSObject {
         return (try? output.write(toFile: path, atomically: false, encoding: String.Encoding(rawValue: enc))) != nil
     }
 
-    private func preliminaryCommandsForEnvironmentVariables() -> String {
-        var cmdline = String(format: "export PATH=$PATH:%@:%@;",
-                             latexPath.programPath.deletingLastPathComponent.quotingWithDoubleQuotations(),
-                             gsPath.programPath.deletingLastPathComponent.quotingWithDoubleQuotations())
+    /// The places where package managers and /etc/paths and /etc/paths.d put programs, which the commands look in after
+    /// the PATH they were given and the TeX and Ghostscript folders of the settings (TeXShop 6.01), so that a program
+    /// that TeX runs, such as Graphviz of MacPorts, is found also from an app opened in the Finder. The files of
+    /// /etc/paths.d are read in the order of their names (numbers by their value), each line an absolute folder or one
+    /// beginning with ~. A folder with a colon is left out, as the PATH would split it (TeXShop 6.01).
+    static func fallbackSearchFolders(pathsFile: String = "/etc/paths", pathsDirectory: String = "/etc/paths.d",
+                                      home: String = NSHomeDirectory()) -> [String] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: pathsDirectory)) ?? []).sorted { first, second in
+            let numeric = first.compare(second, options: .numeric)
+            return (numeric == .orderedSame ? first.compare(second, options: .literal) : numeric) == .orderedAscending
+        }
+        var folders = ["/opt/homebrew/bin", "/opt/local/bin"]
+        for file in [pathsFile] + names.map({ (pathsDirectory as NSString).appendingPathComponent($0) }) {
+            guard let contents = try? String(contentsOfFile: file, encoding: .utf8) else { continue }
+            for line in contents.components(separatedBy: .newlines) {
+                var folder = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if folder == "~" {
+                    folder = home
+                } else if folder.hasPrefix("~/") {
+                    folder = (home as NSString).appendingPathComponent(String(folder.dropFirst(2)))
+                } else if folder.hasPrefix("~") {
+                    folder = (folder as NSString).expandingTildeInPath
+                }
+                guard folder.hasPrefix("/") else { continue }
+                folder = (folder as NSString).standardizingPath
+                // By its byte: a colon followed by a combining mark is still where the PATH is split.
+                guard !folder.utf8.contains(0x3A) else { continue }
+                if !folders.contains(folder) { folders.append(folder) }
+            }
+        }
+        return folders
+    }
+
+    /// The PATH the commands are given: the shell's PATH, the TeX and Ghostscript folders of the settings, then the
+    /// fallback folders that are not among them (TeXShop 6.01). A program that the earlier places have is found there as
+    /// before. Empty fallback folders and those with a colon are left out; the TeX and Ghostscript folders are given as
+    /// they were before.
+    static func searchPathCommand(texFolder: String, gsFolder: String, shellPath: String, fallbackFolders: [String]) -> String {
+        let given = Set(shellPath.split(separator: ":").map(String.init) + [texFolder, gsFolder])
+        var added = [texFolder, gsFolder]
+        for folder in fallbackFolders where !folder.isEmpty && !folder.utf8.contains(0x3A) && !given.contains(folder) && !added.contains(folder) {
+            added.append(folder)
+        }
+        return "export PATH=$PATH:" + added.map { $0.quotingWithDoubleQuotations() }.joined(separator: ":") + ";"
+    }
+
+    /// The commands that set the PATH (and TEXINPUTS) before a program. `shown`: as the output shows them, without the
+    /// fallback folders, which would make the command hard to find there.
+    private func preliminaryCommandsForEnvironmentVariables(shown: Bool = false) -> String {
+        var cmdline = Self.searchPathCommand(texFolder: latexPath.programPath.deletingLastPathComponent,
+                                             gsFolder: gsPath.programPath.deletingLastPathComponent,
+                                             shellPath: controller?.commandSearchPath ?? "",
+                                             fallbackFolders: shown ? [] : Self.fallbackSearchFolders())
 
         if let additionalInputPath {
-            cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName)
+            // The name of the engine is one quoted word, so that a name with a space or a line break (kept since the
+            // programs are found by their whole names) does not split the command.
+            cmdline += String(format: "export TEXINPUTS=\"%@:$(kpsewhich -progname=%@ -expand-var='$TEXINPUTS')\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName.quotingForShell())
         }
 
         return cmdline
@@ -309,7 +365,8 @@ class Converter: NSObject {
                                            environment: environment, outputKanji: directOutputKanji, quiet: quietFlag) ?? false
         }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + latexPath
-        return controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + latexPath
+        return controller?.execCommand(cmdline, shownAs: shown, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
     }
 
     private func tex2dvi(_ texFilePath: String) -> Bool {
@@ -364,16 +421,19 @@ class Converter: NSObject {
             return status
         }
         let cmdline = preliminaryCommandsForEnvironmentVariables() + dviDriverPath
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + dviDriverPath
 
-        let status = controller?.execCommand(cmdline, atDirectory: workingDirectory, withArguments: [dviFilePath.quotingWithDoubleQuotations()], quiet: quietFlag) ?? false
+        let status = controller?.execCommand(cmdline, shownAs: shown, atDirectory: workingDirectory, withArguments: [dviFilePath.quotingWithDoubleQuotations()], quiet: quietFlag) ?? false
         controller?.appendOutputAndScroll("\n", quiet: quietFlag)
         return status
     }
 
     private func ps2pdf(_ psFilePath: String, outputFile pdfFilePath: String) -> Bool {
         let cmdline = preliminaryCommandsForEnvironmentVariables() + gsPath
+        let shown = preliminaryCommandsForEnvironmentVariables(shown: true) + gsPath
 
         let status = controller?.execCommand(cmdline,
+                                             shownAs: shown,
                                              atDirectory: workingDirectory,
                                              withArguments: ["-dSAFER",
                                                              "-dNOPAUSE",

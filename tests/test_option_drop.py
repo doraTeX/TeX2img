@@ -2,7 +2,7 @@
 """Runs the drop of files on the editor (TeXTextView) off screen, with a fake NSDraggingInfo (issue #92).
 
 The drag methods are taken from the real source. With the Option key, files are inserted as the TeX code of TeXShop,
-always with absolute paths: \\includegraphics[]{P} for images, \\input{P} for .tex and other files, and
+always with absolute paths: \\includegraphics[]{P} for images (Illustrator files .ai too, TeXShop 6.01), \\input{P} for .tex and other files, and
 \\documentclass / \\usepackage / \\bibliography / \\bibliographystyle with the path without its extension for .cls,
 .sty, .bib and .bst; one line per file, at the drop point, as one change that one Undo takes back. Finder aliases are
 resolved. Without the Option key, the drop reads the file or restores the source, as before; the preamble view takes
@@ -155,6 +155,8 @@ struct Main {
         // Each type of file, with the absolute path; extensions in any case.
         let table: [(String, String)] = [
             ("a.pdf", "\\includegraphics[]{\(dir)/a.pdf}\n"),
+            ("a.ai", "\\includegraphics[]{\(dir)/a.ai}\n"),
+            ("B.AI", "\\includegraphics[]{\(dir)/B.AI}\n"),
             ("a.png", "\\includegraphics[]{\(dir)/a.png}\n"),
             ("a.jpeg", "\\includegraphics[]{\(dir)/a.jpeg}\n"),
             ("a.jpg", "\\includegraphics[]{\(dir)/a.jpg}\n"),
@@ -393,6 +395,7 @@ def main():
         ("sty with its extension", 'case "sty": return "\\\\usepackage{\\(base)}\\n"', 'case "sty": return "\\\\usepackage{\\(path)}\\n"'),
         ("no line feed", 'return "\\\\includegraphics[]{\\(path)}\\n"', 'return "\\\\includegraphics[]{\\(path)}"'),
         ("only the first file", "    }.joined()", "    }.prefix(1).joined()"),
+        ("Illustrator files read with \\input", '["pdf", "ai", "png",', '["pdf", "png",'),
         ("no undo", "        if shouldChangeText(in: range, replacementString: text) {\n            replaceCharacters",
          "        if true {\n            replaceCharacters"),
         ("cursor before the insertion", "setSelectedRange(NSRange(location: range.location + text.nsLength, length: 0))",

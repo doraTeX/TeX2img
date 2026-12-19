@@ -24,6 +24,25 @@ TeX Liveの年、バージョン番号の数値比較順で新しいものを初
   Ghostscriptのコマンドが `/usr/texbin/` で始まっていれば `/Library/TeX/texbin/` にする（引数と引用符はそのまま。
   TeXShop 6.00が起動時に行うのと同じ）。
 
+## 生成時の PATH
+
+LaTeX のコンパイル，DVI ドライバ，PS から PDF への変換（Ghostscript）のコマンドは，シェルの PATH（GUI では
+`/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` を先頭に置いたもの，CLI では起動時の PATH）の後に，設定の LaTeX と
+Ghostscript のフォルダを従来どおり加え，続いて `/opt/homebrew/bin`・`/opt/local/bin`・`/etc/paths`・`/etc/paths.d`
+（ファイル名の順，数字はその値で比較）から得たフォルダのうち，ここまでに現れなかったものを加えて実行する（TeXShop 6.01
+と同じ）。空のフォルダと `:` を含むフォルダは加えない。これにより Finder から開いた TeX2img でも，TeX が実行する
+MacPorts の Graphviz などを検出する。前のフォルダにあるプログラムは従来どおりそちらを使う。ほかの変換（epstopdf や
+バウンディングボックスの取得などの Ghostscript の呼び出し）の PATH は変更していない。
+出力ウインドウには，追加したフォルダを除いた従来のコマンド行を表示する。
+CLI が PATH の相対フォルダ（`bin`・`link/..` など）で検出したプログラムは，起動したフォルダを基点に，そのフォルダを
+システムと同じく（リンクと `..` を出現順に）解決したパスに検索した名前を付けた絶対パスで実行する（TeXShop 6.01 と同じ。
+`UtilityC.absoluteProgramPath`）。プログラム自体のリンクは解決しないので，起動名で動作の変わる TeX のプログラムも
+その名前のまま実行する。解決できないとき・長すぎるとき（システムの表現で `PATH_MAX` 以上）・解決したフォルダにだけ `:` が
+あるとき（生成のコマンドの PATH に入るため）は，起動したフォルダの後に与えられたとおりのフォルダを付ける。`which` の出力は
+最後の改行だけを除き，フォルダ名・プログラム名の前後の空白や改行は維持する。epstopdf・mudraw・pdftops の確認も起動した
+フォルダから行う。試験は `tests/test_cli_program_paths.py`。
+コードは `Converter.fallbackSearchFolders`・`Converter.searchPathCommand`，試験は `tests/test_command_search_path.py`。
+
 色設定は[設定ウインドウとカラーテーマ](settings-and-themes.md)を参照。
 
 ## 回帰テスト

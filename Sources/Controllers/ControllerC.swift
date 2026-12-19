@@ -57,16 +57,26 @@ class ControllerC: NSObject, OutputController {
 
     /// The encoding of TeX's output, from the kanji encoding.
     var outputEncoding: String.Encoding = .utf8
+    /// The command-line tool's shell has the PATH it was started with.
+    var commandSearchPath: String { ProcessInfo.processInfo.environment["PATH"] ?? "" }
     func execCommand(_ command: String,
                            atDirectory path: String,
                            withArguments arguments: [String],
                            quiet: Bool) -> Bool {
-        var cmdline = command + " "
+        execCommand(command, shownAs: command, atDirectory: path, withArguments: arguments, quiet: quiet)
+    }
+
+    func execCommand(_ command: String,
+                     shownAs shown: String,
+                     atDirectory path: String,
+                     withArguments arguments: [String],
+                     quiet: Bool) -> Bool {
+        var tail = " "
         for argument in arguments {
-            cmdline += argument + " "
+            tail += argument + " "
         }
-        cmdline += "2>&1"
-        return runCommand(executable: "/bin/sh", arguments: ["-c", cmdline], environment: nil, display: cmdline,
+        tail += "2>&1"
+        return runCommand(executable: "/bin/sh", arguments: ["-c", command + tail], environment: nil, display: shown + tail,
                           atDirectory: path, outputEncoding: outputEncoding, quiet: quiet)
     }
 
@@ -197,12 +207,10 @@ class ControllerC: NSObject, OutputController {
     }
 
     /// The program found on PATH (or the path given) from the folder where tex2img was started, as an absolute path
-    /// of an executable file; nil when there is none.
+    /// of an executable file; nil when there is none. A relative folder of PATH gives a path from the folder where
+    /// tex2img was started (UtilityC.absoluteProgramPath).
     private func pathFromLaunchDirectory(_ program: String) -> String? {
-        guard let found = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
-        // A relative folder of PATH gives a path from the folder where tex2img was started.
-        let path = found.hasPrefix("/") ? found
-            : URL(fileURLWithPath: found, relativeTo: URL(fileURLWithPath: launchDirectory, isDirectory: true)).standardizedFileURL.path
+        guard let path = UtilityC.getPath(program, atDirectory: launchDirectory) else { return nil }
         return FileManager.default.isExecutableFile(atPath: path) ? path : nil
     }
 
@@ -222,8 +230,10 @@ class ControllerC: NSObject, OutputController {
             """)
     }
 
+    // The helpers are looked for from the folder where tex2img was started, as when they were found at launch: the
+    // conversion works in another folder, where a relative folder of PATH is another one.
     func epstopdfExists() -> Bool {
-        if !UtilityC.checkWhich("epstopdf") {
+        if pathFromLaunchDirectory("epstopdf") == nil {
             showNotFoundError("epstopdf")
             return false
         }
@@ -234,7 +244,7 @@ class ControllerC: NSObject, OutputController {
         if FileManager.default.isExecutableFile(atPath: mudrawPath) {
             return true
         }
-        if UtilityC.checkWhich("mudraw") {
+        if pathFromLaunchDirectory("mudraw") != nil {
             return true
         }
         showNotFoundError("mudraw")
@@ -242,7 +252,7 @@ class ControllerC: NSObject, OutputController {
     }
 
     func pdftopsExists() -> Bool {
-        if !UtilityC.checkWhich("xpdf-pdftops") && !UtilityC.checkWhich("pdftops") {
+        if pathFromLaunchDirectory("xpdf-pdftops") == nil && pathFromLaunchDirectory("pdftops") == nil {
             showNotFoundError("pdftops")
             UtilityC.printStdErr("tex2img: [Error] Place GUI app (TeX2img.app) in /Applications.\n")
             return false

@@ -64,6 +64,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var checkParenCheckBox: NSButton!
 
     var fontTextField: NSTextField!
+    var fontDefaultButton: NSButton!
     var tabWidthTextField: NSTextField!
     var tabWidthStepper: NSStepper!
     var tabIndentCheckBox: NSSwitch!
@@ -339,17 +340,27 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return environment
     }()
 
+    var commandSearchPath: String { Self.commandEnvironment["PATH"] ?? "" }
+
     func execCommand(_ command: String,
                      atDirectory path: String,
                      withArguments arguments: [String],
                      quiet: Bool) -> Bool {
-        var cmdline = command + " "
+        execCommand(command, shownAs: command, atDirectory: path, withArguments: arguments, quiet: quiet)
+    }
+
+    func execCommand(_ command: String,
+                     shownAs shown: String,
+                     atDirectory path: String,
+                     withArguments arguments: [String],
+                     quiet: Bool) -> Bool {
+        var tail = " "
         for argument in arguments {
-            cmdline += argument + " "
+            tail += argument + " "
         }
-        cmdline += "2>&1"
-        return runCommand(executable: "/bin/sh", arguments: ["-c", cmdline], environment: Self.commandEnvironment,
-                          display: cmdline, atDirectory: path, outputKanji: nil, quiet: quiet)
+        tail += "2>&1"
+        return runCommand(executable: "/bin/sh", arguments: ["-c", command + tail], environment: Self.commandEnvironment,
+                          display: shown + tail, atDirectory: path, outputKanji: nil, quiet: quiet)
     }
 
     func execProgram(_ executablePath: String,
@@ -1657,6 +1668,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         guard let font = Self.presentFont(font) else { return }
         fontTextField.stringValue = String(format: "%@ - %.1fpt", SourceFont.displayName(font), font.pointSize)
         fontTextField.toolTip = fontTextField.stringValue
+        // Pressable unless the source has the default font at the default size already (TeXShop 6.01).
+        fontDefaultButton?.isEnabled = !SourceFont.isDefault(font)
     }
 
     private func applicationWillTerminate() {
@@ -2338,13 +2351,18 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         fontMgr.target = self
         fontMgr.action = #selector(changeFont(_:))
         guard let font = Self.presentFont(resolvedSourceFont()), let panel = fontMgr.fontPanel(true) else { return }
+        // The font manager converts the font of the source with what the panel changes (TeXShop 6.01).
+        fontMgr.setSelectedFont(font, isMultiple: false)
         panel.setPanelFont(font, isMultiple: false)
         panel.makeKeyAndOrderFront(self)
         panel.isEnabled = true
     }
 
     @IBAction private func changeFont(_ sender: Any) {
-        guard let selected = Self.presentFont(NSFontManager.shared.selectedFont) else { return }
+        // The font of the source as the panel changes it: while the panel sends this, the manager's selectedFont is
+        // still the font before the change (TeXShop 6.01 converts the font in use, too).
+        guard let current = Self.presentFont(resolvedSourceFont()),
+              let selected = Self.presentFont(NSFontManager.shared.convert(current)) else { return }
         let size = SourceFont.size(selected.pointSize)
         guard let font = size == selected.pointSize ? selected : Self.presentFont(NSFont(descriptor: selected.fontDescriptor, size: size)) else { return }
         applySourceFont(font)
@@ -2353,9 +2371,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
-    /// Gives back the default font (SF Mono) at the size in use.
+    /// Gives back the default font (SF Mono) at the default size, 13 points (TeXShop 6.01).
     @IBAction func restoreDefaultSourceFont(_ sender: Any) {
-        guard let font = Self.defaultSourceFont(size: resolvedSourceFont().pointSize) else { return }
+        guard let font = Self.defaultSourceFont(size: SourceFont.defaultSize) else { return }
         applySourceFont(font)
         if let displayFont = NSFont(name: font.fontName, size: NSFont.systemFontSize) {
             setInvisibleCharacterFont(displayFont)

@@ -19,6 +19,7 @@ final class ControllerG: NSObject {
     var checkSquareCheckBox: NSButton!
     var checkParenCheckBox: NSButton!
     var fontTextField: NSTextField!
+    var fontDefaultButton: NSButton!
     var tabWidthTextField: NSTextField!
     var tabWidthStepper: NSStepper!
     var tabIndentCheckBox: NSSwitch!
@@ -294,6 +295,21 @@ do {
     check(restore != nil && select != nil && name.maxX <= restore!.minX + 0.5 && restore!.maxX <= select!.minX + 0.5,
           "the font row reads name, Restore Default, Select…")
     check(name.width > 40, "the font name keeps some room: \(name.width)")
+    // At the default width too, a long name stops at 240 points, and the title of the row is whole (TeXShop 6.01).
+    _ = layOut(editor, width: settings.minimumContentWidth + SettingsWindowController.sidebarWidth - SettingsWindowController.sidebarMinimumWidth)
+    // Measured as the constraint is, by the alignment rectangle (a label's frame is a little wider).
+    let wideName = controller.fontTextField.alignmentRect(forFrame: controller.fontTextField.frame)
+    check(wideName.width <= 240.5 && wideName.width > 200, "a long font name is at most 240 points wide: \(wideName.width)")
+    let fontRow = all(SettingsRowView.self, in: editor).first { $0.searchTitle == NSLocalizedString("Font", comment: "") }
+    if let title = fontRow?.titleLabel {
+        check(title.frame.width >= title.fittingSize.width - 1, "the title of the font row is whole: \(title.frame.width) for \(title.fittingSize.width)")
+    } else {
+        check(false, "the font row has its title")
+    }
+    // The search of Settings finds the row by its buttons (TeXShop 6.01).
+    let entries = SettingsWindowController.searchEntries(in: editor).filter { $0.row === fontRow }
+    check(entries.contains { $0.note.contains(NSLocalizedString("Restore Default", comment: "")) && $0.note.contains(NSLocalizedString("Select…", comment: "")) },
+          "the font row is found by Restore Default and Select…: \(entries.map(\.note))")
     editor.removeFromSuperview()
 }
 

@@ -194,8 +194,12 @@ extension ControllerG {
         fontTextField.textColor = .secondaryLabelColor
         fontTextField.lineBreakMode = .byTruncatingTail
         fontTextField.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(250), for: .horizontal)
+        // A long font name is shortened at its end, and shown whole on hover, so that the row's title keeps its room
+        // (TeXShop 6.01).
+        fontTextField.allowsExpansionToolTips = true
+        fontTextField.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
         let fontButton = SettingsUI.makeButton(label("Select…"), target: self, action: #selector(showFontPanelOfSource(_:)))
-        let fontDefaultButton = SettingsUI.makeButton(label("Restore Default"), target: self, action: #selector(restoreDefaultSourceFont(_:)))
+        fontDefaultButton = SettingsUI.makeButton(label("Restore Default"), target: self, action: #selector(restoreDefaultSourceFont(_:)))
         wrapLineCheckBox = makeSwitch(refresh)
         tabWidthTextField = SettingsUI.makeNumberField(minimum: 1, maximum: 100)
         tabWidthTextField.toolTip = label("Tab width")
@@ -232,9 +236,12 @@ extension ControllerG {
         showFullwidthSpaceCharacterCheckBox = makeSwitch(refresh)
         showNewLineCharacterCheckBox = makeSwitch(refresh)
         showTabCharacterCheckBox = makeSwitch(refresh)
+        let fontRow = SettingsUI.row(label("Font"), SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton]))
+        // The row is found by its buttons too, as in TeXShop's search of Settings.
+        fontRow.searchKeywords = [label("Select…"), label("Restore Default")].joined(separator: " ")
         let editor = SettingsUI.pane(header: header("Editor"), groups: [
             SettingsUI.group(label("Display"), [
-                SettingsUI.row(label("Font"), SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton])),
+                fontRow,
                 SettingsUI.row(label("Wrap lines"), wrapLineCheckBox),
             ]),
             SettingsUI.group(label("Formatting"), [

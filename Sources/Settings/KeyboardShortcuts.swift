@@ -1022,6 +1022,8 @@ final class SystemShortcuts {
         let modifiers: UInt32
         var name: String?
         var category: String?
+        /// For Show Help menu and Move focus to next window, the character of their key (TeXShop 6.01).
+        var character: String?
     }
 
     /// The keyboard layout the keys are on: its identifier, key layout data and keyboard type.
@@ -1087,7 +1089,10 @@ final class SystemShortcuts {
     private static func make(_ entries: [Entry]) -> SystemShortcuts {
         let layout = currentLayout()
         let shortcuts = entries.compactMap { entry -> SystemShortcut? in
-            let bindings = Self.bindings(code: entry.code, carbonModifiers: entry.modifiers, layout: layout.data, keyboardType: layout.keyboardType)
+            let byCharacter = entry.character.map { !$0.isEmpty } == true && entry.modifiers & carbonGlobe == 0
+            let bindings = byCharacter
+                ? Self.characterBindings(character: entry.character!, carbonModifiers: entry.modifiers, layout: layout.data, keyboardType: layout.keyboardType)
+                : Self.bindings(code: entry.code, carbonModifiers: entry.modifiers, layout: layout.data, keyboardType: layout.keyboardType)
             return bindings.isEmpty ? nil : SystemShortcut(name: entry.name, category: entry.category, bindings: bindings)
         }
         return SystemShortcuts(entries: entries, shortcuts: shortcuts, layout: layout.identifier)
@@ -1149,6 +1154,71 @@ final class SystemShortcuts {
         return ShortcutKeys.eventBindings(event, unshifted: plain)
     }
 
+    /// The bindings of Show Help menu and Move focus to next window, which AppKit matches by the character of their key and
+    /// not by the key's place: the keys that type the character on a keyboard layout, alone or with Shift or Option, with
+    /// the shortcut's Carbon modifiers and those the character needs (TeXShop 6.01).
+    static func characterBindings(character: String, carbonModifiers: UInt32, layout: CFData?, keyboardType: UInt32) -> [ShortcutBinding] {
+        guard character.utf16.count == 1, let layout else { return [] }
+        var found: [ShortcutBinding] = []
+        for code in UInt16(0)..<128 where functionKeys[code] == nil {
+            // A key that types a control character by itself is left out, though one of them types / with Shift on a US
+            // layout: its spellings, such as Command-/ without Shift, would take keys of other commands. A dead key, or
+            // one that types a character outside the BMP, still counts by what it types with Shift or Option.
+            let plain = ShortcutKeys.layoutCharacters(layout, keyCode: code, flags: [], keyboardType: keyboardType).utf16
+            let first = plain.count == 1 ? plain.first! : 0x20
+            if first < 0x20 || first == 0x7f { continue }
+            // The key is pressed with the shortcut's modifiers and those the character needs on this layout: a set of
+            // modifiers counts only when no smaller one types the character on the same key.
+            var typing: [NSEvent.ModifierFlags] = []
+            for needed: NSEvent.ModifierFlags in [[], .shift, .option, [.shift, .option]] {
+                if typing.contains(where: { needed.isSuperset(of: $0) }) { continue }
+                guard ShortcutKeys.layoutCharacters(layout, keyCode: code, flags: needed, keyboardType: keyboardType).utf16
+                        .elementsEqual(character.utf16) else { continue }
+                typing.append(needed)
+                for binding in bindings(code: code, carbonModifiers: carbonModifiers | carbon(fromFlags: needed.rawValue), layout: layout,
+                                        keyboardType: keyboardType) where !found.contains(binding) {
+                    found.append(binding)
+                }
+            }
+        }
+        return found
+    }
+
+    /// Two shortcuts of macOS are matched by AppKit in the application, as keys of its own: Show Help menu (Shift-Command-/
+    /// by default) and Move focus to next window (Command-` by default). AppKit matches them by the character of their
+    /// key, on any key that types it, with the modifiers it needs on the layout (/ on a US layout and Shift-7 on a German
+    /// one; @ given to Move focus to next window is Shift-2 on a US layout and Option-L on a German one), and not by the
+    /// key's place on the keyboard. macOS takes its other shortcuts by the key's place.
+    static let characterShortcuts: Set<Int> = [27, 98]
+
+    /// The character System Settings saves with the key (its first parameter), or for the default key, the character of
+    /// that key on a US layout, where System Settings' tables place it. nil for a key without a character.
+    static func shortcutCharacter(number: Int, code: UInt16, saved: [String: Any]) -> String? {
+        if let entry = saved[String(number)] as? [String: Any], (entry["enabled"] as? NSNumber)?.boolValue == true,
+           let parameters = (entry["value"] as? [String: Any])?["parameters"] as? [Any], parameters.count >= 3,
+           let savedCode = parameters[1] as? NSNumber, savedCode.uint16Value == code {
+            guard let value = parameters[0] as? NSNumber else { return nil }
+            let c = value.uint16Value
+            guard c > 0x20, c < 0x7f, let scalar = Unicode.Scalar(c) else { return nil }
+            return String(Character(scalar)).lowercased()
+        }
+        let character = ShortcutKeys.layoutCharacters(usLayoutData, keyCode: code, flags: [], keyboardType: UInt32(LMGetKbdType()))
+        guard character.utf16.count == 1, let c = character.utf16.first, c > 0x20, c < 0x7f else { return nil }
+        return character
+    }
+
+    /// The key layout data of the US layout; nil where it is not installed.
+    private static let usLayoutData: CFData? = {
+        let filter = [kTISPropertyInputSourceID as String: "com.apple.keylayout.US"] as CFDictionary
+        let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+        // The layout data lives as long as the input sources do; the list is kept with it.
+        usLayoutSources = sources
+        return sources.first.flatMap { source in
+            TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData).map { Unmanaged<CFData>.fromOpaque($0).takeUnretainedValue() }
+        }
+    }()
+    private static var usLayoutSources: [TISInputSource] = []
+
     /// System Settings' tables: an item has its number ("sybmolichotkey", as the tables spell it), its English name and
     /// default key; Mission Control's desktops come from a table of their own.
     private static func visitTable(_ node: Any?, category: String?, _ visit: ([String: Any], String?) -> Void) {
@@ -1180,8 +1250,11 @@ final class SystemShortcuts {
         // A saved key decides for its number: one turned off or moved is not the one that has the key.
         for (number, value) in saved {
             guard let entry = value as? [String: Any], (entry["enabled"] as? NSNumber)?.boolValue == true,
-                  let parameters = (entry["value"] as? [String: Any])?["parameters"] as? [NSNumber], parameters.count >= 3 else { continue }
-            if parameters[1].uint16Value == code && carbon(fromFlags: parameters[2].uintValue) == wanted { return Int(number) }
+                  let parameters = (entry["value"] as? [String: Any])?["parameters"] as? [Any], parameters.count >= 3,
+                  // The character (the first parameter) is not read here: a saved key whose character is not a number
+                  // still has its number (TeXShop 6.01).
+                  let savedCode = parameters[1] as? NSNumber, let savedModifiers = parameters[2] as? NSNumber else { continue }
+            if savedCode.uint16Value == code && carbon(fromFlags: savedModifiers.uintValue) == wanted { return Int(number) }
         }
         var found: Int?
         for table in tables {
@@ -1209,7 +1282,8 @@ final class SystemShortcuts {
             guard (hotKey[kHISymbolicHotKeyEnabled as String] as? NSNumber)?.boolValue == true,
                   let code = (hotKey[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint16Value, code < 128 else { continue }
             let modifiers = (hotKey[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value ?? 0
-            let english = number(code: code, carbonModifiers: modifiers, saved: saved, tables: tables).flatMap { names[$0] }
+            let number = number(code: code, carbonModifiers: modifiers, saved: saved, tables: tables)
+            let english = number.flatMap { names[$0] }
             if named && english == nil { continue }
             // Window management (Minimize, Fill, tiles) works on the window in front as the application's own Window menu
             // does, Command-M being the key of both: it takes no key from TeX2img.
@@ -1218,6 +1292,10 @@ final class SystemShortcuts {
             if let english {
                 entry.name = localize(english.name)
                 if !english.category.isEmpty { entry.category = localize(english.category) }
+            }
+            if let number, characterShortcuts.contains(number),
+               let character = shortcutCharacter(number: number, code: code, saved: saved), !character.isEmpty {
+                entry.character = character
             }
             entries.append(entry)
         }

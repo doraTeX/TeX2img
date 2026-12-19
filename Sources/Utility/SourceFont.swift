@@ -46,6 +46,13 @@ enum SourceFont {
                            available: NSFontManager.shared.availableFonts)
     }
 
+    /// Whether `font` is already what Restore Default gives: the default font at the default size (TeXShop 6.01).
+    static func isDefault(_ font: NSFont?) -> Bool {
+        guard let font = present(font) else { return false }
+        let standard = defaultFont()
+        return font.fontName == standard.fontName && font.pointSize == standard.pointSize
+    }
+
     /// The font that a saved name and size give: the saved face when there is one, at a size kept between 1 and 288;
     /// otherwise the default font at that size. A saved Osaka-Mono is the old built-in default, so it follows the new one.
     static func saved(name: String?, size: CGFloat?) -> NSFont {
