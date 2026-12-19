@@ -230,8 +230,10 @@ class ControllerC: NSObject, OutputController {
             """)
     }
 
+    // The helpers are looked for from the folder where tex2img was started, as when they were found at launch: the
+    // conversion works in another folder, where a relative folder of PATH is another one.
     func epstopdfExists() -> Bool {
-        if !UtilityC.checkWhich("epstopdf") {
+        if pathFromLaunchDirectory("epstopdf") == nil {
             showNotFoundError("epstopdf")
             return false
         }
@@ -242,7 +244,7 @@ class ControllerC: NSObject, OutputController {
         if FileManager.default.isExecutableFile(atPath: mudrawPath) {
             return true
         }
-        if UtilityC.checkWhich("mudraw") {
+        if pathFromLaunchDirectory("mudraw") != nil {
             return true
         }
         showNotFoundError("mudraw")
@@ -250,7 +252,7 @@ class ControllerC: NSObject, OutputController {
     }
 
     func pdftopsExists() -> Bool {
-        if !UtilityC.checkWhich("xpdf-pdftops") && !UtilityC.checkWhich("pdftops") {
+        if pathFromLaunchDirectory("xpdf-pdftops") == nil && pathFromLaunchDirectory("pdftops") == nil {
             showNotFoundError("pdftops")
             UtilityC.printStdErr("tex2img: [Error] Place GUI app (TeX2img.app) in /Applications.\n")
             return false

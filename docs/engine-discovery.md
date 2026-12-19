@@ -37,7 +37,10 @@ MacPorts の Graphviz などを検出する。前のフォルダにあるプロ�
 CLI が PATH の相対フォルダ（`bin`・`link/..` など）で検出したプログラムは，起動したフォルダを基点に，そのフォルダを
 システムと同じく（リンクと `..` を出現順に）解決したパスに検索した名前を付けた絶対パスで実行する（TeXShop 6.01 と同じ。
 `UtilityC.absoluteProgramPath`）。プログラム自体のリンクは解決しないので，起動名で動作の変わる TeX のプログラムも
-その名前のまま実行する。解決できないとき・長すぎるときは，起動したフォルダの後に与えられたとおりのフォルダを付ける。
+その名前のまま実行する。解決できないとき・長すぎるとき（システムの表現で `PATH_MAX` 以上）・解決したフォルダにだけ `:` が
+あるとき（生成のコマンドの PATH に入るため）は，起動したフォルダの後に与えられたとおりのフォルダを付ける。`which` の出力は
+最後の改行だけを除き，フォルダ名・プログラム名の前後の空白や改行は維持する。epstopdf・mudraw・pdftops の確認も起動した
+フォルダから行う。試験は `tests/test_cli_program_paths.py`。
 コードは `Converter.fallbackSearchFolders`・`Converter.searchPathCommand`，試験は `tests/test_command_search_path.py`。
 
 色設定は[設定ウインドウとカラーテーマ](settings-and-themes.md)を参照。
