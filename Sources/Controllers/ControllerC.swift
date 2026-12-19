@@ -57,6 +57,8 @@ class ControllerC: NSObject, OutputController {
 
     /// The encoding of TeX's output, from the kanji encoding.
     var outputEncoding: String.Encoding = .utf8
+    /// The command-line tool's shell has the PATH it was started with.
+    var commandSearchPath: String { ProcessInfo.processInfo.environment["PATH"] ?? "" }
     func execCommand(_ command: String,
                            atDirectory path: String,
                            withArguments arguments: [String],

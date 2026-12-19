@@ -340,6 +340,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return environment
     }()
 
+    var commandSearchPath: String { Self.commandEnvironment["PATH"] ?? "" }
+
     func execCommand(_ command: String,
                      atDirectory path: String,
                      withArguments arguments: [String],

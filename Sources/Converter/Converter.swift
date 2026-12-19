@@ -73,6 +73,8 @@ protocol OutputController: AnyObject {
                      environment: [String: String], outputKanji: String?, quiet: Bool) -> Bool
     /// The environment that a shell has after these commands, in the same environment as execCommand's shell.
     func shellEnvironment(_ commands: String, atDirectory path: String, quiet: Bool) -> [String: String]?
+    /// The PATH that execCommand's shell starts with.
+    var commandSearchPath: String { get }
     func previewFiles(_ files: [String], withApplication app: String)
     func printResult(_ generatedFiles: [String], quiet: Bool)
     func generationDidFinish(_ status: ExitStatus)
@@ -281,10 +283,51 @@ class Converter: NSObject {
         return (try? output.write(toFile: path, atomically: false, encoding: String.Encoding(rawValue: enc))) != nil
     }
 
+    /// The places where package managers and /etc/paths and /etc/paths.d put programs, which the commands look in after
+    /// the PATH they were given and the TeX and Ghostscript folders of the settings (TeXShop 6.01), so that a program
+    /// that TeX runs, such as Graphviz of MacPorts, is found also from an app opened in the Finder. The files of
+    /// /etc/paths.d are read in the order of their names (numbers by their value), each line an absolute folder or one
+    /// beginning with ~.
+    static func fallbackSearchFolders(pathsFile: String = "/etc/paths", pathsDirectory: String = "/etc/paths.d",
+                                      home: String = NSHomeDirectory()) -> [String] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: pathsDirectory)) ?? []).sorted { first, second in
+            let numeric = first.compare(second, options: .numeric)
+            return (numeric == .orderedSame ? first.compare(second, options: .literal) : numeric) == .orderedAscending
+        }
+        var folders = ["/opt/homebrew/bin", "/opt/local/bin"]
+        for file in [pathsFile] + names.map({ (pathsDirectory as NSString).appendingPathComponent($0) }) {
+            guard let contents = try? String(contentsOfFile: file, encoding: .utf8) else { continue }
+            for line in contents.components(separatedBy: .newlines) {
+                var folder = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if folder == "~" {
+                    folder = home
+                } else if folder.hasPrefix("~/") {
+                    folder = (home as NSString).appendingPathComponent(String(folder.dropFirst(2)))
+                } else if folder.hasPrefix("~") {
+                    folder = (folder as NSString).expandingTildeInPath
+                }
+                guard folder.hasPrefix("/") else { continue }
+                folder = (folder as NSString).standardizingPath
+                if !folders.contains(folder) { folders.append(folder) }
+            }
+        }
+        return folders
+    }
+
+    /// The PATH the commands are given: the shell's PATH, the TeX and Ghostscript folders of the settings, then the
+    /// fallback folders that are not among them (TeXShop 6.01). A program that the earlier places have is found there as
+    /// before.
+    static func searchPathCommand(texFolder: String, gsFolder: String, shellPath: String, fallbackFolders: [String]) -> String {
+        let given = Set(shellPath.split(separator: ":").map(String.init) + [texFolder, gsFolder])
+        let added = [texFolder, gsFolder] + fallbackFolders.filter { !given.contains($0) }
+        return "export PATH=$PATH:" + added.map { $0.quotingWithDoubleQuotations() }.joined(separator: ":") + ";"
+    }
+
     private func preliminaryCommandsForEnvironmentVariables() -> String {
-        var cmdline = String(format: "export PATH=$PATH:%@:%@;",
-                             latexPath.programPath.deletingLastPathComponent.quotingWithDoubleQuotations(),
-                             gsPath.programPath.deletingLastPathComponent.quotingWithDoubleQuotations())
+        var cmdline = Self.searchPathCommand(texFolder: latexPath.programPath.deletingLastPathComponent,
+                                             gsFolder: gsPath.programPath.deletingLastPathComponent,
+                                             shellPath: controller?.commandSearchPath ?? "",
+                                             fallbackFolders: Self.fallbackSearchFolders())
 
         if let additionalInputPath {
             cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName)

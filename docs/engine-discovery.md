@@ -24,6 +24,15 @@ TeX Liveの年、バージョン番号の数値比較順で新しいものを初
   Ghostscriptのコマンドが `/usr/texbin/` で始まっていれば `/Library/TeX/texbin/` にする（引数と引用符はそのまま。
   TeXShop 6.00が起動時に行うのと同じ）。
 
+## 生成時の PATH
+
+生成のコマンドは，シェルの PATH（GUI では `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` を先頭に置いたもの，CLI では
+起動時の PATH）の後に，設定の LaTeX と Ghostscript のフォルダ，続いて `/opt/homebrew/bin`・`/opt/local/bin`・
+`/etc/paths`・`/etc/paths.d` のフォルダ（ファイル名の順，数字はその値で比較）を加えて実行する（TeXShop 6.01 と同じ）。
+シェルの PATH と重なるフォルダは加えない。これにより Finder から開いた TeX2img でも，TeX が実行する MacPorts の
+Graphviz などを検出する。前のフォルダにあるプログラムは従来どおりそちらを使う。
+コードは `Converter.fallbackSearchFolders`・`Converter.searchPathCommand`，試験は `tests/test_command_search_path.py`。
+
 色設定は[設定ウインドウとカラーテーマ](settings-and-themes.md)を参照。
 
 ## 回帰テスト
