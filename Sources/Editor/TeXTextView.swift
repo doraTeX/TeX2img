@@ -7,8 +7,9 @@ private let legacyFilenamesType = NSPasteboard.PasteboardType("NSFilenamesPboard
 /// The old name of plain text, under which AppKit asks a text view to paste it.
 private let legacyStringType = NSPasteboard.PasteboardType("NSStringPboardType")
 
-/// The image types that TeXShop inserts with \includegraphics when they are dropped.
-private let dropGraphicsExtensions = ["pdf", "png", "jpeg", "jpg", "tiff", "tif", "eps", "ps"]
+/// The image types that TeXShop inserts with \includegraphics when they are dropped; Illustrator files (.ai) too, as
+/// dvipdfmx and XeTeX include them like PDF (TeXShop 6.01).
+private let dropGraphicsExtensions = ["pdf", "ai", "png", "jpeg", "jpg", "tiff", "tif", "eps", "ps"]
 
 /// A dropped file, or the original of a Finder alias, as in TeXShop (the alias itself when it cannot be resolved).
 /// Symbolic links are kept.
