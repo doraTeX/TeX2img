@@ -63,6 +63,14 @@ def structure(controller, settings):
         problems.append("Settings does not name the font by SourceFont.displayName")
     if "SourceFont.saved(name:" not in controller:
         problems.append("saved fonts are not read by SourceFont.saved")
+    change = controller[controller.find("private func changeFont(_ sender: Any)"):]
+    change = change[:change.find("\n    }\n")]
+    if "NSFontManager.shared.convert(current)" not in change or "NSFontManager.shared.selectedFont" in change:
+        problems.append("a change in the Font panel is not taken from the font in use (it would come one change late)")
+    show = controller[controller.find("func showFontPanelOfSource(_ sender: Any)"):]
+    show = show[:show.find("\n    }\n")]
+    if "fontMgr.setSelectedFont(font, isMultiple: false)" not in show:
+        problems.append("the font manager does not have the source font when the panel opens")
     if "SourceFont.size(selected.pointSize)" not in controller:
         problems.append("a size from the Font panel is not kept between 1 and 288")
     return problems
@@ -94,6 +102,8 @@ def main():
             ("source", "another weight counts as the default", "return font.fontName == standard.fontName && font.pointSize == standard.pointSize", "return isSystemMonospaced(font) && font.pointSize == standard.pointSize"),
             ("settings", "the font row is not found by Restore Default", 'fontRow.searchKeywords = [label("Select…"), label("Restore Default")]', 'fontRow.searchKeywords = [label("Select…")]'),
             ("settings", "long font names are not kept short", "fontTextField.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true", "_ = 240"),
+            ("controller", "the Font panel's change read from selectedFont", "NSFontManager.shared.convert(current)", "NSFontManager.shared.selectedFont"),
+            ("controller", "the panel opens without the source font", "        fontMgr.setSelectedFont(font, isMultiple: false)\n", ""),
             ("controller", "Restore Default takes another window's Font panel", "manager.target === self", "manager.target !== nil"),
             ("settings", "no Restore Default button", "SettingsUI.hstack([fontTextField, fontDefaultButton, fontButton])", "SettingsUI.hstack([fontTextField, fontButton])"),
         ]

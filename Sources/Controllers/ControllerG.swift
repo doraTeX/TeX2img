@@ -2341,13 +2341,18 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         fontMgr.target = self
         fontMgr.action = #selector(changeFont(_:))
         guard let font = Self.presentFont(resolvedSourceFont()), let panel = fontMgr.fontPanel(true) else { return }
+        // The font manager converts the font of the source with what the panel changes (TeXShop 6.01).
+        fontMgr.setSelectedFont(font, isMultiple: false)
         panel.setPanelFont(font, isMultiple: false)
         panel.makeKeyAndOrderFront(self)
         panel.isEnabled = true
     }
 
     @IBAction private func changeFont(_ sender: Any) {
-        guard let selected = Self.presentFont(NSFontManager.shared.selectedFont) else { return }
+        // The font of the source as the panel changes it: while the panel sends this, the manager's selectedFont is
+        // still the font before the change (TeXShop 6.01 converts the font in use, too).
+        guard let current = Self.presentFont(resolvedSourceFont()),
+              let selected = Self.presentFont(NSFontManager.shared.convert(current)) else { return }
         let size = SourceFont.size(selected.pointSize)
         guard let font = size == selected.pointSize ? selected : Self.presentFont(NSFont(descriptor: selected.fontDescriptor, size: size)) else { return }
         applySourceFont(font)
