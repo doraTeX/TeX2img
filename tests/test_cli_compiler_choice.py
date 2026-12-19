@@ -350,6 +350,20 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
           and os.path.realpath(program) == os.path.realpath(rel_driver) and '/link' not in program,
           f'a DVI driver found through link/.. of PATH is the one the link leads to: {recorded}', result)
 
+    # A compiler whose name ends with a line feed (kept, as which gives it) or has a quote is given TEXINPUTS as any
+    # other: its name is one quoted word of the kpsewhich command that reads TEXINPUTS.
+    odd_folder = root / 'oddbin'
+    odd_folder.mkdir()
+    odd_real = make_fake(odd_folder, 'pdflatex')
+    for name in ('pdflatex\n', "it's"):
+        (odd_folder / name).symlink_to(odd_real)
+        result = run('--latex', '"' + name + '"', 'plain.tex', 'odd.pdf', extra={'PATH': f'{odd_folder}:' + env['PATH']})
+        recorded = calls(root)
+        inputs = [line[len('TEXINPUTS='):] for block in recorded for line in block.splitlines() if line.startswith('TEXINPUTS=')]
+        check(result.returncode == 0 and inputs and ':.' in inputs[-1] and not inputs[-1].endswith(':')
+              and 'command not found' not in result.stdout + result.stderr,
+              f'the compiler {name!r} is given the TEXINPUTS that kpsewhich reads: {inputs}', result)
+
     # An output format that is not taken: the ignored lines are told all the same.
     result = run('bad.tex', 'bad.xyz', extra=environment_latex, cwd=source_folder)
     calls(root)

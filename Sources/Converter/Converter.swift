@@ -341,7 +341,9 @@ class Converter: NSObject {
                                              fallbackFolders: shown ? [] : Self.fallbackSearchFolders())
 
         if let additionalInputPath {
-            cmdline += String(format: "export TEXINPUTS=\"%@:`kpsewhich -progname=%@ -expand-var=\\\\$TEXINPUTS`\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName)
+            // The name of the engine is one quoted word, so that a name with a space or a line break (kept since the
+            // programs are found by their whole names) does not split the command.
+            cmdline += String(format: "export TEXINPUTS=\"%@:$(kpsewhich -progname=%@ -expand-var='$TEXINPUTS')\";", additionalInputPath.escapingForShellDoubleQuotes(), engineName.quotingForShell())
         }
 
         return cmdline
