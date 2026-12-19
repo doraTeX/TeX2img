@@ -64,6 +64,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var checkParenCheckBox: NSButton!
 
     var fontTextField: NSTextField!
+    var fontDefaultButton: NSButton!
     var tabWidthTextField: NSTextField!
     var tabWidthStepper: NSStepper!
     var tabIndentCheckBox: NSSwitch!
@@ -1657,6 +1658,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         guard let font = Self.presentFont(font) else { return }
         fontTextField.stringValue = String(format: "%@ - %.1fpt", SourceFont.displayName(font), font.pointSize)
         fontTextField.toolTip = fontTextField.stringValue
+        // Pressable unless the source has the default font at the default size already (TeXShop 6.01).
+        fontDefaultButton?.isEnabled = !SourceFont.isDefault(font)
     }
 
     private func applicationWillTerminate() {
@@ -2353,9 +2356,9 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
-    /// Gives back the default font (SF Mono) at the size in use.
+    /// Gives back the default font (SF Mono) at the default size, 13 points (TeXShop 6.01).
     @IBAction func restoreDefaultSourceFont(_ sender: Any) {
-        guard let font = Self.defaultSourceFont(size: resolvedSourceFont().pointSize) else { return }
+        guard let font = Self.defaultSourceFont(size: SourceFont.defaultSize) else { return }
         applySourceFont(font)
         if let displayFont = NSFont(name: font.fontName, size: NSFont.systemFontSize) {
             setInvisibleCharacterFont(displayFont)

@@ -55,4 +55,11 @@ check(SourceFont.isSystemMonospaced(semibold) && SourceFont.displayName(semibold
       SourceFont.displayName(semibold) != "SF Mono Regular", "another weight is named SF Mono and its face (\(SourceFont.displayName(semibold)))")
 check(!SourceFont.isSystemMonospaced(helvetica) && !SourceFont.isSystemMonospaced(menlo), "other fonts are not the monospaced system font")
 
+// Restore Default is dimmed only for what it gives: SF Mono Regular at 13 points (TeXShop 6.01).
+check(SourceFont.isDefault(font), "the default font at 13 points is the default")
+check(!SourceFont.isDefault(bigger), "the default font at another size is not the default")
+check(!SourceFont.isDefault(semibold), "another weight at 13 points is not the default")
+check(!SourceFont.isDefault(SourceFont.saved(name: "Menlo-Regular", size: 13)), "another font at 13 points is not the default")
+check(!SourceFont.isDefault(nil), "no font is not the default")
+
 exit(failures == 0 ? 0 : 1)
