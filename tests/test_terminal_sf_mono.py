@@ -11,7 +11,8 @@ are registered for this process before the call returns (unregistering them succ
 of the Font panel, and a source font saved as SF Mono from the panel is used as it is, while the default font and
 Restore Default stay the monospaced system font at 13 points; main() registers them before NSApplicationMain.
 It also checks that Terminal of this macOS still has its twelve SF-Mono-*.otf files: run it after each update of
-macOS. Fonts are registered only for the test's own process. No window is shown.
+macOS. Fonts are registered only for the test's own process. No window is shown. Where SF Mono is not installed, the
+mutation that makes the entry ignore the installed families cannot be told apart and is skipped.
 
 Usage: python3 tests/test_terminal_sf_mono.py [--mutations]
 With --mutations, each mutation of the sources is checked to make the test fail.
@@ -42,6 +43,7 @@ MUTATIONS = [
      "                    failed += 1\n"
      "                }\n",
      "                _ = error\n                failed += 1\n"),
+    # Detectable only where SF Mono is installed (and enabled): elsewhere the entry registers the fonts either way.
     ("entry-ignores-families", REGISTRATION, "return register(from: fontsFolder, families: families)",
      "return register(from: fontsFolder, families: families.isEmpty ? [] : [])"),
     ("any-failure-fails", REGISTRATION, "return failed < urls.count ? .registered : .failed",
@@ -81,8 +83,12 @@ def main():
     code, output = run_probe(texts)
     print(output, end="")
     failed = code != 0
+    installed = "the entry registers nothing on a Mac with SF Mono installed" in output
     if "--mutations" in sys.argv:
         for name, path, old, new in MUTATIONS:
+            if name == "entry-ignores-families" and not installed:
+                print(f"SKIP: mutation '{name}' (SF Mono is not installed on this Mac, so the entry registers the fonts either way)")
+                continue
             if texts[path].count(old) != 1:
                 print(f"FAIL: mutation '{name}' does not apply")
                 failed = True

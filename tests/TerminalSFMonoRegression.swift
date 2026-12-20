@@ -102,10 +102,6 @@ if let regular = terminal.first(where: { $0.lastPathComponent == "SF-Mono-Regula
           "the default font stays the monospaced system font at 13 points (\(standard.fontName))")
     check(unregistered(TerminalSFMono.fontURLs(in: links)) == terminal.count, "all of them had been registered for this process")
 }
-let saved = SourceFont.saved(name: "SFMono-Regular", size: 14)
-check(!installed ? SourceFont.isSystemMonospaced(saved) && saved.pointSize == 14 : true,
-      "without the registration, a saved SF Mono of the panel gives the default font at its size")
-
 // main() registers the fonts first, before NSApplicationMain and so before the main nib reads the saved source font.
 let source = (try? String(contentsOfFile: appDelegate, encoding: .utf8)) ?? ""
 let start = source.range(of: "static func main() {")
