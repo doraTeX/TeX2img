@@ -31,6 +31,15 @@ Issue #105（カラーテーマ）と #106（設定ウインドウの再設計�
   （「選択...」「デフォルトに戻す」）でも検出する。SF Mono がない macOS では Menlo、
   それもなければユーザの固定幅フォント。保存したフォントがないとき・以前のデフォルト Osaka-Mono のときは
   デフォルトのフォントをその大きさで使う。大きさは 1〜288pt に収め、無限大などは 13pt。
+- フォントパネルの SF Mono（TeXShop 6.01 と同じ）：`NSFont.monospacedSystemFont` はフォントパネルに表示されないので，
+  起動の最初（`NSApplicationMain` の前，保存したフォントを読み込む前）に，ターミナルに同梱の
+  `/System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts/SF-Mono-*.otf`（12 ファイル）を
+  `CTFontManagerRegisterFontURLs` の `.process` で TeX2img のプロセスだけに登録する（`Sources/Utility/TerminalSFMono.swift`）。
+  フォントパネルで選択した SF Mono は保存され，次の起動でも使用できる。コピーもファイルへの書き込みもせず，登録は終了で消える。
+  `SF Mono` ファミリーがすでに使用できる（利用者がインストールした）ときは登録しない。macOS 26 以降のターミナルの
+  `SFMono-Terminal.ttf`（`SF Mono Terminal`）は登録しない。ファイルがないときは何も登録せず，保存したパネルの SF Mono は
+  使用できないフォントと同じくデフォルトのフォントになる。デフォルトのフォントと「デフォルトに戻す」は変わらない。
+  フォントの場所は文書化されていないので，macOS の更新ごとに `tests/test_terminal_sf_mono.py` で確認する。
   コードは `Sources/Utility/SourceFont.swift`、試験は `tests/test_source_font.py`。
 
 ## カラーテーマ
@@ -216,6 +225,13 @@ python3 tests/test_settings_panel.py /tmp/tex2img-settings-images
 
 ```sh
 python3 tests/test_source_font.py --mutations
+```
+
+フォントパネルの SF Mono（ターミナルのフォントの登録）は別に確かめる。macOS の更新ごとにも実行し，ターミナルに
+12 個の `SF-Mono-*.otf` があることを確認する（フォントはこの試験のプロセスだけに登録する）：
+
+```sh
+python3 tests/test_terminal_sf_mono.py --mutations
 ```
 
 テーマのクイックルックは別に確かめる（ポップオーバーは画面に出さず，出す求めを記録する）：
