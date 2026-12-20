@@ -5,6 +5,8 @@ import Cocoa
 @main
 enum AppMain {
     static func main() {
+        // Before anything reads the saved source font, so that SF Mono chosen in the Font panel can be used.
+        TerminalSFMono.register()
         NSTextView.installNilFontGuard()
         _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)
     }
