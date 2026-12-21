@@ -31,11 +31,11 @@ TeX2img のドロップの基本の動作。生成した画像を戻すと、そ
 - 本文欄・プリアンブル欄のどちらでも、編集できるときに受け付ける。
 - ドラッグ中は Option キーの状態を毎回見る。押している間は、挿入点がポインタの位置に追従する。
 - ドラッグしたすべての項目が、存在するファイル（フォルダでない）のときだけ挿入する。Finder のエイリアスは元のファイルのパスにする（シンボリックリンクはそのまま）。
-- 挿入するコードは TeXShop のデフォルトの規則と同じで、パスは常に絶対パス（TeX2img はソースを一時フォルダでコンパイルするため）。
+- 挿入するコードは TeXShop のデフォルトの規則に準じるが、`\includegraphics` の後の空の `[]` は付けない（中身のない `[]` は不要なため）。パスは常に絶対パス（TeX2img はソースを一時フォルダでコンパイルするため）。
 
   | 拡張子（大文字・小文字を区別しない） | 挿入するコード |
   |---|---|
-  | `pdf` `ai` `png` `jpeg` `jpg` `tiff` `tif` `eps` `ps` | `\includegraphics[]{/path/to/file.pdf}` |
+  | `pdf` `ai` `png` `jpeg` `jpg` `tiff` `tif` `eps` `ps` | `\includegraphics{/path/to/file.pdf}` |
   | `cls` | `\documentclass{/path/to/file}` |
   | `sty` | `\usepackage{/path/to/file}` |
   | `bib` | `\bibliography{/path/to/file}` |
