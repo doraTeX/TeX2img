@@ -895,12 +895,17 @@ class Converter: NSObject {
             controller?.showImageSizeError()
             return false
         }
-        // The page must cover at least one device pixel when drawn: with margins alone the image would be empty.
+        // The part of the page drawn inside the image must cover something that shows, counted in device pixels: with
+        // margins alone (or the page pushed outside by a margin on one side) the image would be empty. A page narrower
+        // than a pixel still shows through antialiasing; less than 1/255 of a pixel in all leaves every pixel clear.
         let backingScale = mainScreenBackingScaleFactor()
-        guard scaledWidth * backingScale >= 1,
-              scaledHeight * backingScale >= 1,
-              pixelWidth > 0,
-              pixelHeight > 0 else {
+        let canvasRect = CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight)
+        let pageRect = CGRect(x: thisLeftMargin, y: thisBottomMargin, width: scaledWidth, height: scaledHeight)
+        let shownRect = canvasRect.intersection(pageRect)
+        let shownPixels = shownRect.isNull ? 0 : shownRect.width * shownRect.height * backingScale * backingScale
+        guard pixelWidth > 0,
+              pixelHeight > 0,
+              shownPixels >= 1.0 / 255.0 else {
             controller?.showImageTooSmallError()
             return false
         }
