@@ -91,19 +91,42 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
     check(result.returncode == 0 and scaled(pdf_size('override.pdf'), 2), '--resolution makes a bad $TEX2IMG_RESOLUTION unused', result)
 
     # A level that makes no image is an error, and an output already there is kept (with margins, it was replaced
-    # by an empty image and the conversion succeeded).
+    # by an empty image and the conversion succeeded). Each case starts from the PNG and writes a new file of its own.
     run('--resolution', '5', 'box.pdf', 'kept.png')
     before = (root / 'kept.png').read_bytes()
-    cases = [(['--resolution', v], None) for v in ('0', '-1', '1e-45', '0.0001')] + [([], v) for v in ('0', '1e-45', '0.0001')]
-    for args, env in cases:
-        (root / 'kept.png').write_bytes(before)
+    cases = [(['--resolution', v], None, v) for v in ('0', '-1', '1e-45', '0.0001')] + [([], v, v) for v in ('0', '1e-45', '0.0001')]
+    for number, (args, env, value) in enumerate(cases):
         for unit in ('px', 'bp'):
+            (root / 'kept.png').write_bytes(before)
             result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', 'kept.png', resolution=env)
             check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before,
                   f'a level of {args or env} with margins in {unit} keeps the PNG that was there', result)
-            result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', f'new-{unit}.png', resolution=env)
-            check(result.returncode != 0 and not (root / f'new-{unit}.png').exists(),
+            if value in ('1e-45', '0.0001'):
+                check('The image size may be too small.' in result.stderr and 'Try a higher resolution level.' in result.stderr,
+                      f'a level of {value} tells that the image is too small', result)
+            new = f'new-{number}-{unit}.png'
+            result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', new, resolution=env)
+            check(result.returncode != 0 and not (root / new).exists(),
                   f'a level of {args or env} with margins in {unit} makes no new PNG', result)
+
+    # A narrow page is drawn when it covers a device pixel, though less than a point: a page 7 bp wide at the level
+    # 0.625 is 0.875 pt wide, which is 1.75 pixels with a backing scale of 2 (it was refused as too small).
+    out = subprocess.run(['swift', '-'], input='import AppKit; print(NSScreen.main?.backingScaleFactor ?? 1)',
+                         capture_output=True, text=True).stdout.strip()
+    backing_scale = float(out) if out else 1.0
+    for width in (8, 7):
+        (root / 'thin.ps').write_text(f'%!PS\n<< /PageSize [{width} 16] >> setpagedevice\n0 0 {width} 16 rectfill\nshowpage\n')
+        subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / 'thin.pdf'), str(root / 'thin.ps')], check=True)
+        drawn = width * 0.625 / 5 * backing_scale >= 1
+        for unit in ('px', 'bp'):
+            name = f'thin-{width}-{unit}.png'
+            result = run('--quick', '--keep-page-size', '--pagebox', 'media', '--resolution', '0.625', '--margins', '8',
+                         '--unit', unit, 'thin.pdf', name)
+            if drawn:
+                check(result.returncode == 0 and (root / name).exists(), f'a page {width} bp wide with margins in {unit} is drawn', result)
+            else:
+                check(result.returncode != 0 and 'The image size may be too small.' in result.stderr,
+                      f'a page {width} bp wide is too small for a backing scale of {backing_scale}', result)
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
           '--resolution 0 is an error', result)

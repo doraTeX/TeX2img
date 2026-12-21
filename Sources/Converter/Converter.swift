@@ -54,6 +54,7 @@ protocol OutputController: AnyObject {
     func showCannotCreateDirectoryError(_ dir: String)
     func showCompileError()
     func showImageSizeError()
+    func showImageTooSmallError()
     func showVectorScaleError(_ error: VectorScaleError)
     func showPermissionError(_ permission: PrivacyPermission, appName: String?)
     /// Placing in Illustrator failed; the detail is the message of the script (the files and the errors of each way).
@@ -887,15 +888,20 @@ class Converter: NSObject {
         let pixelWidth = drawnWidth + thisLeftMargin + thisRightMargin
         let pixelHeight = drawnHeight + thisTopMargin + thisBottomMargin
         let maximumBitmapDimension: CGFloat = 32_768
-        // The page itself must be at least a pixel: with margins alone the image would be empty.
-        guard drawnWidth >= 1, drawnHeight >= 1,
-              pixelWidth.isFinite,
+        guard pixelWidth.isFinite,
               pixelHeight.isFinite,
-              pixelWidth > 0,
-              pixelHeight > 0,
               pixelWidth <= maximumBitmapDimension,
               pixelHeight <= maximumBitmapDimension else {
             controller?.showImageSizeError()
+            return false
+        }
+        // The page must cover at least one device pixel when drawn: with margins alone the image would be empty.
+        let backingScale = mainScreenBackingScaleFactor()
+        guard scaledWidth * backingScale >= 1,
+              scaledHeight * backingScale >= 1,
+              pixelWidth > 0,
+              pixelHeight > 0 else {
+            controller?.showImageTooSmallError()
             return false
         }
         let size = NSSize(width: pixelWidth, height: pixelHeight)
