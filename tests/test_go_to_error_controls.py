@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTROLLER = os.path.join(ROOT, "Sources/Controllers/ControllerG.swift")
 METHODS = [
     "    private func currentErrorTargets(",
+    "    private func resetErrorJump(",
     "    private func updateGoToErrorButton(",
     "    @discardableResult\n    private func jumpToNextError(",
     "    @IBAction func goToError(",
@@ -24,13 +25,19 @@ METHODS = [
 MUTATIONS = [
     ("no move before the panel", "            self.jumpToNextError()\n            UtilityG.runErrorPanel(message: NSLocalizedString(\"compileErrorMsg\"",
      "            UtilityG.runErrorPanel(message: NSLocalizedString(\"compileErrorMsg\""),
-    ("output not read before the move", "            self.flushPendingOutputOnMainThread()\n            self.jumpToNextError()",
-     "            self.jumpToNextError()"),
+    ("output not read before the move", "            self.flushPendingOutputOnMainThread()\n            self.errorJumpIndex = 0",
+     "            self.errorJumpIndex = 0"),
     ("move after the panel", "            self.jumpToNextError()\n            UtilityG.runErrorPanel(message: NSLocalizedString(\"compileErrorMsg\", comment: \"\"))",
      "            UtilityG.runErrorPanel(message: NSLocalizedString(\"compileErrorMsg\", comment: \"\"))\n            self.jumpToNextError()"),
-    ("button enabled by any error", "goToErrorButton?.isEnabled = count > 0 && !currentErrorTargets().isEmpty",
-     "goToErrorButton?.isEnabled = count > 0"),
-    ("button never updated again", "        guard count != errorCountOfButton else { return }", "        guard errorCountOfButton < 0 else { return }"),
+    ("button enabled by any error", "goToErrorButton?.isEnabled = !errors.isEmpty && !currentErrorTargets().isEmpty",
+     "goToErrorButton?.isEnabled = !errors.isEmpty"),
+    ("auto move goes on from the manual one", "            self.errorJumpIndex = 0\n            self.jumpToNextError()", "            self.jumpToNextError()"),
+    ("no abort check on the main thread", "            if self.generationWasAborted() { return }\n            // The first error", "            // The first error"),
+    ("new generation keeps the index", "        errorJumpIndex = 0\n        errorJumpInput = input", "        errorJumpInput = input"),
+    ("bottom margin wider", "button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)",
+     "button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -40)"),
+    ("button updated only on a new number of errors", "        guard errors != errorsOfButton else { return }",
+     "        guard errors.count != (errorsOfButton?.count ?? -1) else { return }"),
     ("button enabled at the start", "        button.isEnabled = false\n", ""),
     ("button over the output", "            button.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 8),",
      "            button.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 8),"),
@@ -54,7 +61,7 @@ def run(source, work, name):
                             os.path.join(ROOT, "Sources/Utility/CompileErrorLocator.swift"), main, "-o", binary],
                            capture_output=True, text=True)
     if built.returncode != 0:
-        return False, built.stderr[-2000:]
+        return None, built.stderr[-2000:]
     ran = subprocess.run([binary], capture_output=True, text=True, timeout=120)
     return ran.returncode == 0, (ran.stdout + ran.stderr).strip()
 
@@ -66,8 +73,8 @@ def main():
     # The product calls the update where the output is read and where a generation starts.
     if "        errorOutputReader?.append(str)\n        updateGoToErrorButton()\n" not in source:
         failures.append("the output that comes does not update the Go to Error button")
-    if "        errorCountOfButton = -1\n        updateGoToErrorButton()\n" not in source:
-        failures.append("a new generation does not update the Go to Error button")
+    if "        resetErrorJump(input: inputMethod == .direct\n" not in source:
+        failures.append("a new generation does not reset Go to Error with the direct input")
     if "        addGoToErrorButton()\n" not in source:
         failures.append("the output window gets no Go to Error button")
     for lang, title in (("en", "Go to Error"), ("ja", "エラー箇所へ移動")):
@@ -78,14 +85,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="tex2img-go-to-error-") as work:
         ok, output = run(source, work, "product")
         print(output)
-        if not ok:
+        if ok is not True:
             failures.append("the product's code fails")
         for name, old, new in MUTATIONS:
             if source.count(old) != 1:
                 failures.append("mutation '%s' no longer applies" % name)
                 continue
             ok, output = run(source.replace(old, new), work, "mutant")
-            if ok:
+            if ok is None:
+                failures.append("mutation '%s' does not build: %s" % (name, output[-300:]))
+            elif ok:
                 failures.append("mutation '%s' was not detected" % name)
             else:
                 print("detected: %s" % name)

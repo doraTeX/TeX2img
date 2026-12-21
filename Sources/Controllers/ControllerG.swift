@@ -207,8 +207,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private var errorJumpIndex = 0
     /// The Go to Error button of the output window (made in code, not in the nibs).
     private var goToErrorButton: NSButton?
-    /// The number of errors of the output when the button was last updated (-1: not yet in this generation).
-    private var errorCountOfButton = -1
+    /// The errors of the output (with the line not yet ended) when the button was last updated; nil before.
+    private var errorsOfButton: [CompileErrorLocator.OutputError]?
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
     private var sourceFont: NSFont = ControllerG.defaultSourceFont() ?? .systemFont(ofSize: 13)
@@ -786,8 +786,12 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     func showCompileError() {
         if generationWasAborted() { return }
         performOnMainThread {
-            // The first error is selected first, and the panel is shown over it (#81).
+            // An abort taken while the generation thread came here ends the generation as aborted, with no panel.
+            if self.generationWasAborted() { return }
+            // The first error is selected first, and the panel is shown over it (#81), whatever Go to Error had
+            // selected while the output came; the next Go to Error goes on to the second.
             self.flushPendingOutputOnMainThread()
+            self.errorJumpIndex = 0
             self.jumpToNextError()
             UtilityG.runErrorPanel(message: NSLocalizedString("compileErrorMsg", comment: ""))
         }
@@ -2726,16 +2730,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
         printCurrentStatus(profile)
 
-        errorJumpIndex = 0
-        errorJumpInput = nil
-        errorJumpLocatorInput = nil
-        errorCountOfButton = -1
-        updateGoToErrorButton()
-        switch InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct {
+        let inputMethod = InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct
+        let body = sourceTextView.textStorage?.string ?? ""
+        resetErrorJump(input: inputMethod == .direct
+            ? (profile.stringForKey(PreambleKey) ?? "", body, profile.boolForKey(UtfExportKey),
+               stringEncoding(from: profile.stringForKey(EncodingKey)))
+            : nil)
+        switch inputMethod {
         case .direct:
-            let body = sourceTextView.textStorage?.string ?? ""
-            errorJumpInput = (profile.stringForKey(PreambleKey) ?? "", body, profile.boolForKey(UtfExportKey),
-                              stringEncoding(from: profile.stringForKey(EncodingKey)))
             runGenerationThread { converter in converter?.compileAndConvert(withBody: body) }
         case .fromFile:
             let inputSourceFilePath = profile.stringForKey(InputSourceFilePathKey)?.standardizingPath ?? ""
@@ -2836,13 +2838,23 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return CompileErrorLocator.targets(for: reader.errorsSoFar(), input: locatorInput)
     }
 
-    /// Enables the Go to Error button while the output has an error to go to. The places are found again only
-    /// when the output has a new error.
+    /// At the start of a generation: Go to Error starts from the first error of `input` (nil for a generation from
+    /// a file), and the button is disabled until the output has an error in it.
+    private func resetErrorJump(input: (preamble: String, body: String, utfExport: Bool, encoding: String.Encoding)?) {
+        errorJumpIndex = 0
+        errorJumpInput = input
+        errorJumpLocatorInput = nil
+        errorsOfButton = nil
+        updateGoToErrorButton()
+    }
+
+    /// Enables the Go to Error button while the output has an error to go to. The places are found again whenever
+    /// the errors read change, the line not yet ended included (its text may still grow).
     private func updateGoToErrorButton() {
-        let count = errorOutputReader?.errorsSoFar().count ?? 0
-        guard count != errorCountOfButton else { return }
-        errorCountOfButton = count
-        goToErrorButton?.isEnabled = count > 0 && !currentErrorTargets().isEmpty
+        let errors = errorOutputReader?.errorsSoFar() ?? []
+        guard errors != errorsOfButton else { return }
+        errorsOfButton = errors
+        goToErrorButton?.isEnabled = !errors.isEmpty && !currentErrorTargets().isEmpty
     }
 
     /// Selects the next error in the preamble or the body. Returns false when there is none.

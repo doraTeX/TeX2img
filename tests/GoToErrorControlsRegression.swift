@@ -57,9 +57,11 @@ final class ControllerG: NSObject {
     var errorOutputReader: CompileErrorLocator.OutputReader?
     var errorJumpIndex = 0
     var goToErrorButton: NSButton?
-    var errorCountOfButton = -1
+    var errorsOfButton: [CompileErrorLocator.OutputError]?
 
     var aborted = false
+    /// Answers of generationWasAborted to give first, before `aborted` (an abort taken between two checks).
+    var abortAnswers: [Bool] = []
     var pendingOutput = ""
     var preambleToggled = 0
 
@@ -70,7 +72,7 @@ final class ControllerG: NSObject {
         super.init()
     }
 
-    func generationWasAborted() -> Bool { aborted }
+    func generationWasAborted() -> Bool { abortAnswers.isEmpty ? aborted : abortAnswers.removeFirst() }
     func performOnMainThread(waitUntilDone: Bool = true, _ work: @escaping () -> Void) { work() }
     @objc func togglePreambleWindow(_ sender: Any) {
         preambleToggled += 1
@@ -86,17 +88,10 @@ final class ControllerG: NSObject {
         updateGoToErrorButton()
     }
 
-    /// The start of a generation from the direct input, as generateImage does it.
+    /// The start of a generation, as generateImage does it (with the product's resetErrorJump).
     func start(preamble: String, body: String, direct: Bool = true) {
         errorOutputReader = direct ? CompileErrorLocator.OutputReader() : nil
-        errorJumpIndex = 0
-        errorJumpInput = nil
-        errorJumpLocatorInput = nil
-        errorCountOfButton = -1
-        updateGoToErrorButton()
-        if direct {
-            errorJumpInput = (preamble, body, false, .utf8)
-        }
+        resetErrorJump(input: direct ? (preamble, body, false, .utf8) : nil)
         preambleTextView.string = preamble
         sourceTextView.string = body
         sourceTextView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -127,6 +122,7 @@ for size in [NSSize(width: 356, height: 292), NSSize(width: 230, height: 154), N
     check(b.maxY <= s.minY && b.minY >= c.minY && b.maxX <= c.maxX && b.maxX >= c.maxX - 20,
           "the button is under the output at the trailing side (\(size): button \(b), output \(s))")
     check(c.size == size && s.height > c.height / 2, "the window keeps its size and the output most of it (\(size): output \(s))")
+    check(b.minY - c.minY >= 4 && b.minY - c.minY <= 12, "the button is near the bottom edge (\(size): button \(b))")
     check(s.minY - b.maxY >= 4 && s.minY - b.maxY <= 20, "the output ends just above the button (\(size): button \(b), output \(s))")
     check(s.minX <= c.minX && s.maxX >= c.maxX && s.maxY >= c.maxY, "the output fills the rest of the window (\(size))")
 }
@@ -167,9 +163,48 @@ check(stand.sourceTextView.selectedRange() == bodyText.range(of: "\\undefinedC")
 button.performClick(nil)
 check(stand.sourceTextView.selectedRange() == bodyText.range(of: "x \\undefinedB"), "after the last error the button goes back to the first")
 
-// A new generation disables the button again.
+// A new generation disables the button again, and Go to Error starts again from the first error.
 stand.start(preamble: preamble, body: body)
 check(!button.isEnabled, "a new generation disables the button")
+stand.pendingOutput = errorC + errorB
+stand.flushPendingOutputOnMainThread()
+button.performClick(nil)
+check(stand.sourceTextView.selectedRange() == bodyText.range(of: "\\undefinedC"), "a new generation goes to its first error first")
+
+// Output that comes in pieces: the button follows the errors as they are read, the line not yet ended included.
+stand.start(preamble: preamble, body: body)
+stand.pendingOutput = "! Undefined control sequence.\nl.4"
+stand.flushPendingOutputOnMainThread()
+let enabledOnPart = button.isEnabled
+stand.pendingOutput = "0 \\somewhereElse\n\n"
+stand.flushPendingOutputOnMainThread()
+check(!button.isEnabled, "an error that turns out to be outside the input disables the button again (it was \(enabledOnPart) on the part)")
+stand.pendingOutput = "! Undefined control sequence.\nl."
+stand.flushPendingOutputOnMainThread()
+stand.pendingOutput = "5 x \\undefinedB\n                  y\n"
+stand.flushPendingOutputOnMainThread()
+check(button.isEnabled, "an error read in two pieces enables the button")
+
+// Go to Error used while the output came: the compile error still selects the first error, then the second.
+stand.start(preamble: preamble, body: body)
+stand.pendingOutput = errorB
+stand.flushPendingOutputOnMainThread()
+button.performClick(nil)
+stand.pendingOutput = errorC
+panelsShown = []
+stand.showCompileError()
+check(panelsShown.count == 1 && panelsShown[0].bodySelection == bodyText.range(of: "x \\undefinedB"), "the compile error selects the first error after a manual move")
+button.performClick(nil)
+check(stand.sourceTextView.selectedRange() == bodyText.range(of: "\\undefinedC"), "then Go to Error goes on to the second")
+
+// An abort taken after the generation thread checked, before the main thread runs: no move and no panel.
+stand.start(preamble: preamble, body: body)
+stand.pendingOutput = errorB
+stand.abortAnswers = [false, true]
+panelsShown = []
+stand.showCompileError()
+check(panelsShown.isEmpty && stand.sourceTextView.selectedRange().length == 0, "an abort taken before the main thread neither moves nor shows the panel")
+stand.abortAnswers = []
 
 // An error that has come but is not read yet is read before the move.
 stand.pendingOutput = errorC
