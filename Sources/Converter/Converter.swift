@@ -172,6 +172,8 @@ class Converter: NSObject {
     private var inputRealFolder: String?
     /// The DVI driver that a directive names, looked for when a DVI file needs it.
     private var pendingDirectedDviDriver: String?
+    /// A directive turns shell escape on: the compiler is run with -shell-escape.
+    private var shellEscapeByDirective = false
 
     // MARK: - Initialization
 
@@ -371,6 +373,10 @@ class Converter: NSObject {
 
     private func tex2dvi(_ texFilePath: String) -> Bool {
         var arguments = ["-interaction=nonstopmode"]
+
+        if shellEscapeByDirective {
+            arguments.append("-shell-escape")
+        }
 
         if addsKanjiOption {
             arguments.append("-kanji=" + encoding)
@@ -1776,8 +1782,6 @@ class Converter: NSObject {
                 if let name = pendingDirectedDviDriver {
                     switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath,
                                                            excludedFolders: excludedFoldersForDirectives) {
-                    case .sameAsSettings:
-                        break
                     case .found(let path):
                         directedDviDriverPath = path
                         controller?.appendOutputAndScroll("TeX2img: Converting the DVI file with \(name) (\(path)), as a directive in the source says.\n",
@@ -2201,8 +2205,6 @@ class Converter: NSObject {
 
         if let name = directives.compiler, latexSource != .option {
             switch DirectedProgramResolver.resolve(name: name, settingProgram: latexPath.programPath, excludedFolders: excludedFolders) {
-            case .sameAsSettings:
-                break
             case .found(let path):
                 directedLatexPath = path
                 engineName = name
@@ -2223,9 +2225,19 @@ class Converter: NSObject {
             }
         }
 
-        // A DVI driver is looked for when a DVI file needs it.
-        if let name = directives.driver, dviDriverSource != .option,
-           dviDriverPath.programPath.lastPathComponent.lowercased() != name.lowercased() {
+        // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (unless the
+        // command line named the compiler).
+        if directives.shellEscape && latexSource != .option {
+            shellEscapeByDirective = true
+            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
+        }
+        for ignored in directives.ignoredArguments {
+            messages.append("TeX2img: The argument \"\(ignored.argument)\" of the line \"\(ignored.line)\" was ignored: a directive gives only -shell-escape.")
+        }
+
+        // A DVI driver is looked for when a DVI file needs it; one of the same name as that of the settings is run
+        // without the arguments of the settings.
+        if let name = directives.driver, dviDriverSource != .option {
             pendingDirectedDviDriver = name
             dviDriverFrom = .directive
             dviDriverNote = "; looked for when a DVI file needs it"
@@ -2238,7 +2250,7 @@ class Converter: NSObject {
 
         // The command-line tool tells the compiler and the DVI driver that run, and where it took them from.
         if let latexFrom, let dviDriverFrom {
-            let kanji = addsKanjiOption ? " -kanji=" + encoding : ""
+            let kanji = (addsKanjiOption ? " -kanji=" + encoding : "") + (shellEscapeByDirective ? " -shell-escape" : "")
             let latexCommand: String
             if let directedLatexPath {
                 latexCommand = directedLatexPath.quotingCommandPathIfNeeded() + kanji

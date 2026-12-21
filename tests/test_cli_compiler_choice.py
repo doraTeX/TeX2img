@@ -146,15 +146,34 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
               f'PATH as the shell exports it: the PATH, then the folders of the compiler and of gs: {path}')
         check('MARKER=kept' in first, f'the rest of the environment is kept: {first}')
 
-    # The same name as the compiler of the environment: nothing changes (its arguments stay).
+    # The same name as the compiler of the environment: the directive takes its place, without its arguments (as %#!).
     (source_folder / 'up.tex').write_text('% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('--kanji', 'utf8', 'up.tex', 'up.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
-    check(told(result, 'LaTeX compiler', '$TEX2IMG_LATEX') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -kanji=utf8 -synctex=1 (from $TEX2IMG_LATEX)'
-          and 'Compiling with' not in result.stdout,
-          'a directive with the name of the compiler of the environment changes nothing', result)
-    check(recorded and 'arg=-synctex=1' in recorded[0] and 'arg=-kanji=utf8' in recorded[0],
-          f'the arguments of the environment stay: {recorded}')
+    check(told(result, 'LaTeX compiler', 'a directive in the source') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -kanji=utf8 (from a directive in the source)',
+          'a directive with the name of the compiler of the environment takes its place', result)
+    check(recorded and recorded[0].startswith(f'program={same(bin_folder)}/uplatex\n')
+          and 'arg=-synctex=1' not in recorded[0] and 'arg=-kanji=utf8' in recorded[0],
+          f'the program of the environment runs without its arguments, with -kanji of TeX2img: {recorded}')
+
+    # -shell-escape of a directive goes with the compiler: on the compiler line, and on a parameter line.
+    (source_folder / 'se.tex').write_text('% LaTeX compiler: uplatex -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--kanji', 'utf8', 'se.tex', 'se.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' not in recorded[0],
+          f'-shell-escape of the compiler line, and no other argument of it: {recorded}')
+    check('TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout
+          and 'The argument "-synctex=1" of the line "% LaTeX compiler: uplatex -shell-escape -synctex=1" was ignored' in result.stdout,
+          'the output tells -shell-escape and the argument ignored', result)
+    (source_folder / 'pa.tex').write_text('% !TEX parameter = -shell-escape\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' in recorded[0],
+          f'a parameter line alone adds -shell-escape to the compiler of the environment, with its arguments: {recorded}')
+    result = run('--latex', f'{bin_folder}/uplatex', '--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' not in recorded[0] and 'Compiling with -shell-escape' not in result.stdout,
+          f'--latex reads no directive, -shell-escape neither: {recorded}')
 
     # --latex wins over a directive.
     result = run('--latex', f'{bin_folder}/pdflatex', 'lua.tex', 'lua2.pdf', cwd=source_folder)

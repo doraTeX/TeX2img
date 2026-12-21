@@ -44,6 +44,7 @@
 "emptyProfileNameErrMsg" = "Enter the name of the new preset.";
 "profileOverwriteMsg" = "A preset of the same name already exists. Do you want to replace it?";
 "overwriteContentsWarningMsg" = "Current contents including preamble will be replaced.\nDo you really want to continue?";
+"shellEscapeDirectiveMsg" = "This source turns on shell escape (-shell-escape) with a directive at its beginning.";
 "cannotReadErrorMsg" = "Failed to read the file.\n%@";
 "cannotWriteErrorMsg" = "Failed to write the file.\n%@";
 "saveCurrentPreambleAsTemplate" = "Save current preamble as a template";

@@ -1930,7 +1930,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
 
         if let contents {
-            if skipConfirm || UtilityG.runConfirmPanel(message: NSLocalizedString("overwriteContentsWarningMsg", comment: "")) {
+            // A source that turns shell escape on with a directive is always asked about, with a word on it (#99): it
+            // may come from someone else's image.
+            let shellEscape = CompileDirectives.parse(Data(contents.replacingYenWithBackslash().utf8)).shellEscape
+            var message = NSLocalizedString("overwriteContentsWarningMsg", comment: "")
+            if shellEscape {
+                message += "\n\n" + NSLocalizedString("shellEscapeDirectiveMsg", comment: "")
+            }
+            if (skipConfirm && !shellEscape) || UtilityG.runConfirmPanel(message: message) {
                 if let inputPath = input as? String {
                     // The folder of the file as given and as it really is (a link to a file elsewhere, a linked folder).
                     [Utility.getFullPath(inputPath)?.deletingLastPathComponent,
