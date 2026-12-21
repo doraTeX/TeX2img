@@ -507,10 +507,17 @@ struct Tex2imgCommand: ParsableCommand {
     /// the compiler), else 5, the actual size. A value of the variable that is not a number is an error, as it is for
     /// the option.
     static func resolutionLevel(option: Float?, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Float {
-        if let option { return option }
+        if let option {
+            // 0, a negative level, inf or nan makes no image (with margins, it made an empty one and succeeded).
+            guard option.isFinite, option > 0 else {
+                UtilityC.printStdErr("tex2img: [Error] The resolution level must be a positive number, not \(option).\n")
+                throw Tex2imgCLIError.failed
+            }
+            return option
+        }
         guard let value = environment[resolutionEnvironmentVariable], !value.isEmpty else { return defaultResolutionLevel }
-        guard let level = Float(value.trimmingCharacters(in: .whitespaces)), level.isFinite else {
-            UtilityC.printStdErr("tex2img: [Error] $\(resolutionEnvironmentVariable) must be a number (the resolution level), not \"\(value)\".\n")
+        guard let level = Float(value.trimmingCharacters(in: .whitespaces)), level.isFinite, level > 0 else {
+            UtilityC.printStdErr("tex2img: [Error] $\(resolutionEnvironmentVariable) must be a positive number (the resolution level), not \"\(value)\".\n")
             throw Tex2imgCLIError.failed
         }
         return level

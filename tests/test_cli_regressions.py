@@ -98,7 +98,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     for level in ('nan', 'inf', '1e30'):
         output = root / f'quick-{level}.pdf'
         result = run('--quick', '--resolution', level, 'text.pdf', output.name, cwd=root)
-        check(result.returncode != 0 and 'The image size may be too large' in result.stderr and not output.exists(),
+        expected = 'The image size may be too large' if level == '1e30' else 'The resolution level must be a positive number'
+        check(result.returncode != 0 and expected in result.stderr and not output.exists(),
               f'--quick --resolution {level} is an error', result)
     output = root / 'quick-15.pdf'
     result = run('--quick', '--resolution', '15', 'text.pdf', output.name, cwd=root)

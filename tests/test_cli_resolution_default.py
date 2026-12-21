@@ -82,10 +82,25 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
     result = run('box.pdf', 'empty.pdf', resolution='')
     check(result.returncode == 0 and scaled(pdf_size('empty.pdf'), 1), 'an empty $TEX2IMG_RESOLUTION counts as not set', result)
 
-    result = run('box.pdf', 'bad.pdf', resolution='fifteen')
-    check(result.returncode != 0 and not (root / 'bad.pdf').exists()
-          and '$TEX2IMG_RESOLUTION must be a number (the resolution level), not "fifteen"' in result.stderr,
-          'a value of $TEX2IMG_RESOLUTION that is not a number stops the conversion with a message', result)
+    for bad in ('fifteen', '0', '-1', 'inf', 'nan', '1e-99'):
+        result = run('box.pdf', 'bad.pdf', resolution=bad)
+        check(result.returncode != 0 and not (root / 'bad.pdf').exists() and 'Resolution level:' not in result.stdout
+              and f'$TEX2IMG_RESOLUTION must be a positive number (the resolution level), not "{bad}"' in result.stderr,
+              f'$TEX2IMG_RESOLUTION={bad} stops the conversion with a message, before anything is made', result)
+    result = run('--resolution', '10', 'box.pdf', 'override.pdf', resolution='fifteen')
+    check(result.returncode == 0 and scaled(pdf_size('override.pdf'), 2), '--resolution makes a bad $TEX2IMG_RESOLUTION unused', result)
+
+    # A level that makes no image is an error, and an output already there is kept (with margins, it was replaced
+    # by an empty image and the conversion succeeded).
+    run('--resolution', '5', 'box.pdf', 'kept.png')
+    before = (root / 'kept.png').read_bytes()
+    for args, env in ((['--resolution', '0'], None), (['--resolution', '-1'], None), ([], '0')):
+        result = run(*args, '--margins', '5', 'box.pdf', 'kept.png', resolution=env)
+        check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before,
+              f'a level of {args or env} with margins keeps the PNG that was there', result)
+    result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
+    check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
+          '--resolution 0 is an error', result)
 
     help_text = subprocess.run([cli, '--help'], capture_output=True, text=True, env=environment).stdout
     check('--resolution RESOLUTION    : set the resolution level (default: 5, or $TEX2IMG_RESOLUTION if set)' in help_text
