@@ -150,6 +150,30 @@ print(rep.pixelsWide, rep.pixelsHigh, xs.isEmpty ? 0 : xs.max()! - xs.min()! + 1
             result = run(*arguments, new)
             check(result.returncode != 0 and not (root / new).exists(),
                   f'margins "{margins}" in {unit} that leave the page outside make no new PNG', result)
+    # What decides is the drawn image: a black page of 1 x 1 bp at the level 0.2 leaves no pixel (an error, and the PNG
+    # already there is kept), a margin of 9 bp on one side leaves part of a column (drawn), and a blank page small
+    # enough to leave nothing is written as it is.
+    (root / 'tiny.ps').write_text('%!PS\n<< /PageSize [1 1] >> setpagedevice\n0 0 1 1 rectfill\nshowpage\n')
+    (root / 'blank.ps').write_text('%!PS\n<< /PageSize [1 1] >> setpagedevice\nshowpage\n')
+    for name in ('tiny', 'blank'):
+        subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / f'{name}.pdf'), str(root / f'{name}.ps')], check=True)
+    page_options = ['--quick', '--keep-page-size', '--pagebox', 'media']
+    for quick in (True, False):
+        options = page_options if quick else page_options[1:]
+        mode = 'quick' if quick else 'not quick'
+        (root / 'kept.png').write_bytes(before)
+        result = run(*options, '--resolution', '0.2', '--margins', '8', '--unit', 'px', 'tiny.pdf', 'kept.png')
+        check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before and 'The image size may be too small.' in result.stderr,
+              f'a page that leaves no pixel keeps the PNG that was there ({mode})', result)
+        for margins, page in (('9 0 0 0', 'thin7.pdf'), ('0 0 0 9', 'wide7.pdf')):
+            name = f'part-{margins.replace(" ", "")}-{mode.replace(" ", "")}.png'
+            result = run(*options, '--resolution', '0.625', '--margins', margins, '--unit', 'bp', page, name)
+            box = opaque_box(name) if result.returncode == 0 else None
+            check(box is not None and box[2] >= 1 and box[3] >= 1, f'margins "{margins}" in bp leave part of the page ({mode}): {box}', result)
+        name = f'blank-{mode.replace(" ", "")}.png'
+        result = run(*options, '--resolution', '0.2', '--margins', '8', '--unit', 'px', 'blank.pdf', name)
+        check(result.returncode == 0 and (root / name).exists(), f'a blank page is written as it is ({mode})', result)
+
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
           '--resolution 0 is an error', result)
