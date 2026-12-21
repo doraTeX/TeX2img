@@ -2194,7 +2194,8 @@ class Converter: NSObject {
         // The source that the app made is read before it is written: its directives choose its encoding.
         let directives = generatedSource.map { CompileDirectives.parse(Data($0.replacingYenWithBackslash().utf8)) }
             ?? CompileDirectives.read(fileAtPath: texFilePath)
-        for ignored in directives.ignored {
+        // A line is told only for a role that the command line did not name (its lines are not read).
+        for ignored in directives.ignored where (ignored.kind == .compiler ? latexSource : dviDriverSource) != .option {
             let role = ignored.kind == .compiler ? "a LaTeX compiler" : "a DVI driver"
             messages.append("TeX2img: The line \"\(ignored.line)\" was ignored: \(ignored.name) cannot be used as \(role) by a directive.")
         }
@@ -2209,11 +2210,6 @@ class Converter: NSObject {
             for ignored in directives.ignoredArguments {
                 let arguments = ignored.arguments.map { "\"\($0)\"" }.joined(separator: ", ")
                 messages.append("TeX2img: Ignored on the line \"\(ignored.line)\": \(arguments) (a directive gives only -shell-escape).")
-            }
-            // -shell-escape, the only argument that a directive gives, goes with the compiler that runs.
-            if directives.shellEscape {
-                shellEscapeByDirective = true
-                messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
             }
         }
 
@@ -2237,6 +2233,13 @@ class Converter: NSObject {
                 controller?.showDirectiveError(name: name, kind: .compiler, reasons: reasons)
                 return false
             }
+        }
+
+        // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (told once that
+        // compiler has been found).
+        if directives.shellEscape && latexSource != .option {
+            shellEscapeByDirective = true
+            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
         }
 
         // A DVI driver is looked for when a DVI file needs it; one of the same name as that of the settings is run

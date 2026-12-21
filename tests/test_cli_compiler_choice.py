@@ -176,12 +176,19 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     result = run('--latex', f'{bin_folder}/uplatex', 'pa2.tex', 'pa2.pdf', extra=environment_latex, cwd=source_folder)
     calls(root)
     check('Ignored on the line' not in result.stdout, 'lines of the compiler set aside by --latex tell nothing', result)
-    (source_folder / 'missing.tex').write_text('% LaTeX compiler: xelatex -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    (source_folder / 'missing.tex').write_text('% LaTeX compiler: xelatex -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     if not (TEXBIN / 'xelatex').exists():
         result = run('missing.tex', 'missing.pdf', extra=environment_latex, cwd=source_folder)
         calls(root)
-        check(result.returncode != 0 and 'Ignored on the line "% LaTeX compiler: xelatex -synctex=1": "-synctex=1"' in result.stdout,
-              'the arguments ignored are told also when the compiler is not found', result)
+        check(result.returncode != 0 and 'Ignored on the line "% LaTeX compiler: xelatex -shell-escape -synctex=1": "-synctex=1"' in result.stdout
+              and 'Compiling with -shell-escape' not in result.stdout,
+              'the arguments ignored are told also when the compiler is not found, and compiling with -shell-escape is not', result)
+    (source_folder / 'unknown.tex').write_text('% LaTeX compiler: foolatex\n% DVI driver: foodvi\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--latex', f'{bin_folder}/pdflatex', 'unknown.tex', 'unknown.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0 and '"% LaTeX compiler: foolatex" was ignored' not in result.stdout
+          and '"% DVI driver: foodvi" was ignored' in result.stdout,
+          'with --latex, a line of the compiler is not told, and a line of the DVI driver still is', result)
     many = ' '.join(['-x'] * 128)
     (source_folder / 'many.tex').write_text(f'% !TEX parameter = {many}\n\\documentclass{{article}}\n\\begin{{document}}x\\end{{document}}\n')
     result = run('many.tex', 'many.pdf', extra=environment_latex, cwd=source_folder)
