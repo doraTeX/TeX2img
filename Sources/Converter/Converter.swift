@@ -2236,10 +2236,9 @@ class Converter: NSObject {
         }
 
         // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (told once that
-        // compiler has been found).
+        // compiler has been found: compileAndConvertWithCheck).
         if directives.shellEscape && latexSource != .option {
             shellEscapeByDirective = true
-            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
         }
 
         // A DVI driver is looked for when a DVI file needs it; one of the same name as that of the settings is run
@@ -2320,6 +2319,9 @@ class Converter: NSObject {
             showMessages(messages)
             controller?.generationDidFinish(.failed)
             return false
+        }
+        if shellEscapeByDirective {
+            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
         }
         // A DVI driver checked now is kept as it was found.
         if !dviDriverCheckDeferred {

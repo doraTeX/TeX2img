@@ -176,13 +176,29 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     result = run('--latex', f'{bin_folder}/uplatex', 'pa2.tex', 'pa2.pdf', extra=environment_latex, cwd=source_folder)
     calls(root)
     check('Ignored on the line' not in result.stdout, 'lines of the compiler set aside by --latex tell nothing', result)
-    (source_folder / 'missing.tex').write_text('% LaTeX compiler: xelatex -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
-    if not (TEXBIN / 'xelatex').exists():
+    # A compiler of a directive that is not found (one that neither the folder of the test nor /Library/TeX/texbin has).
+    absent = next((n for n in ('xelatex', 'latex', 'platex', 'lualatex', 'pdflatex', 'uplatex')
+                   if not (bin_folder / n).exists() and not (TEXBIN / n).exists()), None)
+    if absent is None:
+        print('SKIP: every compiler is in /Library/TeX/texbin; a directive of a compiler not found is not checked')
+    else:
+        (source_folder / 'missing.tex').write_text(f'% LaTeX compiler: {absent} -shell-escape -synctex=1\n\\documentclass{{article}}\n\\begin{{document}}x\\end{{document}}\n')
         result = run('missing.tex', 'missing.pdf', extra=environment_latex, cwd=source_folder)
         calls(root)
-        check(result.returncode != 0 and 'Ignored on the line "% LaTeX compiler: xelatex -shell-escape -synctex=1": "-synctex=1"' in result.stdout
+        check(result.returncode != 0 and f'Ignored on the line "% LaTeX compiler: {absent} -shell-escape -synctex=1": "-synctex=1"' in result.stdout
               and 'Compiling with -shell-escape' not in result.stdout,
               'the arguments ignored are told also when the compiler is not found, and compiling with -shell-escape is not', result)
+    # A parameter line alone, with a compiler of the environment that is not there: nothing is compiled.
+    (source_folder / 'pmissing.tex').write_text('% !TEX parameter = -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('pmissing.tex', 'pmissing.pdf', extra=dict(environment_latex, TEX2IMG_LATEX='/nonexistent/uplatex'), cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode != 0 and not recorded and 'Compiling with -shell-escape' not in result.stdout
+          and 'Ignored on the line "% !TEX parameter = -shell-escape -synctex=1": "-synctex=1"' in result.stdout,
+          'a compiler of the environment that is not there: the arguments ignored are told, compiling with -shell-escape is not', result)
+    result = run('pmissing.tex', 'pmissing.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0 and 'TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout,
+          'a compiler that is there: compiling with -shell-escape is told', result)
     (source_folder / 'unknown.tex').write_text('% LaTeX compiler: foolatex\n% DVI driver: foodvi\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('--latex', f'{bin_folder}/pdflatex', 'unknown.tex', 'unknown.pdf', extra=environment_latex, cwd=source_folder)
     calls(root)
