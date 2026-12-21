@@ -71,8 +71,8 @@ struct Tex2imgCommand: ParsableCommand {
 
     // MARK: - Image Settings
 
-    @Option(name: .customLong("resolution"), help: "Resolution level: 5 is the actual size, RESOLUTION / 5 is the scale (default: 15)")
-    var resolution: Float = 15
+    @Option(name: .customLong("resolution"), help: "Resolution level: 5 is the actual size, RESOLUTION / 5 is the scale (default: 5, or $TEX2IMG_RESOLUTION)")
+    var resolution: Float?
 
     @Option(name: .customLong("dpi"), help: "DPI for bitmap images (default: 72)")
     var dpi: Int = 72
@@ -416,7 +416,7 @@ struct Tex2imgCommand: ParsableCommand {
         profile[OutputFileKey] = outputFilePath
         profile[EncodingKey] = encoding
         profile[NumberOfCompilationKey] = numberOfCompilation ?? 1
-        profile[ResolutionKey] = resolution
+        profile[ResolutionKey] = try Self.resolutionLevel(option: resolution)
         profile[DPIKey] = dpi
         profile[LeftMarginKey] = leftMargin
         profile[RightMarginKey] = rightMargin
@@ -498,6 +498,22 @@ struct Tex2imgCommand: ParsableCommand {
         // Converter holds the controller weakly; it must live until the conversion has finished.
         let success = withExtendedLifetime(controller) { converter.compileAndConvert(withInputPath: inputFile) }
         return success ? Int32(ExitStatus.succeeded.rawValue) : Int32(ExitStatus.failed.rawValue)
+    }
+
+    static let resolutionEnvironmentVariable = "TEX2IMG_RESOLUTION"
+    static let defaultResolutionLevel: Float = 5
+
+    /// The resolution level from --resolution, else from $TEX2IMG_RESOLUTION (an empty value counts as not set, as for
+    /// the compiler), else 5, the actual size. A value of the variable that is not a number is an error, as it is for
+    /// the option.
+    static func resolutionLevel(option: Float?, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Float {
+        if let option { return option }
+        guard let value = environment[resolutionEnvironmentVariable], !value.isEmpty else { return defaultResolutionLevel }
+        guard let level = Float(value.trimmingCharacters(in: .whitespaces)), level.isFinite else {
+            UtilityC.printStdErr("tex2img: [Error] $\(resolutionEnvironmentVariable) must be a number (the resolution level), not \"\(value)\".\n")
+            throw Tex2imgCLIError.failed
+        }
+        return level
     }
 
     /// A command from its option, else from its environment variable (an empty value counts as not set), else the
@@ -769,10 +785,12 @@ private func printUsage() {
     print("      current        : Current directory")
     print("")
     print("Image Settings:")
-    print("  --resolution RESOLUTION    : set the resolution level (default: 15)")
+    print("  --resolution RESOLUTION    : set the resolution level (default: 5, or $TEX2IMG_RESOLUTION if set)")
     print("                               5 is the actual size, 15 is 3 times as large: the scale is RESOLUTION / 5,")
-    print("                               for vector images (EPS/PDF/SVG/SVGZ) too. Use 5 to make them at their")
-    print("                               actual size, as older versions did. The margins are scaled with the image.")
+    print("                               for vector images (EPS/PDF/SVG/SVGZ) too. The margins are scaled with the")
+    print("                               image. TeX2img 3.x and earlier used 15 as the default, for bitmap images")
+    print("                               only. For bitmap images with as many pixels as they made (vector images")
+    print("                               are then 3 times as large too): export TEX2IMG_RESOLUTION=15")
     print("                               *EPS/PDF: in bp. SVG/SVGZ: width and height without a unit (CSS px,")
     print("                                so 1 in SVG is 0.75 bp, at any scale). A scaled PDF does not keep")
     print("                                forms (fields and their values) of an input PDF. Ghostscript 9.15 or")

@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Checks the resolution level of the command-line tool: --resolution, else $TEX2IMG_RESOLUTION (an empty value counts
+as not set), else 5, the actual size. A value of the variable that is not a number stops the conversion with a message.
+
+Converts a PDF with a box of 100 x 50 bp (made with Ghostscript) to PDF and PNG and reads their sizes. No TeX is run.
+Usage: python3 tests/test_cli_resolution_default.py --app path/to/TeX2img.app
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from pypdf import PdfReader
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--app', type=Path, required=True)
+args = parser.parse_args()
+cli = str(args.app.resolve() / 'Contents/SharedSupport/bin/tex2img')
+failures = []
+
+
+def check(condition, message, result=None):
+    if not condition:
+        failures.append(message + ('' if result is None else '\n' + result.stdout + result.stderr))
+
+
+with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
+    root = Path(tmp)
+    environment = {k: v for k, v in os.environ.items() if k != 'TEX2IMG_RESOLUTION'}
+    environment.update(HOME=str(root), TMPDIR=str(root) + '/')
+
+    def run(*arguments, resolution=None):
+        env = dict(environment)
+        if resolution is not None:
+            env['TEX2IMG_RESOLUTION'] = resolution
+        return subprocess.run([cli, '--no-preview', *arguments], capture_output=True, text=True, timeout=300, cwd=root, env=env)
+
+    gs = shutil.which('gs')
+    if gs is None:
+        print('FAIL: gs is needed on PATH', file=sys.stderr)
+        sys.exit(1)
+    (root / 'box.ps').write_text('%!PS\n<< /PageSize [200 200] >> setpagedevice\n10 10 moveto 100 0 rlineto 0 50 rlineto -100 0 rlineto closepath fill\nshowpage\n')
+    subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / 'box.pdf'), str(root / 'box.ps')], check=True)
+
+    def pdf_size(name):
+        box = PdfReader(root / name).pages[0].mediabox
+        return round(float(box.width)), round(float(box.height))
+
+    def png_width(name):
+        out = subprocess.run(['/usr/bin/sips', '-g', 'pixelWidth', str(root / name)], capture_output=True, text=True).stdout
+        return int(out.split()[-1]) if 'pixelWidth' in out else None
+
+    # The sizes are compared with those of --resolution 5 (the box Ghostscript finds is a little larger than the box).
+    result = run('--resolution', '5', 'box.pdf', 'actual.pdf')
+    actual = pdf_size('actual.pdf') if result.returncode == 0 else None
+    check(actual is not None and abs(actual[0] - 100) <= 4 and abs(actual[1] - 50) <= 4, f'--resolution 5 is the actual size: {actual}', result)
+    run('--resolution', '5', 'box.pdf', 'actual.png')
+    actual_png = png_width('actual.png')
+
+    def scaled(size, factor):
+        return actual is not None and size is not None and all(abs(s - a * factor) <= 2 for s, a in zip(size, actual))
+
+    result = run('box.pdf', 'default.pdf')
+    check(result.returncode == 0 and scaled(pdf_size('default.pdf'), 1) and 'Resolution level: 5.000000' in result.stdout,
+          'the default level is 5, the actual size', result)
+    result = run('box.pdf', 'default.png')
+    check(result.returncode == 0 and png_width('default.png') == actual_png, 'a PNG at the default level', result)
+
+    result = run('box.pdf', 'env.pdf', resolution='15')
+    check(result.returncode == 0 and scaled(pdf_size('env.pdf'), 3) and 'Resolution level: 15.000000' in result.stdout,
+          '$TEX2IMG_RESOLUTION=15 makes the image 3 times as large', result)
+    result = run('box.pdf', 'env.png', resolution=' 15 ')
+    check(result.returncode == 0 and actual_png and abs(png_width('env.png') - 3 * actual_png) <= 3,
+          'spaces around the value of the variable are read past', result)
+
+    result = run('--resolution', '10', 'box.pdf', 'option.pdf', resolution='15')
+    check(result.returncode == 0 and scaled(pdf_size('option.pdf'), 2), '--resolution wins over $TEX2IMG_RESOLUTION', result)
+
+    result = run('box.pdf', 'empty.pdf', resolution='')
+    check(result.returncode == 0 and scaled(pdf_size('empty.pdf'), 1), 'an empty $TEX2IMG_RESOLUTION counts as not set', result)
+
+    result = run('box.pdf', 'bad.pdf', resolution='fifteen')
+    check(result.returncode != 0 and not (root / 'bad.pdf').exists()
+          and '$TEX2IMG_RESOLUTION must be a number (the resolution level), not "fifteen"' in result.stderr,
+          'a value of $TEX2IMG_RESOLUTION that is not a number stops the conversion with a message', result)
+
+    help_text = subprocess.run([cli, '--help'], capture_output=True, text=True, env=environment).stdout
+    check('--resolution RESOLUTION    : set the resolution level (default: 5, or $TEX2IMG_RESOLUTION if set)' in help_text
+          and 'export TEX2IMG_RESOLUTION=15' in help_text, 'the help tells the default and the variable')
+
+if failures:
+    print('\n'.join('FAIL: ' + f for f in failures), file=sys.stderr)
+    sys.exit(1)
+print('PASS: resolution level of the command-line tool')
