@@ -44,7 +44,7 @@
 "emptyProfileNameErrMsg" = "保存するプリセットに名前を付けてください。";
 "profileOverwriteMsg" = "既に同名のプリセットが存在します。\n既存の同名のプリセットを置き換えてよろしいですか？";
 "overwriteContentsWarningMsg" = "現在の編集内容（本文・プリアンブル）が上書きされます。\nよろしいですか？";
-"shellEscapeDirectiveMsg" = "このソースは，先頭の指示行で shell escape（-shell-escape）を有効にしてコンパイルされます。";
+"shellEscapeDirectiveMsg" = "このソースは，先頭の指示行でshell escape（-shell-escape）を有効にしてコンパイルされます。";
 "cannotReadErrorMsg" = "ファイルの読み込みに失敗しました。\n%@";
 "cannotWriteErrorMsg" = "ファイルの書き込みに失敗しました。\n%@";
 "saveCurrentPreambleAsTemplate" = "プリアンブルをテンプレートとして保存";
@@ -332,8 +332,8 @@
 "Fullwidth Letters and Symbols" = "全角英数記号";
 "Fullwidth Letters and Symbols Background" = "全角英数記号の背景";
 "Choose the path of each program to use." = "使用するプログラムのパスを選んでください。";
-"directiveCompilerErrorMsg" = "原稿の先頭の指示行で指定されたLaTeXコンパイラ%1$@を使えないので処理を中止します。\n%2$@\n「設定」のLaTeXコンパイラと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を直してください。";
-"directiveDriverErrorMsg" = "原稿の先頭の指示行で指定されたDVIドライバ%1$@を使えないので処理を中止します。\n%2$@\n「設定」のDVIドライバと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を直してください。";
+"directiveCompilerErrorMsg" = "ソースの先頭の指示行で指定されたLaTeXコンパイラ%1$@を使用できないので処理を中止します。\n%2$@\n「設定」のLaTeXコンパイラと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を修正してください。";
+"directiveDriverErrorMsg" = "ソースの先頭の指示行で指定されたDVIドライバ%1$@を使用できないので処理を中止します。\n%2$@\n「設定」のDVIドライバと同じフォルダか/Library/TeX/texbinに%1$@があるか確認するか，指示行を修正してください。";
 "directiveReasonFolderInside" = "%1$@は%2$@の中にあります。";
 "directiveReasonNotExecutable" = "%@は実行できるファイルではありません。";
 "directiveReasonLeadsInside" = "%1$@の実体%2$@は%3$@の中にあります。";
