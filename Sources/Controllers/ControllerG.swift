@@ -2623,10 +2623,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     }
 
     /// The first launch's search of the programs is over (applied, put aside, or overtaken): the preamble can be
-    /// edited again, and saving begins.
+    /// edited again, in the text color of the theme (it was drawn as text that cannot be edited), and saving begins.
     private func firstLaunchSearchEnded() {
         firstLaunchSearchRunning = false
         preambleTextView.isEditable = true
+        preambleTextView.applyThemeColors()
         firstLaunchSetupFinished()
     }
 
