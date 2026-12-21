@@ -823,7 +823,7 @@ private func printUsage() {
     print("      export TEX2IMG_LATEX=uplatex")
     print("      export TEX2IMG_LATEX='uplatex -shell-escape'")
     print("      export TEX2IMG_DVIDRIVER='dvipdfmx -vv'")
-    print("  Earlier versions (up to 4.0) used platex as the default. To compile as before:")
+    print("  TeX2img 3.x and earlier used platex as the default. To compile as they did:")
     print("      export TEX2IMG_LATEX=platex")
     print("    This applies to a source without a directive; to win over a directive, use --latex platex.")
     print("  Directives: the lines that begin with \"%\" at the top of the source are read, up to an empty line or")
