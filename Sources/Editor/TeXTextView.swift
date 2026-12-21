@@ -1113,8 +1113,9 @@ class TeXTextView: NSTextView {
         guard FileManager.default.fileExists(atPath: draggedFilePath) else { return [] }
         guard !FileManager.default.isDirectory(atPath: draggedFilePath) else { return [] }
 
+        // An extension in capitals (IMAGE.PNG, FIG.PDF) is read too, as the Open panel of File › Import… reads it.
         let ext = fileURL.pathExtension
-        guard importExtensions.contains(ext) else { return [] }
+        guard importExtensions.contains(ext.lowercased()) else { return [] }
 
         return .copy
     }

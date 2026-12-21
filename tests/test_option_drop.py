@@ -5,7 +5,7 @@ The drag methods are taken from the real source. With the Option key, files are 
 always with absolute paths: \\includegraphics[]{P} for images (Illustrator files .ai too, TeXShop 6.01), \\input{P} for .tex and other files, and
 \\documentclass / \\usepackage / \\bibliography / \\bibliographystyle with the path without its extension for .cls,
 .sty, .bib and .bst; one line per file, at the drop point, as one change that one Undo takes back. Finder aliases are
-resolved. Without the Option key, the drop reads the file or restores the source, as before; the preamble view takes
+resolved. Without the Option key, the drop reads the file or restores the source, as before (extensions in capitals too); the preamble view takes
 files only with the Option key. With --mutations, each mutation of the source must make the test fail.
 """
 from pathlib import Path
@@ -239,6 +239,15 @@ struct Main {
         check("plain not inserted", plain.string == "AB\nCD")
         check("plain selection kept", plain.selectedRange() == NSRange(location: 0, length: 1))
         controller.dropped.removeAll()
+        // An extension in capitals is read as well.
+        for name in ["PLAIN.PNG", "Fig.Pdf", "MAIN.TEX"] {
+            let path = file(name)
+            let (upperOperation, upperPerformed) = drop([path], on: makeView(), at: 0, option: false)
+            check("plain \(name) accepted", upperOperation == .copy && upperPerformed)
+            check("plain \(name) read", (controller.dropped.last as? String) == path && controller.dropped.count == 1,
+                  "\(controller.dropped)")
+            controller.dropped.removeAll()
+        }
         let (styOperation, _) = drop([file("plain.sty")], on: makeView(), at: 0, option: false)
         check("plain .sty refused", styOperation.isEmpty)
         let (twoOperation, _) = drop([file("p.png"), file("q.png")], on: makeView(), at: 0, option: false)
@@ -410,6 +419,7 @@ def main():
         ("border left on a refused drop", "            draggingState = false\n            return false\n", "            return false\n"),
         ("PDF data without the annotation", "            for annotation in page.annotations where Utility.isTeX2imgAnnotation(annotation) {\n                return .copy\n            }\n            return []",
          "            return .copy"),
+        ("import extension case kept", "importExtensions.contains(ext.lowercased())", "importExtensions.contains(ext)"),
         ("Option drop reads the file", "        if let files = filesToInsert(sender) {\n            let index",
          "        if false, let files = filesToInsert(sender) {\n            let index"),
     ]
