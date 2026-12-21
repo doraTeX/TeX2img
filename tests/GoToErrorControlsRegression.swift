@@ -178,7 +178,16 @@ stand.flushPendingOutputOnMainThread()
 let enabledOnPart = button.isEnabled
 stand.pendingOutput = "0 \\somewhereElse\n\n"
 stand.flushPendingOutputOnMainThread()
-check(!button.isEnabled, "an error that turns out to be outside the input disables the button again (it was \(enabledOnPart) on the part)")
+check(enabledOnPart, "the part \"l.4\" already enables the button (line 4 is in the input)")
+check(!button.isEnabled, "an error that turns out to be outside the input disables the button again")
+// The same number of errors, whose text grows into one in the input: TeX shortens a long line with "...".
+stand.start(preamble: preamble, body: body)
+stand.pendingOutput = "! Undefined control sequence.\nl.5 ."
+stand.flushPendingOutputOnMainThread()
+check(!button.isEnabled, "the part \"l.5 .\" is not in the input")
+stand.pendingOutput = "..x \\undefinedB\n                  y\n"
+stand.flushPendingOutputOnMainThread()
+check(button.isEnabled, "the same error, read to its end, enables the button")
 stand.pendingOutput = "! Undefined control sequence.\nl."
 stand.flushPendingOutputOnMainThread()
 stand.pendingOutput = "5 x \\undefinedB\n                  y\n"
