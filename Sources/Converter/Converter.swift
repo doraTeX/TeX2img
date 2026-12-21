@@ -882,10 +882,14 @@ class Converter: NSObject {
         // As in TeX2img 2.x: the page is truncated to whole pixels, the margins are added as they are.
         let scaledWidth = width * CGFloat(resolutionLevel)
         let scaledHeight = height * CGFloat(resolutionLevel)
-        let pixelWidth = (scaledWidth.isFinite ? scaledWidth.rounded(.towardZero) : scaledWidth) + thisLeftMargin + thisRightMargin
-        let pixelHeight = (scaledHeight.isFinite ? scaledHeight.rounded(.towardZero) : scaledHeight) + thisTopMargin + thisBottomMargin
+        let drawnWidth = scaledWidth.isFinite ? scaledWidth.rounded(.towardZero) : scaledWidth
+        let drawnHeight = scaledHeight.isFinite ? scaledHeight.rounded(.towardZero) : scaledHeight
+        let pixelWidth = drawnWidth + thisLeftMargin + thisRightMargin
+        let pixelHeight = drawnHeight + thisTopMargin + thisBottomMargin
         let maximumBitmapDimension: CGFloat = 32_768
-        guard pixelWidth.isFinite,
+        // The page itself must be at least a pixel: with margins alone the image would be empty.
+        guard drawnWidth >= 1, drawnHeight >= 1,
+              pixelWidth.isFinite,
               pixelHeight.isFinite,
               pixelWidth > 0,
               pixelHeight > 0,

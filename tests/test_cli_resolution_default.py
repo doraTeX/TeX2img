@@ -94,10 +94,16 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
     # by an empty image and the conversion succeeded).
     run('--resolution', '5', 'box.pdf', 'kept.png')
     before = (root / 'kept.png').read_bytes()
-    for args, env in ((['--resolution', '0'], None), (['--resolution', '-1'], None), ([], '0')):
-        result = run(*args, '--margins', '5', 'box.pdf', 'kept.png', resolution=env)
-        check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before,
-              f'a level of {args or env} with margins keeps the PNG that was there', result)
+    cases = [(['--resolution', v], None) for v in ('0', '-1', '1e-45', '0.0001')] + [([], v) for v in ('0', '1e-45', '0.0001')]
+    for args, env in cases:
+        (root / 'kept.png').write_bytes(before)
+        for unit in ('px', 'bp'):
+            result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', 'kept.png', resolution=env)
+            check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before,
+                  f'a level of {args or env} with margins in {unit} keeps the PNG that was there', result)
+            result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', f'new-{unit}.png', resolution=env)
+            check(result.returncode != 0 and not (root / f'new-{unit}.png').exists(),
+                  f'a level of {args or env} with margins in {unit} makes no new PNG', result)
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
           '--resolution 0 is an error', result)
