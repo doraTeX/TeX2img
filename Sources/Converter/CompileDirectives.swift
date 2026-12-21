@@ -45,12 +45,13 @@ struct CompileDirectives: Equatable {
     var shellEscape = false
     /// The lines whose name is not one that TeX2img takes, in order.
     var ignored: [Ignored] = []
-    /// The arguments ignored on the lines read (all but -shell-escape), with their lines, in order.
+    /// The arguments ignored on the lines of the compiler and the parameter lines (all but -shell-escape), a line
+    /// each, in order.
     var ignoredArguments: [IgnoredArgument] = []
 
     struct IgnoredArgument: Equatable {
         let line: String
-        let argument: String
+        let arguments: [String]
     }
 
     var isEmpty: Bool { compiler == nil && driver == nil && !shellEscape }
@@ -143,17 +144,13 @@ struct CompileDirectives: Equatable {
         return (words.first ?? "", Array(words.dropFirst()))
     }
 
-    /// Whether the arguments of a line have -shell-escape; the others are told as ignored.
+    /// Whether the arguments of a line have -shell-escape; the others are told as ignored, once for the line.
     private mutating func takeArguments(_ arguments: [String], of line: String) -> Bool {
-        var shellEscape = false
-        for argument in arguments {
-            if Self.shellEscapeArguments.contains(argument) {
-                shellEscape = true
-            } else {
-                ignoredArguments.append(IgnoredArgument(line: line, argument: argument))
-            }
+        let others = arguments.filter { !Self.shellEscapeArguments.contains($0) }
+        if !others.isEmpty {
+            ignoredArguments.append(IgnoredArgument(line: line, arguments: others))
         }
-        return shellEscape
+        return others.count < arguments.count
     }
 
     private static func value(of regex: NSRegularExpression, in text: String) -> String? {
@@ -163,10 +160,23 @@ struct CompileDirectives: Equatable {
     }
 }
 
+extension CompileDirectives {
+    /// The source that the app compiles from its preamble and body, as Converter.compileAndConvert(withBody:) makes it.
+    static func composedSource(preamble: String, body: String) -> String {
+        String(format: "%@\n\\begin{document}\n%@\n\\end{document}", preamble, body)
+    }
+
+    /// The directives of the source that the app makes from a preamble and a body, read as the converter reads them.
+    static func parse(preamble: String, body: String) -> CompileDirectives {
+        parse(Data(composedSource(preamble: preamble, body: body).replacingYenWithBackslash().utf8))
+    }
+}
+
 /// Finding the program that a directive names (issue #99). The program is looked for only in the folder of the program
 /// that the settings run (the link's folder, not its target's) and in /Library/TeX/texbin, never on PATH or in a
-/// relative folder, and one inside the folder of the source, the working folder or TeX2img's temporary folder is
-/// never taken.
+/// relative folder, and one found there inside the folder of the source, the working folder or TeX2img's temporary
+/// folder is never taken. The program of the settings itself, when the directive names it, is taken wherever it is,
+/// as the settings run it.
 enum DirectedProgramResolver {
     static let texBin = "/Library/TeX/texbin"
 

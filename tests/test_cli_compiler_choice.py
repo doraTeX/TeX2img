@@ -163,13 +163,30 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' not in recorded[0],
           f'-shell-escape of the compiler line, and no other argument of it: {recorded}')
     check('TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout
-          and 'The argument "-synctex=1" of the line "% LaTeX compiler: uplatex -shell-escape -synctex=1" was ignored' in result.stdout,
+          and 'TeX2img: Ignored on the line "% LaTeX compiler: uplatex -shell-escape -synctex=1": "-synctex=1" (a directive gives only -shell-escape).' in result.stdout,
           'the output tells -shell-escape and the argument ignored', result)
     (source_folder / 'pa.tex').write_text('% !TEX parameter = -shell-escape\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
     check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' in recorded[0],
           f'a parameter line alone adds -shell-escape to the compiler of the environment, with its arguments: {recorded}')
+    check(told(result, 'LaTeX compiler', '$TEX2IMG_LATEX') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -synctex=1 -shell-escape -kanji=utf8 (from $TEX2IMG_LATEX)',
+          'the command is told in the order in which it runs', result)
+    (source_folder / 'pa2.tex').write_text('% !TEX parameter = -synctex=1 -shell-escape\n% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--latex', f'{bin_folder}/uplatex', 'pa2.tex', 'pa2.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check('Ignored on the line' not in result.stdout, 'lines of the compiler set aside by --latex tell nothing', result)
+    (source_folder / 'missing.tex').write_text('% LaTeX compiler: xelatex -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    if not (TEXBIN / 'xelatex').exists():
+        result = run('missing.tex', 'missing.pdf', extra=environment_latex, cwd=source_folder)
+        calls(root)
+        check(result.returncode != 0 and 'Ignored on the line "% LaTeX compiler: xelatex -synctex=1": "-synctex=1"' in result.stdout,
+              'the arguments ignored are told also when the compiler is not found', result)
+    many = ' '.join(['-x'] * 128)
+    (source_folder / 'many.tex').write_text(f'% !TEX parameter = {many}\n\\documentclass{{article}}\n\\begin{{document}}x\\end{{document}}\n')
+    result = run('many.tex', 'many.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.stdout.count('% !TEX parameter') == 1, 'a line with many arguments is told once', result)
     result = run('--latex', f'{bin_folder}/uplatex', '--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
     check(recorded and 'arg=-shell-escape' not in recorded[0] and 'Compiling with -shell-escape' not in result.stdout,
@@ -242,6 +259,12 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     check(result.returncode == 0 and len(recorded) >= 2 and recorded[-1].startswith(f'program={same(dvi_folder)}/dvipdfmx')
           and f'Converting the DVI file with dvipdfmx ({same(dvi_folder)}/dvipdfmx)' in same(result.stdout),
           f'the DVI driver of a directive converts the DVI file: {recorded}', result)
+    # The same name as the DVI driver of the environment: run without its arguments, as a directive says.
+    result = run('dvipdfmx.tex', 'dvipdfmx3.pdf', extra=dict(dvi_environment, TEX2IMG_DVIDRIVER=f'{dvi_folder}/dvipdfmx -vv'), cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(dvi_folder)}/dvipdfmx') and 'arg=-vv' not in recorded[-1]
+          and 'DVI driver: dvipdfmx (from a directive in the source' in result.stdout,
+          f'a DVI driver of the same name runs without the arguments of the environment: {recorded}', result)
     if not (TEXBIN / 'dvipdfmx').exists():
         result = run('dvipdfmx.tex', 'dvipdfmx2.pdf', extra=dict(dvi_environment, TEX2IMG_DVIDRIVER='/nonexistent/dvips'),
                      cwd=source_folder)

@@ -58,16 +58,23 @@ check(d.compiler == "lualatex" && d.shellEscape && d.ignoredArguments.isEmpty, "
 check(d.driver == nil && d.ignored.count == 1 && d.ignored[0].kind == .driver, "a DVI driver with arguments is not taken: \(d)")
 d = parse("% LaTeX compiler: uplatex --shell-escape -kanji=sjis -cnf-line=shell_escape=t\n")
 check(d.compiler == "uplatex" && d.shellEscape
-      && d.ignoredArguments.map(\.argument) == ["-kanji=sjis", "-cnf-line=shell_escape=t"], "--shell-escape, and the other arguments ignored and told: \(d)")
+      && d.ignoredArguments.flatMap(\.arguments) == ["-kanji=sjis", "-cnf-line=shell_escape=t"], "--shell-escape, and the other arguments ignored and told: \(d)")
 d = parse("% LaTeX compiler: uplatex -no-shell-escape -shell-escape-commands=ls\n")
-check(d.compiler == "uplatex" && !d.shellEscape && d.ignoredArguments.count == 2, "only -shell-escape and --shell-escape turn it on: \(d)")
+check(d.compiler == "uplatex" && !d.shellEscape && d.ignoredArguments.count == 1 && d.ignoredArguments[0].arguments.count == 2,
+      "only -shell-escape and --shell-escape turn it on; the arguments ignored are told once for their line: \(d)")
+// The source that the app composes, as the converter reads it.
+check(CompileDirectives.composedSource(preamble: "P", body: "B") == "P\n\\begin{document}\nB\n\\end{document}", "the composed source")
+check(CompileDirectives.parse(preamble: "\u{00A5}% !TEX parameter = -shell-escape\n", body: "x").isEmpty,
+      "a line that a yen sign begins is not a directive, also once the yen sign is a backslash")
+check(CompileDirectives.parse(preamble: "% LaTeX compiler: uplatex\u{9AD9}\n% !TEX program = lualatex -shell-escape\n", body: "x").shellEscape,
+      "a line of the compiler with a character outside ASCII is passed over, and the next line is taken")
 d = parse("% !TEX parameter = -shell-escape\n")
 check(d.shellEscape && d.compiler == nil && !d.isEmpty, "a parameter line alone: \(d)")
 for line in ["%!TEX parameter = --shell-escape", "% !TEX TS-parameter = -shell-escape", "% !tex PARAMETER=-shell-escape"] {
     check(parse(line + "\n").shellEscape, "the forms of the parameter line: \(line)")
 }
 d = parse("% !TEX parameter = -synctex=1 -shell-escape\n% LaTeX compiler: lualatex\n")
-check(d.shellEscape && d.compiler == "lualatex" && d.ignoredArguments.map(\.argument) == ["-synctex=1"], "a parameter line goes with the compiler line: \(d)")
+check(d.shellEscape && d.compiler == "lualatex" && d.ignoredArguments.flatMap(\.arguments) == ["-synctex=1"], "a parameter line goes with the compiler line: \(d)")
 d = parse("% !TEX parameter = -synctex=1\n")
 check(!d.shellEscape && d.ignoredArguments.count == 1, "a parameter line without -shell-escape: \(d)")
 d = parse("% !TEX program = lualatex -shell-escape\n% LaTeX compiler: platex\n")
@@ -95,7 +102,7 @@ check(d.isEmpty, "a line that does not begin with % ends the reading: \(d)")
 d = parse(" % LaTeX compiler: lualatex\n")
 check(d.isEmpty, "a line must begin with %: \(d)")
 d = parse("% LaTeX compiler: lualatex trailing\n")
-check(d.compiler == "lualatex" && d.ignoredArguments.map(\.argument) == ["trailing"], "a word after the name is an argument, ignored and told: \(d)")
+check(d.compiler == "lualatex" && d.ignoredArguments.flatMap(\.arguments) == ["trailing"], "a word after the name is an argument, ignored and told: \(d)")
 d = parse("%% LaTeX compiler: lualatex\n")
 check(d.compiler == nil, "%% is not the form: \(d)")
 // Shift_JIS: "% 表" is 0x25 0x20 0x95 0x5C; the line matches nothing and the next is read.
@@ -217,7 +224,10 @@ def check_reason_strings():
         problems.append('the command-line tool does not tell the reasons in English')
     # A source that turns shell escape on with a directive is always asked about, with a word on it (also when the
     # file is opened without the question).
-    if ('let shellEscape = CompileDirectives.parse(Data(contents.replacingYenWithBackslash().utf8)).shellEscape' not in app
+    if ('let parts = importedParts(contents)' not in app
+            or 'CompileDirectives.parse(preamble: parts.preamble ?? preambleTextView.string,\n'
+               '                                                      body: parts.body ?? sourceTextView.string).shellEscape' not in app
+            or 'placeImportedSource(parts)' not in app
             or 'NSLocalizedString("shellEscapeDirectiveMsg", comment: "")' not in app
             or '(skipConfirm && !shellEscape) || UtilityG.runConfirmPanel(message: message)' not in app):
         problems.append('reading a source that turns shell escape on is not asked about with a word on it')
@@ -225,6 +235,9 @@ def check_reason_strings():
         strings = (ROOT / f'Resources/{language}.lproj/Localizable.strings').read_text()
         if not re.search(r'^"shellEscapeDirectiveMsg" = ".*-shell-escape.*";$', strings, re.M):
             problems.append(f'{language}: no shellEscapeDirectiveMsg')
+    converter = (ROOT / 'Sources/Converter/Converter.swift').read_text()
+    if 'String(format: "%@\\n\\\\begin{document}\\n%@\\n\\\\end{document}", preambleStr, texBodyStr)' not in converter:
+        problems.append('the converter composes the source otherwise than CompileDirectives.composedSource')
     for problem in problems:
         print('FAIL:', problem)
     return not problems
