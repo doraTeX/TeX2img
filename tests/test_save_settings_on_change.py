@@ -55,6 +55,10 @@ search = extract(controller, "    func searchProgramsLogic(")
 # Both ends go through firstLaunchSearchEnded, which lets the preamble be edited again and ends the wait (C2-1).
 if search.count("firstLaunchSearchEnded()") != 2 or "firstLaunchSetupFinished()" not in extract(controller, "    private func firstLaunchSearchEnded() {"):
     raise SystemExit("FAIL: the first launch's choice of programs does not end the wait in both ways")
+# The preamble, drawn in the color of text that cannot be edited during the search, takes the theme's text color again
+# when it can be edited (applyThemeColors reads isEditable).
+if "        preambleTextView.isEditable = true\n        preambleTextView.applyThemeColors()\n" not in extract(controller, "    private func firstLaunchSearchEnded() {"):
+    raise SystemExit("FAIL: the preamble keeps the color of text that cannot be edited after the first launch's search")
 # Generating takes the numbers the fields show as they hold them (not rounded to the digits shown), and the text being
 # typed moves a stepper by the number it shows, decimals too (12th audit mediums 2 and 4).
 if "let shown = (label as? NumberField).map { $0.numberShown }" not in extract(controller, "func generate(_ sender: Any) {"):
