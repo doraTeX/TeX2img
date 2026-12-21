@@ -205,6 +205,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     /// nil when the last generation was not from the direct input.
     private var errorOutputReader: CompileErrorLocator.OutputReader?
     private var errorJumpIndex = 0
+    /// The Go to Error button of the output window (made in code, not in the nibs).
+    private var goToErrorButton: NSButton?
+    /// The errors of the output (with the line not yet ended) when the button was last updated; nil before.
+    private var errorsOfButton: [CompileErrorLocator.OutputError]?
     /// NSTextView.setFont: raises when given nil, so this is never optional.
     /// A stored NSFont can still be a null pointer; read it through presentFont.
     private var sourceFont: NSFont = ControllerG.defaultSourceFont() ?? .systemFont(ofSize: 13)
@@ -540,6 +544,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let selection = outputTextView.selectedRanges.map(\.rangeValue)
         let selecting = selection.contains { $0.length > 0 }
         errorOutputReader?.append(str)
+        updateGoToErrorButton()
         textStorage.beginEditing()
         textStorage.append(NSAttributedString(string: str, attributes: outputTextAttributes()))
         var removed = 0
@@ -781,6 +786,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     func showCompileError() {
         if generationWasAborted() { return }
         performOnMainThread {
+            // An abort taken while the generation thread came here ends the generation as aborted, with no panel.
+            if self.generationWasAborted() { return }
+            // The first error is selected first, and the panel is shown over it (#81), whatever Go to Error had
+            // selected while the output came; the next Go to Error goes on to the second.
+            self.flushPendingOutputOnMainThread()
+            self.errorJumpIndex = 0
+            self.jumpToNextError()
             UtilityG.runErrorPanel(message: NSLocalizedString("compileErrorMsg", comment: ""))
         }
     }
@@ -1450,6 +1462,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         // theme's kind draws it (ThemeLayoutManager).
         outputTextView.textContainer?.replaceLayoutManager(ThemeLayoutManager())
         outputTextView.layoutManager?.allowsNonContiguousLayout = true
+        addGoToErrorButton()
         // Long sources are laid out only where needed (TeXShop 5.60).
         sourceTextView.layoutManager?.allowsNonContiguousLayout = true
         preambleTextView.layoutManager?.allowsNonContiguousLayout = true
@@ -2717,14 +2730,14 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
         printCurrentStatus(profile)
 
-        errorJumpIndex = 0
-        errorJumpInput = nil
-        errorJumpLocatorInput = nil
-        switch InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct {
+        let inputMethod = InputMethod(rawValue: profile.integerForKey(InputMethodKey)) ?? .direct
+        let body = sourceTextView.textStorage?.string ?? ""
+        resetErrorJump(input: inputMethod == .direct
+            ? (profile.stringForKey(PreambleKey) ?? "", body, profile.boolForKey(UtfExportKey),
+               stringEncoding(from: profile.stringForKey(EncodingKey)))
+            : nil)
+        switch inputMethod {
         case .direct:
-            let body = sourceTextView.textStorage?.string ?? ""
-            errorJumpInput = (profile.stringForKey(PreambleKey) ?? "", body, profile.boolForKey(UtfExportKey),
-                              stringEncoding(from: profile.stringForKey(EncodingKey)))
             runGenerationThread { converter in converter?.compileAndConvert(withBody: body) }
         case .fromFile:
             let inputSourceFilePath = profile.stringForKey(InputSourceFilePathKey)?.standardizingPath ?? ""
@@ -2806,14 +2819,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return task.map { ($0, group) }
     }
 
-    /// Goes to the next error of the output in the preamble or the body, as TeXShop's Go to Error does
-    /// (CompileErrorLocator). Beeps when the last generation was not from the direct input or has no such error.
-    @IBAction func goToError(_ sender: Any) {
-        guard let input = errorJumpInput, let reader = errorOutputReader else {
-            NSSound.beep()
-            return
-        }
-        flushPendingOutputOnMainThread()
+    /// The places of the errors of the output in the preamble and the body (CompileErrorLocator), as TeXShop's
+    /// Go to Error finds them; none when the last generation was not from the direct input.
+    private func currentErrorTargets() -> [CompileErrorLocator.Target] {
+        guard let input = errorJumpInput, let reader = errorOutputReader else { return [] }
         let locatorInput: CompileErrorLocator.Input
         if let cached = errorJumpLocatorInput {
             locatorInput = cached
@@ -2826,11 +2835,33 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             locatorInput = CompileErrorLocator.Input(preamble: input.preamble, body: input.body, sources: sources)
             errorJumpLocatorInput = locatorInput
         }
-        let targets = CompileErrorLocator.targets(for: reader.errorsSoFar(), input: locatorInput)
-        guard !targets.isEmpty else {
-            NSSound.beep()
-            return
-        }
+        return CompileErrorLocator.targets(for: reader.errorsSoFar(), input: locatorInput)
+    }
+
+    /// At the start of a generation: Go to Error starts from the first error of `input` (nil for a generation from
+    /// a file), and the button is disabled until the output has an error in it.
+    private func resetErrorJump(input: (preamble: String, body: String, utfExport: Bool, encoding: String.Encoding)?) {
+        errorJumpIndex = 0
+        errorJumpInput = input
+        errorJumpLocatorInput = nil
+        errorsOfButton = nil
+        updateGoToErrorButton()
+    }
+
+    /// Enables the Go to Error button while the output has an error to go to. The places are found again whenever
+    /// the errors read change, the line not yet ended included (its text may still grow).
+    private func updateGoToErrorButton() {
+        let errors = errorOutputReader?.errorsSoFar() ?? []
+        guard errors != errorsOfButton else { return }
+        errorsOfButton = errors
+        goToErrorButton?.isEnabled = !errors.isEmpty && !currentErrorTargets().isEmpty
+    }
+
+    /// Selects the next error in the preamble or the body. Returns false when there is none.
+    @discardableResult
+    private func jumpToNextError() -> Bool {
+        let targets = currentErrorTargets()
+        guard !targets.isEmpty else { return false }
         // The index is kept as it is: output that comes during the generation adds errors after it.
         let target = targets[errorJumpIndex % targets.count]
         errorJumpIndex = errorJumpIndex % targets.count + 1
@@ -2851,6 +2882,36 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         let range = CompileErrorLocator.selection(for: target, in: textView.string)
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
+        return true
+    }
+
+    /// Goes to the next error of the output in the preamble or the body, as TeXShop's Go to Error does
+    /// (the menu item and the button of the output window). Beeps when there is none.
+    @IBAction func goToError(_ sender: Any) {
+        flushPendingOutputOnMainThread()
+        if !jumpToNextError() {
+            NSSound.beep()
+        }
+    }
+
+    /// Puts the Go to Error button under the output, at the trailing side.
+    private func addGoToErrorButton() {
+        guard let contentView = outputWindow.contentView, let scrollView = outputTextView.enclosingScrollView else { return }
+        let button = NSButton(title: NSLocalizedString("Go to Error", comment: ""), target: self, action: #selector(goToError(_:)))
+        button.bezelStyle = .rounded
+        button.isEnabled = false
+        button.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(button)
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            button.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 8),
+            button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+        ])
+        goToErrorButton = button
     }
 
     @IBAction func abortCompilation(_ sender: Any) {

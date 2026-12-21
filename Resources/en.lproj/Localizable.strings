@@ -58,6 +58,7 @@
 "generatedFilesMessage" = "%ld files were generated.";
 "processAborted" = "Generation aborted.";
 "Generate" = "Generate";
+"Go to Error" = "Go to Error";
 "Abort" = "Abort";
 "Close Current Environment" = "Close Current Environment";
 "Code Point:" = "Code Point:";
