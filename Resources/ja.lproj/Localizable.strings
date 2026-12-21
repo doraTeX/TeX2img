@@ -44,6 +44,7 @@
 "emptyProfileNameErrMsg" = "保存するプリセットに名前を付けてください。";
 "profileOverwriteMsg" = "既に同名のプリセットが存在します。\n既存の同名のプリセットを置き換えてよろしいですか？";
 "overwriteContentsWarningMsg" = "現在の編集内容（本文・プリアンブル）が上書きされます。\nよろしいですか？";
+"shellEscapeDirectiveMsg" = "このソースは，先頭の指示行で shell escape（-shell-escape）を有効にしてコンパイルされます。";
 "cannotReadErrorMsg" = "ファイルの読み込みに失敗しました。\n%@";
 "cannotWriteErrorMsg" = "ファイルの書き込みに失敗しました。\n%@";
 "saveCurrentPreambleAsTemplate" = "プリアンブルをテンプレートとして保存";

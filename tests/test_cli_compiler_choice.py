@@ -146,15 +146,80 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
               f'PATH as the shell exports it: the PATH, then the folders of the compiler and of gs: {path}')
         check('MARKER=kept' in first, f'the rest of the environment is kept: {first}')
 
-    # The same name as the compiler of the environment: nothing changes (its arguments stay).
+    # The same name as the compiler of the environment: the directive takes its place, without its arguments (as %#!).
     (source_folder / 'up.tex').write_text('% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
     result = run('--kanji', 'utf8', 'up.tex', 'up.pdf', extra=environment_latex, cwd=source_folder)
     recorded = calls(root)
-    check(told(result, 'LaTeX compiler', '$TEX2IMG_LATEX') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -kanji=utf8 -synctex=1 (from $TEX2IMG_LATEX)'
-          and 'Compiling with' not in result.stdout,
-          'a directive with the name of the compiler of the environment changes nothing', result)
-    check(recorded and 'arg=-synctex=1' in recorded[0] and 'arg=-kanji=utf8' in recorded[0],
-          f'the arguments of the environment stay: {recorded}')
+    check(told(result, 'LaTeX compiler', 'a directive in the source') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -kanji=utf8 (from a directive in the source)',
+          'a directive with the name of the compiler of the environment takes its place', result)
+    check(recorded and recorded[0].startswith(f'program={same(bin_folder)}/uplatex\n')
+          and 'arg=-synctex=1' not in recorded[0] and 'arg=-kanji=utf8' in recorded[0],
+          f'the program of the environment runs without its arguments, with -kanji of TeX2img: {recorded}')
+
+    # -shell-escape of a directive goes with the compiler: on the compiler line, and on a parameter line.
+    (source_folder / 'se.tex').write_text('% LaTeX compiler: uplatex -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--kanji', 'utf8', 'se.tex', 'se.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' not in recorded[0],
+          f'-shell-escape of the compiler line, and no other argument of it: {recorded}')
+    check('TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout
+          and 'TeX2img: Ignored on the line "% LaTeX compiler: uplatex -shell-escape -synctex=1": "-synctex=1" (a directive gives only -shell-escape).' in result.stdout,
+          'the output tells -shell-escape and the argument ignored', result)
+    (source_folder / 'pa.tex').write_text('% !TEX parameter = -shell-escape\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' in recorded[0] and 'arg=-synctex=1' in recorded[0],
+          f'a parameter line alone adds -shell-escape to the compiler of the environment, with its arguments: {recorded}')
+    check(told(result, 'LaTeX compiler', '$TEX2IMG_LATEX') == f'TeX2img: LaTeX compiler: {same(bin_folder)}/uplatex -synctex=1 -shell-escape -kanji=utf8 (from $TEX2IMG_LATEX)',
+          'the command is told in the order in which it runs', result)
+    (source_folder / 'pa2.tex').write_text('% !TEX parameter = -synctex=1 -shell-escape\n% LaTeX compiler: uplatex\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--latex', f'{bin_folder}/uplatex', 'pa2.tex', 'pa2.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check('Ignored on the line' not in result.stdout, 'lines of the compiler set aside by --latex tell nothing', result)
+    # A compiler of a directive that is not found (one that neither the folder of the test nor /Library/TeX/texbin has).
+    absent = next((n for n in ('xelatex', 'latex', 'platex', 'lualatex', 'pdflatex', 'uplatex')
+                   if not (bin_folder / n).exists() and not (TEXBIN / n).exists()), None)
+    if absent is None:
+        print('SKIP: every compiler is in /Library/TeX/texbin; a directive of a compiler not found is not checked')
+    else:
+        (source_folder / 'missing.tex').write_text(f'% LaTeX compiler: {absent} -shell-escape -synctex=1\n\\documentclass{{article}}\n\\begin{{document}}x\\end{{document}}\n')
+        result = run('missing.tex', 'missing.pdf', extra=environment_latex, cwd=source_folder)
+        calls(root)
+        check(result.returncode != 0 and f'Ignored on the line "% LaTeX compiler: {absent} -shell-escape -synctex=1": "-synctex=1"' in result.stdout
+              and 'Compiling with -shell-escape' not in result.stdout,
+              'the arguments ignored are told also when the compiler is not found, and compiling with -shell-escape is not', result)
+    # A parameter line alone, with a compiler of the environment that is not there: nothing is compiled.
+    (source_folder / 'pmissing.tex').write_text('% !TEX parameter = -shell-escape -synctex=1\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('pmissing.tex', 'pmissing.pdf', extra=dict(environment_latex, TEX2IMG_LATEX='/nonexistent/uplatex'), cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode != 0 and not recorded and 'Compiling with -shell-escape' not in result.stdout
+          and 'Ignored on the line "% !TEX parameter = -shell-escape -synctex=1": "-synctex=1"' in result.stdout,
+          'a compiler of the environment that is not there: the arguments ignored are told, compiling with -shell-escape is not', result)
+    result = run('pmissing.tex', 'pmissing.xyz', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode != 0 and not recorded and 'Compiling with -shell-escape' not in result.stdout
+          and 'Ignored on the line "% !TEX parameter = -shell-escape -synctex=1": "-synctex=1"' in result.stdout
+          and 'extension of output file' in result.stderr,
+          'an output extension that cannot be made: the arguments ignored and the error are told, compiling with -shell-escape is not', result)
+    result = run('pmissing.tex', 'pmissing.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0 and 'TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout,
+          'a compiler that is there: compiling with -shell-escape is told', result)
+    (source_folder / 'unknown.tex').write_text('% LaTeX compiler: foolatex\n% DVI driver: foodvi\n\\documentclass{article}\n\\begin{document}x\\end{document}\n')
+    result = run('--latex', f'{bin_folder}/pdflatex', 'unknown.tex', 'unknown.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.returncode == 0 and '"% LaTeX compiler: foolatex" was ignored' not in result.stdout
+          and '"% DVI driver: foodvi" was ignored' in result.stdout,
+          'with --latex, a line of the compiler is not told, and a line of the DVI driver still is', result)
+    many = ' '.join(['-x'] * 128)
+    (source_folder / 'many.tex').write_text(f'% !TEX parameter = {many}\n\\documentclass{{article}}\n\\begin{{document}}x\\end{{document}}\n')
+    result = run('many.tex', 'many.pdf', extra=environment_latex, cwd=source_folder)
+    calls(root)
+    check(result.stdout.count('% !TEX parameter') == 1, 'a line with many arguments is told once', result)
+    result = run('--latex', f'{bin_folder}/uplatex', '--kanji', 'utf8', 'pa.tex', 'pa.pdf', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(recorded and 'arg=-shell-escape' not in recorded[0] and 'Compiling with -shell-escape' not in result.stdout,
+          f'--latex reads no directive, -shell-escape neither: {recorded}')
 
     # --latex wins over a directive.
     result = run('--latex', f'{bin_folder}/pdflatex', 'lua.tex', 'lua2.pdf', cwd=source_folder)
@@ -223,6 +288,12 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     check(result.returncode == 0 and len(recorded) >= 2 and recorded[-1].startswith(f'program={same(dvi_folder)}/dvipdfmx')
           and f'Converting the DVI file with dvipdfmx ({same(dvi_folder)}/dvipdfmx)' in same(result.stdout),
           f'the DVI driver of a directive converts the DVI file: {recorded}', result)
+    # The same name as the DVI driver of the environment: run without its arguments, as a directive says.
+    result = run('dvipdfmx.tex', 'dvipdfmx3.pdf', extra=dict(dvi_environment, TEX2IMG_DVIDRIVER=f'{dvi_folder}/dvipdfmx -vv'), cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode == 0 and recorded and recorded[-1].startswith(f'program={same(dvi_folder)}/dvipdfmx') and 'arg=-vv' not in recorded[-1]
+          and 'DVI driver: dvipdfmx (from a directive in the source' in result.stdout,
+          f'a DVI driver of the same name runs without the arguments of the environment: {recorded}', result)
     if not (TEXBIN / 'dvipdfmx').exists():
         result = run('dvipdfmx.tex', 'dvipdfmx2.pdf', extra=dict(dvi_environment, TEX2IMG_DVIDRIVER='/nonexistent/dvips'),
                      cwd=source_folder)

@@ -14,10 +14,14 @@ def check_import_decodes_utf():
     """Importing a source (from an image or a .tex file) decodes the \\UTF commands that \\UTF output wrote."""
     with open(os.path.join(ROOT, "Sources/Controllers/ControllerG.swift"), encoding="utf-8") as f:
         source = f.read()
-    start = source.index("private func placeImportedSource(")
+    # importedParts makes what placeImportedSource puts in the views (and what the shell escape question reads).
+    start = source.index("private func importedParts(")
     body = source[start:source.index("\n    }\n", start)]
     if "stringByDecodingUTFCommandsForReading()" not in body:
-        print("FAIL: placeImportedSource does not decode \\UTF commands", file=sys.stderr)
+        print("FAIL: importedParts does not decode \\UTF commands", file=sys.stderr)
+        return False
+    if "placeImportedSource(parts)" not in source or "let parts = importedParts(contents)" not in source:
+        print("FAIL: the imported source is not placed as importedParts made it", file=sys.stderr)
         return False
     return True
 

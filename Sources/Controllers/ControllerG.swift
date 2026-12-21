@@ -1832,19 +1832,24 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         return ["", contents]
     }
 
-    private func placeImportedSource(_ contents: String) {
+    /// What reading a source puts in the preamble and the body; nil for a part that stays as it is.
+    private func importedParts(_ contents: String) -> (preamble: String?, body: String?) {
         // Windows (CRLF) and old Mac (CR) line breaks become LF, as TeXShop does when opening a file.
         // \UTF commands that \UTF output wrote (TeX2img's embedded source, or a file saved by TeXShop) become
         // characters again, as TeXShop does when opening a file; \CID commands are kept.
         let contents = contents.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             .stringByDecodingUTFCommandsForReading()
         let parts = analyzeContents(contents)
-        if !parts[0].isEmpty {
-            preambleTextView.replaceEntireContents(with: parts[0])
+        return (parts[0].isEmpty ? nil : parts[0], parts[1].isEmpty ? nil : parts[1])
+    }
+
+    private func placeImportedSource(_ parts: (preamble: String?, body: String?)) {
+        if let preamble = parts.preamble {
+            preambleTextView.replaceEntireContents(with: preamble)
             preambleImportedDuringFirstLaunchSearch = true
         }
-        if !parts[1].isEmpty {
-            sourceTextView.replaceEntireContents(with: parts[1])
+        if let body = parts.body {
+            sourceTextView.replaceEntireContents(with: body)
         }
         if let directInputButton {
             sourceSettingChanged(directInputButton)
@@ -1905,6 +1910,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
         var contents: String?
         var outputFilePath: String?
+        var savedPath: String?
 
         if let inputPath = input as? String {
             let extensionLower = inputPath.pathExtension.lowercased()
@@ -1914,7 +1920,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding,
                         url: URL(fileURLWithPath: inputPath), preferred: EncodingDetector.preferredEncoding(forKanji: currentProfile().stringForKey(EncodingKey)))
                 }
-                lastSavedPath = inputPath
+                savedPath = inputPath
             } else if let source = sourceInExtendedAttribute(of: inputPath) {
                 // The source saved in the extended attribute comes first; a PDF also keeps it in an annotation.
                 contents = source
@@ -1943,14 +1949,27 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
 
         if let contents {
-            if skipConfirm || UtilityG.runConfirmPanel(message: NSLocalizedString("overwriteContentsWarningMsg", comment: "")) {
+            // A source that turns shell escape on with a directive is always asked about, with a word on it (#99): it
+            // may come from someone else's image. What is checked is what the generation will read: the preamble and
+            // the body as they will be once the source is placed.
+            let parts = importedParts(contents)
+            let shellEscape = CompileDirectives.parse(preamble: parts.preamble ?? preambleTextView.string,
+                                                      body: parts.body ?? sourceTextView.string).shellEscape
+            var message = NSLocalizedString("overwriteContentsWarningMsg", comment: "")
+            if shellEscape {
+                message += "\n\n" + NSLocalizedString("shellEscapeDirectiveMsg", comment: "")
+            }
+            if (skipConfirm && !shellEscape) || UtilityG.runConfirmPanel(message: message) {
                 if let inputPath = input as? String {
                     // The folder of the file as given and as it really is (a link to a file elsewhere, a linked folder).
                     [Utility.getFullPath(inputPath)?.deletingLastPathComponent,
                      DirectedProgramResolver.realPath(inputPath)?.deletingLastPathComponent].compactMap { $0 }
                         .forEach(rememberImportedSourceFolder)
                 }
-                placeImportedSource(contents)
+                placeImportedSource(parts)
+                if let savedPath {
+                    lastSavedPath = savedPath
+                }
                 if let outputFilePath {
                     outputFileTextField.stringValue = outputFilePath
                 }

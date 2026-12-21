@@ -5,6 +5,11 @@ import Foundation
 ///     % LaTeX compiler: lualatex
 ///     % DVI driver: dvips
 ///     % !TEX program = lualatex       (also "% !TEX TS-program = …" and "%!TEX …")
+///     % !TEX parameter = -shell-escape (also "% !TEX TS-parameter = …")
+///
+/// After the name of a compiler, and on the parameter line, the only argument taken is -shell-escape (or
+/// --shell-escape): it turns shell escape on. Other arguments are ignored and told; a directive never adds anything
+/// else to the command (see DirectedProgramResolver).
 ///
 /// Only the lines that begin a source with "%" are read: an empty line, or a line that does not begin with "%", ends
 /// them. A line of those that matches none of the forms (a comment in Japanese, say) is passed over. The keys and the
@@ -13,6 +18,9 @@ import Foundation
 struct CompileDirectives: Equatable {
     static let compilerNames = ["latex", "pdflatex", "platex", "uplatex", "lualatex", "xelatex"]
     static let driverNames = ["dvipdfmx", "dvips"]
+
+    /// The arguments that a directive may give the compiler.
+    static let shellEscapeArguments: Set<String> = ["-shell-escape", "--shell-escape"]
 
     /// The engines that take -kanji (pTeX and upTeX).
     static let kanjiEngineNames: Set<String> = ["platex", "uplatex"]
@@ -32,10 +40,21 @@ struct CompileDirectives: Equatable {
     var compiler: String?
     /// The DVI driver that the first valid "% DVI driver:" line names.
     var driver: String?
+    /// Whether the compiler is run with -shell-escape: the line of the compiler that is taken, or a parameter line,
+    /// has -shell-escape.
+    var shellEscape = false
     /// The lines whose name is not one that TeX2img takes, in order.
     var ignored: [Ignored] = []
+    /// The arguments ignored on the lines of the compiler and the parameter lines (all but -shell-escape), a line
+    /// each, in order.
+    var ignoredArguments: [IgnoredArgument] = []
 
-    var isEmpty: Bool { compiler == nil && driver == nil }
+    struct IgnoredArgument: Equatable {
+        let line: String
+        let arguments: [String]
+    }
+
+    var isEmpty: Bool { compiler == nil && driver == nil && !shellEscape }
 
     private static let latexCompilerLine = try! NSRegularExpression(
         pattern: #"^%[ \t]*LaTeX[ \t]+compiler[ \t]*:[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
@@ -43,6 +62,8 @@ struct CompileDirectives: Equatable {
         pattern: #"^%[ \t]*DVI[ \t]+driver[ \t]*:[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
     private static let texProgramLine = try! NSRegularExpression(
         pattern: #"^%[ \t]*!TEX[ \t]+(?:TS-)?program[ \t]*=[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
+    private static let texParameterLine = try! NSRegularExpression(
+        pattern: #"^%[ \t]*!TEX[ \t]+(?:TS-)?parameter[ \t]*=[ \t]*(.*?)[ \t]*$"#, options: .caseInsensitive)
 
     /// The directives at the beginning of a file; none when it cannot be read.
     static func read(fileAtPath path: String) -> CompileDirectives {
@@ -54,7 +75,9 @@ struct CompileDirectives: Equatable {
         var bytes = [UInt8](data)
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
 
-        var texProgram: String?
+        var texProgram: (name: String, shellEscape: Bool)?
+        var compilerShellEscape = false
+        var parameterShellEscape = false
         var result = CompileDirectives()
         var index = 0
         while index < bytes.count {
@@ -72,18 +95,27 @@ struct CompileDirectives: Equatable {
             // A line with a byte outside ASCII matches none of the forms.
             guard line.allSatisfy({ $0 < 0x80 }), let text = String(bytes: line, encoding: .ascii) else { continue }
 
-            if let name = value(of: latexCompilerLine, in: text) {
+            if let value = value(of: latexCompilerLine, in: text) {
+                let (name, arguments) = split(value)
                 if compilerNames.contains(name.lowercased()) {
-                    if result.compiler == nil { result.compiler = name.lowercased() }
+                    let shellEscape = result.takeArguments(arguments, of: text)
+                    if result.compiler == nil {
+                        result.compiler = name.lowercased()
+                        compilerShellEscape = shellEscape
+                    }
                 } else {
-                    result.ignored.append(Ignored(line: text, name: name, kind: .compiler))
+                    result.ignored.append(Ignored(line: text, name: value, kind: .compiler))
                 }
-            } else if let name = value(of: texProgramLine, in: text) {
+            } else if let value = value(of: texProgramLine, in: text) {
+                let (name, arguments) = split(value)
                 if compilerNames.contains(name.lowercased()) {
-                    if texProgram == nil { texProgram = name.lowercased() }
+                    let shellEscape = result.takeArguments(arguments, of: text)
+                    if texProgram == nil { texProgram = (name.lowercased(), shellEscape) }
                 } else {
-                    result.ignored.append(Ignored(line: text, name: name, kind: .compiler))
+                    result.ignored.append(Ignored(line: text, name: value, kind: .compiler))
                 }
+            } else if let value = value(of: texParameterLine, in: text) {
+                if result.takeArguments(words(of: value), of: text) { parameterShellEscape = true }
             } else if let name = value(of: dviDriverLine, in: text) {
                 if driverNames.contains(name.lowercased()) {
                     if result.driver == nil { result.driver = name.lowercased() }
@@ -92,9 +124,33 @@ struct CompileDirectives: Equatable {
                 }
             }
         }
-        // "% LaTeX compiler:" comes before "% !TEX program".
-        if result.compiler == nil { result.compiler = texProgram }
+        // "% LaTeX compiler:" comes before "% !TEX program": -shell-escape counts on the line that is taken.
+        if result.compiler == nil, let texProgram {
+            result.compiler = texProgram.name
+            compilerShellEscape = texProgram.shellEscape
+        }
+        result.shellEscape = compilerShellEscape || parameterShellEscape
         return result
+    }
+
+    /// The words of a value, separated by spaces and tabs.
+    private static func words(of value: String) -> [String] {
+        value.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    }
+
+    /// The name of the program and the arguments after it.
+    private static func split(_ value: String) -> (name: String, arguments: [String]) {
+        let words = words(of: value)
+        return (words.first ?? "", Array(words.dropFirst()))
+    }
+
+    /// Whether the arguments of a line have -shell-escape; the others are told as ignored, once for the line.
+    private mutating func takeArguments(_ arguments: [String], of line: String) -> Bool {
+        let others = arguments.filter { !Self.shellEscapeArguments.contains($0) }
+        if !others.isEmpty {
+            ignoredArguments.append(IgnoredArgument(line: line, arguments: others))
+        }
+        return others.count < arguments.count
     }
 
     private static func value(of regex: NSRegularExpression, in text: String) -> String? {
@@ -104,16 +160,27 @@ struct CompileDirectives: Equatable {
     }
 }
 
+extension CompileDirectives {
+    /// The source that the app compiles from its preamble and body, as Converter.compileAndConvert(withBody:) makes it.
+    static func composedSource(preamble: String, body: String) -> String {
+        String(format: "%@\n\\begin{document}\n%@\n\\end{document}", preamble, body)
+    }
+
+    /// The directives of the source that the app makes from a preamble and a body, read as the converter reads them.
+    static func parse(preamble: String, body: String) -> CompileDirectives {
+        parse(Data(composedSource(preamble: preamble, body: body).replacingYenWithBackslash().utf8))
+    }
+}
+
 /// Finding the program that a directive names (issue #99). The program is looked for only in the folder of the program
 /// that the settings run (the link's folder, not its target's) and in /Library/TeX/texbin, never on PATH or in a
-/// relative folder, and one inside the folder of the source, the working folder or TeX2img's temporary folder is
-/// never taken.
+/// relative folder, and one found there inside the folder of the source, the working folder or TeX2img's temporary
+/// folder is never taken. The program of the settings itself, when the directive names it, is taken wherever it is,
+/// as the settings run it.
 enum DirectedProgramResolver {
     static let texBin = "/Library/TeX/texbin"
 
     enum Resolution: Equatable {
-        /// The directive names the program of the settings: nothing changes.
-        case sameAsSettings
         /// The program to run, by the path found (a link keeps its name: TeX reads its format from it).
         case found(String)
         /// Not found, or found only where it cannot be trusted; the reasons are for the message.
@@ -177,8 +244,11 @@ enum DirectedProgramResolver {
     ///     TeX2img's temporary folder).
     static func resolve(name: String, settingProgram: String, excludedFolders: [String],
                         texBin: String = DirectedProgramResolver.texBin, fileManager: FileManager = .default) -> Resolution {
-        if !settingProgram.isEmpty, settingProgram.lastPathComponent.lowercased() == name.lowercased() {
-            return .sameAsSettings
+        // The program of the settings, when the directive names it, is run without the arguments of the settings:
+        // a directive takes the place of the whole command (as %#! does). It is trusted as the settings are.
+        if settingProgram.hasPrefix("/"), settingProgram.lastPathComponent.lowercased() == name.lowercased(),
+           isRegularExecutable(settingProgram, fileManager: fileManager) {
+            return .found(settingProgram)
         }
         let excluded = excludedFolders.compactMap { $0.isEmpty ? nil : (realPath($0) ?? $0) }
 

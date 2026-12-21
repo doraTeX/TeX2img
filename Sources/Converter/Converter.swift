@@ -172,6 +172,8 @@ class Converter: NSObject {
     private var inputRealFolder: String?
     /// The DVI driver that a directive names, looked for when a DVI file needs it.
     private var pendingDirectedDviDriver: String?
+    /// A directive turns shell escape on: the compiler is run with -shell-escape.
+    private var shellEscapeByDirective = false
 
     // MARK: - Initialization
 
@@ -371,6 +373,10 @@ class Converter: NSObject {
 
     private func tex2dvi(_ texFilePath: String) -> Bool {
         var arguments = ["-interaction=nonstopmode"]
+
+        if shellEscapeByDirective {
+            arguments.append("-shell-escape")
+        }
 
         if addsKanjiOption {
             arguments.append("-kanji=" + encoding)
@@ -1776,8 +1782,6 @@ class Converter: NSObject {
                 if let name = pendingDirectedDviDriver {
                     switch DirectedProgramResolver.resolve(name: name, settingProgram: dviDriverPath.programPath,
                                                            excludedFolders: excludedFoldersForDirectives) {
-                    case .sameAsSettings:
-                        break
                     case .found(let path):
                         directedDviDriverPath = path
                         controller?.appendOutputAndScroll("TeX2img: Converting the DVI file with \(name) (\(path)), as a directive in the source says.\n",
@@ -2190,7 +2194,8 @@ class Converter: NSObject {
         // The source that the app made is read before it is written: its directives choose its encoding.
         let directives = generatedSource.map { CompileDirectives.parse(Data($0.replacingYenWithBackslash().utf8)) }
             ?? CompileDirectives.read(fileAtPath: texFilePath)
-        for ignored in directives.ignored {
+        // A line is told only for a role that the command line did not name (its lines are not read).
+        for ignored in directives.ignored where (ignored.kind == .compiler ? latexSource : dviDriverSource) != .option {
             let role = ignored.kind == .compiler ? "a LaTeX compiler" : "a DVI driver"
             messages.append("TeX2img: The line \"\(ignored.line)\" was ignored: \(ignored.name) cannot be used as \(role) by a directive.")
         }
@@ -2199,10 +2204,17 @@ class Converter: NSObject {
         var dviDriverFrom = dviDriverSource
         var dviDriverNote = ""
 
+        // The lines of the compiler and the parameter lines count unless the command line named the compiler: their
+        // arguments other than -shell-escape are told before the compiler is looked for (and may not be found).
+        if latexSource != .option {
+            for ignored in directives.ignoredArguments {
+                let arguments = ignored.arguments.map { "\"\($0)\"" }.joined(separator: ", ")
+                messages.append("TeX2img: Ignored on the line \"\(ignored.line)\": \(arguments) (a directive gives only -shell-escape).")
+            }
+        }
+
         if let name = directives.compiler, latexSource != .option {
             switch DirectedProgramResolver.resolve(name: name, settingProgram: latexPath.programPath, excludedFolders: excludedFolders) {
-            case .sameAsSettings:
-                break
             case .found(let path):
                 directedLatexPath = path
                 engineName = name
@@ -2223,9 +2235,15 @@ class Converter: NSObject {
             }
         }
 
-        // A DVI driver is looked for when a DVI file needs it.
-        if let name = directives.driver, dviDriverSource != .option,
-           dviDriverPath.programPath.lastPathComponent.lowercased() != name.lowercased() {
+        // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (told when the
+        // compilation begins: compileAndConvertWithCheck).
+        if directives.shellEscape && latexSource != .option {
+            shellEscapeByDirective = true
+        }
+
+        // A DVI driver is looked for when a DVI file needs it; one of the same name as that of the settings is run
+        // without the arguments of the settings.
+        if let name = directives.driver, dviDriverSource != .option {
             pendingDirectedDviDriver = name
             dviDriverFrom = .directive
             dviDriverNote = "; looked for when a DVI file needs it"
@@ -2238,13 +2256,14 @@ class Converter: NSObject {
 
         // The command-line tool tells the compiler and the DVI driver that run, and where it took them from.
         if let latexFrom, let dviDriverFrom {
-            let kanji = addsKanjiOption ? " -kanji=" + encoding : ""
+            // In the order in which they are run: the arguments of the command, then those that TeX2img adds (tex2dvi).
+            let added = (shellEscapeByDirective ? " -shell-escape" : "") + (addsKanjiOption ? " -kanji=" + encoding : "")
             let latexCommand: String
             if let directedLatexPath {
-                latexCommand = directedLatexPath.quotingCommandPathIfNeeded() + kanji
+                latexCommand = directedLatexPath.quotingCommandPathIfNeeded() + added
             } else {
-                latexCommand = latexPath.programPath.quotingCommandPathIfNeeded() + kanji
-                    + (latexPath.argumentsString.isEmpty ? "" : " " + latexPath.argumentsString)
+                latexCommand = latexPath.programPath.quotingCommandPathIfNeeded()
+                    + (latexPath.argumentsString.isEmpty ? "" : " " + latexPath.argumentsString) + added
             }
             let dviDriverCommand = pendingDirectedDviDriver ?? dviDriverPath
             messages.insert("TeX2img: LaTeX compiler: \(latexCommand) (from \(latexFrom.description(for: .compiler)))", at: 0)
@@ -2321,6 +2340,10 @@ class Converter: NSObject {
             controller?.showOutputWindow()
         }
         controller?.showMainWindow()
+        // Told only now that nothing stops the compilation before it begins.
+        if shellEscapeByDirective {
+            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
+        }
         for message in messages {
             controller?.appendOutputAndScroll(message + "\n", quiet: quietFlag)
         }

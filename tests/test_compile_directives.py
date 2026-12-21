@@ -41,7 +41,7 @@ func parse(_ text: String) -> CompileDirectives { CompileDirectives.parse(Data(t
 var d = parse("% LaTeX compiler: lualatex\n% DVI driver: dvips\n\\documentclass{article}\n")
 check(d.compiler == "lualatex" && d.driver == "dvips" && d.ignored.isEmpty, "the two forms of TeX2img's templates: \(d)")
 d = parse("%!TEX program = XeLaTeX\n")
-check(d.compiler == "xelatex", "%!TEX without a space, and a name in capitals: \(d)")
+check(d.compiler == "xelatex" && !d.shellEscape, "%!TEX without a space, and a name in capitals: \(d)")
 d = parse("% !TEX TS-program = uplatex\n")
 check(d.compiler == "uplatex", "% !TEX TS-program: \(d)")
 d = parse("% ! TEX program = pdflatex\n")
@@ -54,7 +54,37 @@ d = parse("% LaTeX compiler: foolatex\n% LaTeX compiler: pdflatex\n")
 check(d.compiler == "pdflatex" && d.ignored == [CompileDirectives.Ignored(line: "% LaTeX compiler: foolatex", name: "foolatex", kind: .compiler)],
       "a name that is not taken is ignored and told, and the next line is read: \(d)")
 d = parse("% LaTeX compiler: lualatex -shell-escape\n% DVI driver: dvipdfmx -vv\n")
-check(d.compiler == nil && d.driver == nil && d.ignored.count == 2, "a name with arguments is not taken: \(d)")
+check(d.compiler == "lualatex" && d.shellEscape && d.ignoredArguments.isEmpty, "-shell-escape after the name of the compiler: \(d)")
+check(d.driver == nil && d.ignored.count == 1 && d.ignored[0].kind == .driver, "a DVI driver with arguments is not taken: \(d)")
+d = parse("% LaTeX compiler: uplatex --shell-escape -kanji=sjis -cnf-line=shell_escape=t\n")
+check(d.compiler == "uplatex" && d.shellEscape
+      && d.ignoredArguments.flatMap(\.arguments) == ["-kanji=sjis", "-cnf-line=shell_escape=t"], "--shell-escape, and the other arguments ignored and told: \(d)")
+d = parse("% LaTeX compiler: uplatex -no-shell-escape -shell-escape-commands=ls\n")
+check(d.compiler == "uplatex" && !d.shellEscape && d.ignoredArguments.count == 1 && d.ignoredArguments[0].arguments.count == 2,
+      "only -shell-escape and --shell-escape turn it on; the arguments ignored are told once for their line: \(d)")
+// The source that the app composes, as the converter reads it.
+check(CompileDirectives.composedSource(preamble: "P", body: "B") == "P\n\\begin{document}\nB\n\\end{document}", "the composed source")
+check(CompileDirectives.parse(preamble: "\u{00A5}% !TEX parameter = -shell-escape\n", body: "x").isEmpty,
+      "a line that a yen sign begins is not a directive, also once the yen sign is a backslash")
+check(CompileDirectives.parse(preamble: "% LaTeX compiler: uplatex\u{9AD9}\n% !TEX program = lualatex -shell-escape\n", body: "x").shellEscape,
+      "a line of the compiler with a character outside ASCII is passed over, and the next line is taken")
+d = parse("% !TEX parameter = -shell-escape\n")
+check(d.shellEscape && d.compiler == nil && !d.isEmpty, "a parameter line alone: \(d)")
+for line in ["%!TEX parameter = --shell-escape", "% !TEX TS-parameter = -shell-escape", "% !tex PARAMETER=-shell-escape"] {
+    check(parse(line + "\n").shellEscape, "the forms of the parameter line: \(line)")
+}
+d = parse("% !TEX parameter = -synctex=1 -shell-escape\n% LaTeX compiler: lualatex\n")
+check(d.shellEscape && d.compiler == "lualatex" && d.ignoredArguments.flatMap(\.arguments) == ["-synctex=1"], "a parameter line goes with the compiler line: \(d)")
+d = parse("% !TEX parameter = -synctex=1\n")
+check(!d.shellEscape && d.ignoredArguments.count == 1, "a parameter line without -shell-escape: \(d)")
+d = parse("% !TEX program = lualatex -shell-escape\n% LaTeX compiler: platex\n")
+check(d.compiler == "platex" && !d.shellEscape, "-shell-escape on the % !TEX program line that is not taken: \(d)")
+d = parse("% !TEX program = lualatex -shell-escape\n")
+check(d.compiler == "lualatex" && d.shellEscape, "-shell-escape on the % !TEX program line that is taken: \(d)")
+d = parse("% LaTeX compiler: platex\n% LaTeX compiler: lualatex -shell-escape\n")
+check(d.compiler == "platex" && !d.shellEscape, "-shell-escape on a second compiler line that is not taken: \(d)")
+d = parse("% LaTeX compiler: foolatex -shell-escape\n")
+check(d.compiler == nil && !d.shellEscape && d.ignored.count == 1, "-shell-escape after a name that is not taken: \(d)")
 d = parse("% DVI driver: xdvipdfmx\n")
 check(d.driver == nil && d.ignored.first?.kind == .driver, "a DVI driver that is not taken: \(d)")
 d = parse("% 日本語のコメント\n% LaTeX compiler: uplatex\n")
@@ -72,7 +102,7 @@ check(d.isEmpty, "a line that does not begin with % ends the reading: \(d)")
 d = parse(" % LaTeX compiler: lualatex\n")
 check(d.isEmpty, "a line must begin with %: \(d)")
 d = parse("% LaTeX compiler: lualatex trailing\n")
-check(d.compiler == nil, "the whole line is matched: \(d)")
+check(d.compiler == "lualatex" && d.ignoredArguments.flatMap(\.arguments) == ["trailing"], "a word after the name is an argument, ignored and told: \(d)")
 d = parse("%% LaTeX compiler: lualatex\n")
 check(d.compiler == nil, "%% is not the form: \(d)")
 // Shift_JIS: "% 表" is 0x25 0x20 0x95 0x5C; the line matches nothing and the next is read.
@@ -129,8 +159,12 @@ func resolve(_ name: String, _ setting: String) -> R.Resolution {
 }
 
 check(resolve("lualatex", tex + "/pdflatex") == .found(tex + "/lualatex"), "the folder of the program of the settings: \(resolve("lualatex", tex + "/pdflatex"))")
-check(resolve("pdflatex", tex + "/pdflatex") == .sameAsSettings, "the name of the program of the settings changes nothing")
-check(resolve("pdflatex", "/elsewhere/PDFLATEX") == .sameAsSettings, "the same name, in any case")
+check(resolve("pdflatex", tex + "/pdflatex") == .found(tex + "/pdflatex"), "the program of the settings, run without its arguments")
+check(resolve("PDFLaTeX", tex + "/pdflatex") == .found(tex + "/pdflatex"), "the same name, in any case")
+check(resolve("pdflatex", "/elsewhere/pdflatex") == .notFound(reasons: [.notIn(name: "pdflatex", folders: [texBin])]),
+      "the same name of a program of the settings that does not exist is looked for as any name")
+makeProgram(texBin + "/pdflatex")
+check(resolve("pdflatex", "pdflatex") == .found(texBin + "/pdflatex"), "the same name without a folder is looked for as any name")
 check(resolve("xelatex", tex + "/pdflatex") == .found(texBin + "/xelatex"), "then /Library/TeX/texbin")
 check(resolve("dvips", tex + "/pdflatex") == .found(texBin + "/dvips"), "a file that cannot be run is passed over")
 if case .notFound(let reasons) = resolve("uplatex", tex + "/pdflatex") {
@@ -188,6 +222,22 @@ def check_reason_strings():
         problems.append('the error panel of the app does not tell the reasons in the user\'s language')
     if 'reasons.map(\\.description)' not in tool:
         problems.append('the command-line tool does not tell the reasons in English')
+    # A source that turns shell escape on with a directive is always asked about, with a word on it (also when the
+    # file is opened without the question).
+    if ('let parts = importedParts(contents)' not in app
+            or 'CompileDirectives.parse(preamble: parts.preamble ?? preambleTextView.string,\n'
+               '                                                      body: parts.body ?? sourceTextView.string).shellEscape' not in app
+            or 'placeImportedSource(parts)' not in app
+            or 'NSLocalizedString("shellEscapeDirectiveMsg", comment: "")' not in app
+            or '(skipConfirm && !shellEscape) || UtilityG.runConfirmPanel(message: message)' not in app):
+        problems.append('reading a source that turns shell escape on is not asked about with a word on it')
+    for language in ('en', 'ja'):
+        strings = (ROOT / f'Resources/{language}.lproj/Localizable.strings').read_text()
+        if not re.search(r'^"shellEscapeDirectiveMsg" = ".*-shell-escape.*";$', strings, re.M):
+            problems.append(f'{language}: no shellEscapeDirectiveMsg')
+    converter = (ROOT / 'Sources/Converter/Converter.swift').read_text()
+    if 'String(format: "%@\\n\\\\begin{document}\\n%@\\n\\\\end{document}", preambleStr, texBodyStr)' not in converter:
+        problems.append('the converter composes the source otherwise than CompileDirectives.composedSource')
     for problem in problems:
         print('FAIL:', problem)
     return not problems
