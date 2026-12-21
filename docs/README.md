@@ -21,6 +21,7 @@
 
 - [設定ウインドウとカラーテーマ](settings-and-themes.md)
 - [エンジン検出](engine-discovery.md)
+- [エディタへのファイルのドロップ](file-drop.md)
 
 ## ビルド・配布
 
