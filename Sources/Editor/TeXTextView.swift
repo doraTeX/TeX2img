@@ -21,7 +21,8 @@ func resolvedDropPath(_ file: String) -> String {
     return original.path
 }
 
-/// The TeX code that TeXShop inserts for dropped files, one line each, but always with absolute paths: TeX2img
+/// The TeX code that TeXShop inserts for dropped files (without TeXShop's empty [] after \includegraphics), one line
+/// each, but always with absolute paths: TeX2img
 /// typesets in a temporary folder (issue #92).
 func droppedFilesInsertionText(_ files: [String]) -> String {
     files.map { path -> String in
@@ -32,7 +33,7 @@ func droppedFilesInsertionText(_ files: [String]) -> String {
         case "sty": return "\\usepackage{\(base)}\n"
         case "bib": return "\\bibliography{\(base)}\n"
         case "bst": return "\\bibliographystyle{\(base)}\n"
-        case _ where dropGraphicsExtensions.contains(ext): return "\\includegraphics[]{\(path)}\n"
+        case _ where dropGraphicsExtensions.contains(ext): return "\\includegraphics{\(path)}\n"
         default: return "\\input{\(path)}\n"
         }
     }.joined()

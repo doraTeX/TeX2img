@@ -2,7 +2,7 @@
 """Runs the drop of files on the editor (TeXTextView) off screen, with a fake NSDraggingInfo (issue #92).
 
 The drag methods are taken from the real source. With the Option key, files are inserted as the TeX code of TeXShop,
-always with absolute paths: \\includegraphics[]{P} for images (Illustrator files .ai too, TeXShop 6.01), \\input{P} for .tex and other files, and
+always with absolute paths (without TeXShop's empty [] after \\includegraphics): \\includegraphics{P} for images (Illustrator files .ai too, TeXShop 6.01), \\input{P} for .tex and other files, and
 \\documentclass / \\usepackage / \\bibliography / \\bibliographystyle with the path without its extension for .cls,
 .sty, .bib and .bst; one line per file, at the drop point, as one change that one Undo takes back. Finder aliases are
 resolved. Without the Option key, the drop reads the file or restores the source, as before (extensions in capitals too); the preamble view takes
@@ -154,17 +154,17 @@ struct Main {
         let dir = folder.path
         // Each type of file, with the absolute path; extensions in any case.
         let table: [(String, String)] = [
-            ("a.pdf", "\\includegraphics[]{\(dir)/a.pdf}\n"),
-            ("a.ai", "\\includegraphics[]{\(dir)/a.ai}\n"),
-            ("B.AI", "\\includegraphics[]{\(dir)/B.AI}\n"),
-            ("a.png", "\\includegraphics[]{\(dir)/a.png}\n"),
-            ("a.jpeg", "\\includegraphics[]{\(dir)/a.jpeg}\n"),
-            ("a.jpg", "\\includegraphics[]{\(dir)/a.jpg}\n"),
-            ("a.tiff", "\\includegraphics[]{\(dir)/a.tiff}\n"),
-            ("a.tif", "\\includegraphics[]{\(dir)/a.tif}\n"),
-            ("a.eps", "\\includegraphics[]{\(dir)/a.eps}\n"),
-            ("a.ps", "\\includegraphics[]{\(dir)/a.ps}\n"),
-            ("B.PNG", "\\includegraphics[]{\(dir)/B.PNG}\n"),
+            ("a.pdf", "\\includegraphics{\(dir)/a.pdf}\n"),
+            ("a.ai", "\\includegraphics{\(dir)/a.ai}\n"),
+            ("B.AI", "\\includegraphics{\(dir)/B.AI}\n"),
+            ("a.png", "\\includegraphics{\(dir)/a.png}\n"),
+            ("a.jpeg", "\\includegraphics{\(dir)/a.jpeg}\n"),
+            ("a.jpg", "\\includegraphics{\(dir)/a.jpg}\n"),
+            ("a.tiff", "\\includegraphics{\(dir)/a.tiff}\n"),
+            ("a.tif", "\\includegraphics{\(dir)/a.tif}\n"),
+            ("a.eps", "\\includegraphics{\(dir)/a.eps}\n"),
+            ("a.ps", "\\includegraphics{\(dir)/a.ps}\n"),
+            ("B.PNG", "\\includegraphics{\(dir)/B.PNG}\n"),
             ("a.tex", "\\input{\(dir)/a.tex}\n"),
             ("a.svg", "\\input{\(dir)/a.svg}\n"),
             ("a.gif", "\\input{\(dir)/a.gif}\n"),
@@ -174,7 +174,7 @@ struct Main {
             ("a.STY", "\\usepackage{\(dir)/a}\n"),
             ("a.bib", "\\bibliography{\(dir)/a}\n"),
             ("a.bst", "\\bibliographystyle{\(dir)/a}\n"),
-            ("日本 語/画 像.pdf", "\\includegraphics[]{\(dir)/日本 語/画 像.pdf}\n"),
+            ("日本 語/画 像.pdf", "\\includegraphics{\(dir)/日本 語/画 像.pdf}\n"),
         ]
         for (name, expected) in table {
             let view = makeView()
@@ -194,7 +194,7 @@ struct Main {
         let several = [file("x.png"), file("y.tex"), file("z.sty")]
         let view = makeView()
         _ = drop(several, on: view, at: 2)
-        let lines = "\\includegraphics[]{\(dir)/x.png}\n\\input{\(dir)/y.tex}\n\\usepackage{\(dir)/z}\n"
+        let lines = "\\includegraphics{\(dir)/x.png}\n\\input{\(dir)/y.tex}\n\\usepackage{\(dir)/z}\n"
         check("several", view.string == "AB" + lines + "\nCD", view.string.debugDescription)
         view.manager.undo()
         check("several undo", view.string == "AB\nCD", view.string.debugDescription)
@@ -206,12 +206,12 @@ struct Main {
         try! URL.writeBookmarkData(bookmark, to: alias)
         let aliasView = makeView()
         _ = drop([alias.path], on: aliasView, at: 0)
-        check("alias resolved", aliasView.string == "\\includegraphics[]{\(original)}\nAB\nCD", aliasView.string.debugDescription)
+        check("alias resolved", aliasView.string == "\\includegraphics{\(original)}\nAB\nCD", aliasView.string.debugDescription)
         let link = folder.appendingPathComponent("link.png").path
         try! FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: original)
         let linkView = makeView()
         _ = drop([link], on: linkView, at: 0)
-        check("link kept", linkView.string == "\\includegraphics[]{\(link)}\nAB\nCD", linkView.string.debugDescription)
+        check("link kept", linkView.string == "\\includegraphics{\(link)}\nAB\nCD", linkView.string.debugDescription)
 
         // Not an insertion: a folder or a missing file among them, or a view that cannot be edited.
         let folderView = makeView()
@@ -402,7 +402,8 @@ def main():
         ("symbolic links resolved", "(try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,", ""),
         ("extension case kept", "pathExtension.lowercased()", "pathExtension"),
         ("sty with its extension", 'case "sty": return "\\\\usepackage{\\(base)}\\n"', 'case "sty": return "\\\\usepackage{\\(path)}\\n"'),
-        ("no line feed", 'return "\\\\includegraphics[]{\\(path)}\\n"', 'return "\\\\includegraphics[]{\\(path)}"'),
+        ("no line feed", 'return "\\\\includegraphics{\\(path)}\\n"', 'return "\\\\includegraphics{\\(path)}"'),
+        ("empty brackets back", 'return "\\\\includegraphics{\\(path)}\\n"', 'return "\\\\includegraphics[]{\\(path)}\\n"'),
         ("only the first file", "    }.joined()", "    }.prefix(1).joined()"),
         ("Illustrator files read with \\input", '["pdf", "ai", "png",', '["pdf", "png",'),
         ("no undo", "        if shouldChangeText(in: range, replacementString: text) {\n            replaceCharacters",
