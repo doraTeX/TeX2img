@@ -195,6 +195,10 @@ with tempfile.TemporaryDirectory(prefix='tex2img-compiler-choice-') as tmp:
     check(result.returncode != 0 and not recorded and 'Compiling with -shell-escape' not in result.stdout
           and 'Ignored on the line "% !TEX parameter = -shell-escape -synctex=1": "-synctex=1"' in result.stdout,
           'a compiler of the environment that is not there: the arguments ignored are told, compiling with -shell-escape is not', result)
+    result = run('pmissing.tex', 'pmissing.xyz', extra=environment_latex, cwd=source_folder)
+    recorded = calls(root)
+    check(result.returncode != 0 and not recorded and 'Compiling with -shell-escape' not in result.stdout,
+          'an output extension that cannot be made: compiling with -shell-escape is not told', result)
     result = run('pmissing.tex', 'pmissing.pdf', extra=environment_latex, cwd=source_folder)
     calls(root)
     check(result.returncode == 0 and 'TeX2img: Compiling with -shell-escape, as a directive in the source says.' in result.stdout,

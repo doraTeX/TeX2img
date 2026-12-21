@@ -2235,8 +2235,8 @@ class Converter: NSObject {
             }
         }
 
-        // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (told once that
-        // compiler has been found: compileAndConvertWithCheck).
+        // -shell-escape, the only argument that a directive gives, goes with the compiler that runs (told when the
+        // compilation begins: compileAndConvertWithCheck).
         if directives.shellEscape && latexSource != .option {
             shellEscapeByDirective = true
         }
@@ -2320,9 +2320,6 @@ class Converter: NSObject {
             controller?.generationDidFinish(.failed)
             return false
         }
-        if shellEscapeByDirective {
-            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
-        }
         // A DVI driver checked now is kept as it was found.
         if !dviDriverCheckDeferred {
             dviDriverPath = controller?.resolvedCommand(dviDriverPath) ?? dviDriverPath
@@ -2343,6 +2340,10 @@ class Converter: NSObject {
             controller?.showOutputWindow()
         }
         controller?.showMainWindow()
+        // Told only now that nothing stops the compilation before it begins.
+        if shellEscapeByDirective {
+            messages.append("TeX2img: Compiling with -shell-escape, as a directive in the source says.")
+        }
         for message in messages {
             controller?.appendOutputAndScroll(message + "\n", quiet: quietFlag)
         }
