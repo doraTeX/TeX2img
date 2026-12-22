@@ -303,6 +303,9 @@ struct Tex2imgCommand: ParsableCommand {
             printVersion()
         }
 
+        // A resolution level that cannot be used is told before anything else is checked.
+        let resolutionLevel = try Self.resolutionLevel(option: resolution)
+
         guard FileManager.default.fileExists(atPath: inputFile) else {
             UtilityC.printStdErr("tex2img : No such file or directory - \(inputFile)\n")
             throw Tex2imgCLIError.failed
@@ -416,7 +419,7 @@ struct Tex2imgCommand: ParsableCommand {
         profile[OutputFileKey] = outputFilePath
         profile[EncodingKey] = encoding
         profile[NumberOfCompilationKey] = numberOfCompilation ?? 1
-        profile[ResolutionKey] = try Self.resolutionLevel(option: resolution)
+        profile[ResolutionKey] = resolutionLevel
         profile[DPIKey] = dpi
         profile[LeftMarginKey] = leftMargin
         profile[RightMarginKey] = rightMargin
@@ -939,7 +942,9 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
     }
     print("")
 
-    print(String(format: "Resolution level: %f", profile.floatForKey(ResolutionKey)))
+    // A level too small for 6 decimals is shown with its exponent, not as 0.000000.
+    let resolutionLevel = profile.floatForKey(ResolutionKey)
+    print(String(format: resolutionLevel > 0 && resolutionLevel < 0.0000005 ? "Resolution level: %g" : "Resolution level: %f", resolutionLevel))
     print("DPI: \(profile.integerForKey(DPIKey))")
 
     let ext = outputFilePath.pathExtension

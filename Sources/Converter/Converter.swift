@@ -1885,6 +1885,11 @@ class Converter: NSObject {
 
         // Before anything is converted: a factor that cannot be used, or an old Ghostscript, is an error then.
         if !checkScale() { return false }
+        // A scale that underflows to 0 makes no bitmap image, a blank page included (it would be skipped).
+        if bitmapExtensions.contains(extension_) && resolutionLevel <= 0 {
+            controller?.showImageTooSmallError()
+            return false
+        }
 
         emptyPageFlags = []
         for i in stride(from: 1, through: pageCount, by: 1) {

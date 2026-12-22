@@ -172,6 +172,42 @@ print(rep.pixelsWide, rep.pixelsHigh, xs.isEmpty ? 0 : xs.max()! - xs.min()! + 1
         check(box is not None and box[0] > 20 and box[1] > 10 and box[2:] == (0, 0),
               f'a blank page with margins in {unit} is written as a clear image: {box}', result)
 
+    # A page pushed outside by a margin on one side is written as a clear image of the size asked, in both modes:
+    # 0.875 pt of page truncated to 0, and 8 px of margin (4 pt at a backing scale of 2).
+    for quick in (True, False):
+        options = page_options if quick else page_options[1:]
+        mode = 'quick' if quick else 'notquick'
+        name = f'outside-{mode}.png'
+        result = run(*options, '--resolution', '0.625', '--margins', '8 0 0 0', '--unit', 'px', 'thin7.pdf', name)
+        box = opaque_box(name) if result.returncode == 0 else None
+        check(box is not None and box[0] >= 1 and box[1] >= 1 and box[2:] == (0, 0),
+              f'a page pushed outside by the left margin is a clear image ({mode}): {box}', result)
+
+    # A scale that underflows to 0 is an error for a blank page too, which is otherwise skipped with a warning.
+    for quick in (True, False):
+        options = ['--quick'] if quick else []
+        for args, env in ((['--resolution', '1e-45'], None), ([], '1e-45')):
+            (root / 'kept.png').write_bytes(before)
+            result = run(*options, *args, 'blank.pdf', 'kept.png', resolution=env)
+            check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before
+                  and 'The image size may be too small.' in result.stderr,
+                  f'a level of 1e-45 ({args or env}, {"quick" if quick else "not quick"}) on a blank page is an error', result)
+
+    # A level that cannot be used is told first, before a missing input file or Ghostscript.
+    for args, env in ((['--resolution', '0'], None), ([], 'nan')):
+        result = run(*args, 'missing.pdf', 'missing.png', resolution=env)
+        check(result.returncode != 0 and 'No such file' not in result.stderr
+              and ('The resolution level must be a positive number' in result.stderr or 'must be a positive number (the resolution level)' in result.stderr),
+              f'a bad level ({args or env}) is told before a missing input file', result)
+        result = run(*args, '--gs', '/nonexistent/gs', 'box.pdf', 'missing.png', resolution=env)
+        check(result.returncode != 0 and 'positive number' in result.stderr and '/nonexistent/gs' not in result.stderr,
+              f'a bad level ({args or env}) is told before a missing Ghostscript', result)
+
+    # A tiny level that is used is shown as it is, not as 0.000000.
+    result = run('--resolution', '5e-45', '--margins', '8', '--unit', 'px', 'box.pdf', 'tiny-level.png')
+    check(result.returncode == 0 and 'Resolution level: 0.000000' not in result.stdout and 'Resolution level: 5.6' in result.stdout,
+          'a tiny level is shown with its exponent', result)
+
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
           '--resolution 0 is an error', result)
