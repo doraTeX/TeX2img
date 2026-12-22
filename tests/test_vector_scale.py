@@ -4,7 +4,7 @@
 
 - レベル 5 は今の経路のまま（拡大しない）。レベル 15 では，切り抜き・余白・背景・アウトライン化を
   原寸で済ませた後に，ページごとに 1 回だけ 3 倍にする：PDF は gs pdfwrite（表示枠を拡大し，回転は
-  描画に焼き込む），EPS は中身の書き換え，SVG は width・height の数値だけ。
+  描画に焼き込む。テキストを保持する PDF は gs を使用せず，内容をフォームとして拡大する），EPS は中身の書き換え，SVG は width・height の数値だけ。
 - 合否はファイルの寸法：原寸 120×80 bp・余白なし・レベル 15 なら PDF は 360×240 bp，PNG は
   360×240 ピクセル・72 dpi。
 - 回転・原点が 0 でない・非対称な余白・大きさの違うページの結合・透明・文字の抽出・フォーム付き PDF
@@ -226,7 +226,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-vector-scale-') as tmp:
                     page = PdfReader(outputs['15']).pages[0]
                     check('ScaleMe' in page.extract_text(), f'{label}: the text is kept: {page.extract_text()!r}')
                     check('/Rotate' not in page or page['/Rotate'] == 0, f'{label}: the rotation is drawn in the page')
-                    states = page['/Resources'].get('/ExtGState', {})
+                    # The page is drawn as a form.
+                    states = page['/Resources']['/XObject']['/Page']['/Resources'].get('/ExtGState', {})
                     check(any(abs(float(state.get_object().get('/ca', 1)) - 0.5) < 0.01 for state in states.values()),
                           f'{label}: the transparency is kept: {states}')
 
@@ -323,12 +324,16 @@ with tempfile.TemporaryDirectory(prefix='tex2img-vector-scale-') as tmp:
                 notes = [a.get_object().get('/Contents', '') for a in PdfReader(output).pages[0].get('/Annots', [])]
                 check(any('Scaled source' in note for note in notes), f'level {level}: the PDF has the source note')
 
-    # A PDF made by TeX2img (with its note) scaled again: Ghostscript writes the line breaks of the note as CR. The
-    # source is restored from the PDF alone (without the extended attribute), with LF.
-    result = run('--resolution', '15', '--with-text', '5-source.pdf', 'again.pdf')
-    check(result.returncode == 0 and (root / 'again.pdf').exists(), 'a TeX2img PDF scaled again', result)
-    if (root / 'again.pdf').exists():
-        subprocess.run(['xattr', '-c', str(root / 'again.pdf')])
+    # A PDF made by TeX2img (with its note) scaled again: Ghostscript, which writes an outlined PDF, writes the line
+    # breaks of the note as CR; a PDF with its text keeps them. The source is restored from the PDF alone (without the
+    # extended attribute), with LF.
+    again = {'again.pdf': ('--no-with-text', b'CR'), 'again-text.pdf': ('--with-text', b'LF')}
+    for name, (option, _) in again.items():
+        result = run('--resolution', '15', option, '5-source.pdf', name)
+        check(result.returncode == 0 and (root / name).exists(), f'a TeX2img PDF scaled again: {name}', result)
+    if all((root / name).exists() for name in again):
+        for name in again:
+            subprocess.run(['xattr', '-c', str(root / name)])
         utility = (ROOT / 'Sources/Utility/Utility.swift').read_text()
         controller = (ROOT / 'Sources/Controllers/ControllerG.swift').read_text()
         start = utility.index('    static func isTeX2imgAnnotation')
@@ -352,11 +357,12 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
         subprocess.run(['xcrun', 'swiftc', str(root / 'restore.swift'), '-o', str(root / 'restore')], check=True,
                        env=dict(os.environ))
         # As bytes: text=True would turn CR into LF before the comparison.
-        restored = subprocess.run([str(root / 'restore'), str(root / 'again.pdf')], capture_output=True)
-        lines = restored.stdout.split(b'\n', 1)
-        check(lines[0] == b'CR', f'Ghostscript writes the note with CR (the case to restore): {lines[0]!r}')
-        check(len(lines) == 2 and lines[1] == source.encode('utf-8'),
-              f'the source restored with LF, byte for byte: {restored.stdout!r}')
+        for name, (_, line_break) in again.items():
+            restored = subprocess.run([str(root / 'restore'), str(root / name)], capture_output=True)
+            lines = restored.stdout.split(b'\n', 1)
+            check(lines[0] == line_break, f'{name}: the line breaks of the note are {lines[0]!r}, not {line_break!r}')
+            check(len(lines) == 2 and lines[1] == source.encode('utf-8'),
+                  f'{name}: the source restored with LF, byte for byte: {restored.stdout!r}')
 
     # A factor that is not a finite positive number, and too large an image, are errors before any output.
     for level in ('nan', 'inf', '0', '-5'):

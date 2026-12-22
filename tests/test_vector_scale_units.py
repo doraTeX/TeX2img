@@ -197,6 +197,7 @@ final class Shell {
     let fileManager = FileManager.default
     let tempFileBaseName = "temp"
     var leaveTextFlag = true
+    var keepsText = true
     let scale = 3.0
     let scaleText = "3.0"
     let quietFlag = true
@@ -214,12 +215,14 @@ def scale_pdf(path):
     method = converter[start:converter.index('\n    }\n', start) + 7].replace('private func', 'func')
     code = SCALE_HARNESS + method + '''}
 let shell = Shell(CommandLine.arguments[1])
-shell.leaveTextFlag = CommandLine.arguments[3] == "text"
+shell.leaveTextFlag = CommandLine.arguments[3] != "outline"
+shell.keepsText = CommandLine.arguments[3] == "text"
 let ok = shell.scalePDF(atPath: CommandLine.arguments[1] + "/" + CommandLine.arguments[2], outputPath: "out.pdf")
 print(ok ? "OK" : "FAILED \\(shell.controller!.errors)")
 '''
-    (path / 'Scale.swift').write_text(code)
-    subprocess.run(['xcrun', 'swiftc', str(path / 'Scale.swift'), '-o', str(path / 'scale')], check=True)
+    (path / 'main.swift').write_text(code)
+    subprocess.run(['xcrun', 'swiftc', str(path / 'main.swift'), str(ROOT / 'Sources/Extensions/PDF/PDFPageCopier.swift'),
+                    '-o', str(path / 'scale')], check=True)
 
     failures = []
     media, crop = [-50, -40, 250, 160], [-30, -20, 230, 140]
@@ -235,7 +238,8 @@ print(ok ? "OK" : "FAILED \\(shell.controller!.errors)")
         return [min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points)]
 
     for rotation in (0, 90, 180, 270):
-        for text in ('text', 'outline'):
+        # The text kept (without Ghostscript), as Ghostscript writes a page that cannot be copied, and outlined.
+        for text in ('text', 'ghostscript', 'outline'):
             writer = PdfWriter()
             page = writer.add_blank_page(100, 100)
             page.mediabox = RectangleObject(media)
@@ -275,9 +279,13 @@ print(ok ? "OK" : "FAILED \\(shell.controller!.errors)")
             got = [float(v) for v in match.groups()] if match else None
             if not got or any(abs(a - b) > 1.5 for a, b in zip(got, wanted)):
                 failures.append(f'{label}: drawn at {got}, not {wanted}')
-            if text == 'text' and 'ScaleMe' not in scaled.extract_text():
+            if text != 'outline' and 'ScaleMe' not in scaled.extract_text():
                 failures.append(f'{label}: the text is not kept: {scaled.extract_text()!r}')
-            states = scaled['/Resources'].get('/ExtGState', {})
+            resources = scaled['/Resources']
+            if text == 'text':
+                # The page is drawn as a form.
+                resources = resources['/XObject']['/Page']['/Resources']
+            states = resources.get('/ExtGState', {})
             if not any(abs(float(s.get_object().get('/ca', 1)) - 0.5) < 0.01 for s in states.values()):
                 failures.append(f'{label}: the transparency is not kept: {states}')
 
