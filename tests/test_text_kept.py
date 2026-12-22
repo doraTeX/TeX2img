@@ -9,7 +9,11 @@ PDFKit で新しい文書へページを加える，PDF コンテキストへ描
   原本と比べる。SVG は mudraw が書く文字（data-text）を比べる。TeX のソースからの変換とソースの埋め込みも確かめる。
 - 描画：圧縮形式の異なる画像・タイルパターン・乗算の透明・非表示のレイヤー・回転・原点が 0 でない枠を持つ
   複数ページの PDF を変換し，原本を同じ枠で切り取った（背景を敷いた・3 倍にした）ものと mudraw で描いて比べる。
-- リンクは残り，拡大するとページの内容と一緒に移動する。ほかのページの内容は出力に残らない。
+- 外部へのリンクは残り，拡大するとページの内容と一緒に移動する。文書内のページへのリンクは，出力のページと
+  対応しないので残らない。ほかのページの内容は出力に残らない。
+- 検索・コピーに関係しない情報（アプリケーションの私的なデータ）が写せなくても，文字は変わらない。
+- 本文と共有する注釈の絵，ノックアウトの透明グループ，親から受け継ぐ回転，ページで共有する画像の大きさ。
+- フォームの項目（ボタンなど）の絵は，親の項目から種類を受け継ぐものも，拡大しても残る。
 - 写せないページ（外部ファイルのデータを持つもの）も，従来どおり出力される。
 
 pdflatex・lualatex（TeX Live）と gs が要る。画面にウインドウを出さない。
@@ -26,7 +30,7 @@ import tempfile
 import zlib
 from PIL import Image, ImageChops
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject,
+from pypdf.generic import (ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject,
                            NumberObject, RectangleObject, StreamObject, TextStringObject)
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -258,7 +262,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
         return root / 'reference.pdf'
 
     pdf_with_everything(root / 'everything.pdf')
-    rects = [[20, 195, 100, 215], [120, 195, 160, 215]]
+    rects = [[20, 195, 100, 215]]
     boxes = {}
     for variant in ('plain', 'opaque', 'page-size', 'merged', 'scaled', 'merged-scaled-opaque'):
         output = root / f'everything-{variant}.pdf'
@@ -285,7 +289,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
             check(same_drawing(drawing(reference(index, box, color), index, 72 * scale), drawing(path, number, 72),
                                1 if color else 0 if scale == 1 else 2), f'{label}: drawn as the original')
             links = [a.get_object() for a in page.get('/Annots', [])]
-            check(len(links) == 2 and links[0]['/A']['/URI'] == f'https://example.com/({index})', f'{label}: the links: {links}')
+            check(len(links) == 1 and links[0]['/A']['/URI'] == f'https://example.com/({index})', f'{label}: the links: {links}')
             moved = rects
             if scale == 3 and index == 3:
                 moved = [[3 * (r[1] - box[1]), 3 * (box[2] - r[2]), 3 * (r[3] - box[1]), 3 * (box[2] - r[0])] for r in rects]
@@ -300,20 +304,131 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
                 others = [n for n in range(1, 5) if n != index and f'(Page{n})'.encode() in data]
                 check(f'(Page{index})'.encode() in data and not others, f'{path.name}: the contents of the pages {others} are left')
 
+    # A form: the widgets of a field above them, which has their type and holds those of both pages, are still drawn.
+    writer = PdfWriter()
+    widgets = ArrayObject()
+    field = writer._add_object(DictionaryObject({name('FT'): name('Btn'), name('Ff'): NumberObject(65536),
+                                                 name('T'): TextStringObject('button'), name('Kids'): widgets}))
+    writer._root_object[name('AcroForm')] = DictionaryObject({name('Fields'): ArrayObject([field])})
+    for _ in range(2):
+        page = writer.add_blank_page(200, 100)
+        appearance = StreamObject()
+        appearance._data = b'1 0 0 rg 0 0 30 20 re f 0 0 1 rg 0 0 15 20 re f'
+        appearance.update({name('Type'): name('XObject'), name('Subtype'): name('Form'), name('BBox'): numbers(0, 0, 30, 20)})
+        contents = StreamObject()
+        contents._data = b'0 g 10 10 180 5 re f'
+        page[name('Contents')] = writer._add_object(contents)
+        widgets.append(writer._add_object(DictionaryObject({
+            name('Type'): name('Annot'), name('Subtype'): name('Widget'), name('Rect'): numbers(50, 40, 110, 80),
+            name('F'): NumberObject(4), name('Parent'): field,
+            name('AP'): DictionaryObject({name('N'): writer._add_object(appearance)})})))
+        page[name('Annots')] = ArrayObject([widgets[-1]])
+    writer.write(root / 'form.pdf')
+    for variant in ('page-size', 'page-size-scaled'):
+        output = root / f'form-{variant}.pdf'
+        result = run('--with-text', *VARIANTS[variant], 'form.pdf', output.name)
+        for index, path in enumerate(outputs(output, 2), start=1):
+            check(path.exists() and same_drawing(drawing(root / 'form.pdf', index, 72 * (3 if 'scaled' in variant else 1)),
+                                                 drawing(path, 1, 72), 2),
+                  f'form.pdf {variant}, page {index}: the button is drawn', result)
+
     # Data in another file cannot be copied: that page is written by PDFKit as before.
     writer = PdfWriter(clone_from=root / 'everything.pdf')
     external = StreamObject()
     external._data = b''
-    external[name('F')] = TextStringObject('elsewhere.bin')
-    writer.pages[1][name('Private')] = writer._add_object(external)
+    external.update({name('F'): TextStringObject('elsewhere.bin'), name('Type'): name('XObject'), name('Subtype'): name('Image'),
+                     name('Width'): NumberObject(1), name('Height'): NumberObject(1), name('BitsPerComponent'): NumberObject(8),
+                     name('ColorSpace'): name('DeviceGray')})
+    writer.pages[1]['/Resources']['/XObject'][name('External')] = writer._add_object(external)
     writer.write(root / 'external.pdf')
     result = run('--with-text', 'external.pdf', 'external-out.pdf')
     files = outputs(root / 'external-out.pdf', 4)
     check(result.returncode == 0 and all(f.exists() and len(PdfReader(f).pages) == 1 for f in files),
           'a page that cannot be copied is written as before', result)
+    check('may not be the same' in result.stdout + result.stderr, 'a page that cannot be copied: the change is reported', result)
     result = run('--with-text', '--resolution', '15', '--no-transparent', '--merge-output-files', 'external.pdf', 'external-merged.pdf')
     check(result.returncode == 0 and len(PdfReader(root / 'external-merged.pdf').pages) == 4,
           'pages that cannot be copied are merged as before', result)
+
+    # What is not drawn does not keep the text from being copied, and a font may have any name.
+    writer = PdfWriter(clone_from=root / 'many-pdflatex.pdf')
+    private = StreamObject()
+    private._data = b''
+    private[name('F')] = TextStringObject('elsewhere.bin')
+    writer.pages[0][name('Private')] = writer._add_object(private)
+    fonts = writer.pages[0]['/Resources']['/Font']
+    first = next(key for key, font in fonts.items() if 'CMMI' in font.get_object()['/BaseFont'])
+    fonts[name('StructParents')] = fonts.raw_get(first)
+    del fonts[first]
+    contents = DecodedStreamObject()
+    contents.set_data(writer.pages[0].get_contents().get_data().replace(first.encode() + b' ', b'/StructParents '))
+    writer.pages[0][name('Contents')] = writer._add_object(contents)
+    writer.write(root / 'odd.pdf')
+    wanted = quartz_text(root / 'odd.pdf')
+    check('α' in wanted[0], f'odd.pdf has its characters: {wanted}')
+    for variant in ('merged', 'merged-scaled-opaque'):
+        output = root / f'odd-{variant}.pdf'
+        result = run('--with-text', *VARIANTS[variant], 'odd.pdf', output.name)
+        check(output.exists() and quartz_text(output) == wanted, f'odd.pdf {variant}: the characters', result)
+
+    # An appearance that the contents draw too, a group whose objects knock out each other, a rotation of the node above.
+    writer = PdfWriter()
+    for index in range(3):
+        page = writer.add_blank_page(200, 100)
+        shape = StreamObject()
+        shape._data = b'1 0 0 rg 0 0 60 10 re f 0 0 1 rg 0 0 10 30 re f'
+        shape.update({name('Type'): name('XObject'), name('Subtype'): name('Form'), name('BBox'): numbers(0, 0, 60, 30)})
+        shape = writer._add_object(shape)
+        page[name('Resources')] = DictionaryObject({
+            name('XObject'): DictionaryObject({name('S'): shape}),
+            name('ExtGState'): DictionaryObject({name('Half'): DictionaryObject({name('ca'): FloatObject(0.5)})})})
+        contents = StreamObject()
+        contents._data = b'q 1 0 0 1 20 20 cm /S Do Q' if index != 1 else b'/Half gs 1 0 0 rg 20 20 100 50 re f'
+        page[name('Contents')] = writer._add_object(contents)
+        if index == 0:
+            page[name('Rotate')] = NumberObject(90)
+            page[name('Annots')] = ArrayObject([writer._add_object(DictionaryObject({
+                name('Type'): name('Annot'), name('Subtype'): name('Stamp'), name('Rect'): numbers(110, 50, 170, 80),
+                name('F'): NumberObject(4), name('AP'): DictionaryObject({name('N'): shape})}))])
+        elif index == 1:
+            page[name('Group')] = DictionaryObject({name('S'): name('Transparency'), name('CS'): name('DeviceRGB'),
+                                                    name('I'): BooleanObject(True), name('K'): BooleanObject(True)})
+    pages = writer._root_object['/Pages']
+    turned = DictionaryObject({name('Type'): name('Pages'), name('Parent'): pages.indirect_reference, name('Count'): NumberObject(1),
+                               name('Kids'): ArrayObject([pages['/Kids'][2]]), name('Rotate'): NumberObject(270)})
+    pages['/Kids'][2] = writer._add_object(turned)
+    turned['/Kids'][0].get_object()[name('Parent')] = pages['/Kids'][2]
+    writer.write(root / 'shapes.pdf')
+    for variant in ('page-size', 'page-size-scaled'):
+        output = root / f'shapes-{variant}.pdf'
+        result = run('--with-text', *VARIANTS[variant], 'shapes.pdf', output.name)
+        for index, path in enumerate(outputs(output, 3), start=1):
+            check(path.exists() and same_drawing(drawing(root / 'shapes.pdf', index, 72 * (3 if 'scaled' in variant else 1)),
+                                                 drawing(path, 1, 72), 2),
+                  f'shapes.pdf {variant}, page {index}: drawn as the original', result)
+    result = run('--with-text', '--keep-page-size', '--no-transparent', '--background-color', '00FF00', 'shapes.pdf', 'knockout.pdf')
+    subprocess.run(['gs', '-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pngalpha', '-o', str(root / 'knockout.png'),
+                    str(root / 'knockout-2.pdf')], check=True, env=env)
+    pixel = Image.open(root / 'knockout.png').getpixel((50, 50))
+    check(pixel[3] == 255 and pixel[1] > 100, f'the background is under a group that knocks out: {pixel}', result)
+
+    # The image that all the pages have is written once.
+    writer = PdfWriter()
+    noise = StreamObject()
+    noise._data = os.urandom(256 * 256)
+    noise.update({name('Type'): name('XObject'), name('Subtype'): name('Image'), name('Width'): NumberObject(256),
+                  name('Height'): NumberObject(256), name('BitsPerComponent'): NumberObject(8), name('ColorSpace'): name('DeviceGray')})
+    noise = writer._add_object(noise)
+    for index in range(6):
+        page = writer.add_blank_page(100, 100)
+        page[name('Resources')] = DictionaryObject({name('XObject'): DictionaryObject({name('I'): noise})})
+        contents = StreamObject()
+        contents._data = f'q {50 + index} 0 0 50 10 10 cm /I Do Q'.encode()
+        page[name('Contents')] = writer._add_object(contents)
+    writer.write(root / 'shared.pdf')
+    result = run('--with-text', '--merge-output-files', 'shared.pdf', 'shared-merged.pdf')
+    size = (root / 'shared-merged.pdf').stat().st_size
+    check(size < 2 * 256 * 256, f'the image of 6 pages is written once: {size} bytes', result)
 
 if failures:
     print('\n\n'.join(failures))

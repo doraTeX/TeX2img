@@ -549,6 +549,12 @@ class Converter: NSObject {
         }
     }
 
+    /// A page that PDFPageCopier cannot copy is written by Quartz or Ghostscript.
+    func showTextMayDiffer() {
+        controller?.appendOutputAndScroll("TeX2img: The text that can be searched and copied may not be the same as in the original.\n\n",
+                                          quiet: quietFlag)
+    }
+
     private func pdfcrop(_ pdfPath: String,
                          outputFileName: String,
                          page: UInt,
@@ -581,6 +587,7 @@ class Converter: NSObject {
         if !transparentFlag && fillBackground {
             let path = workingDirectory.appendingPathComponent(outputFileName.lastPathComponent)
             if !keepsText || !PDFPageCopier.fillBackground(of: path, with: fillColor) {
+                if keepsText { showTextMayDiffer() }
                 PDFDocument.fillBackground(of: path, with: fillColor)
             }
         }
@@ -1636,6 +1643,7 @@ class Converter: NSObject {
         if keepsText {
             let scaling = PDFPageCopier.Scaling(shownBox: box, factor: userUnit * scale, width: width, height: height)
             if PDFPageCopier.write([.init(document: document, page: page, scaling: scaling)], to: path) { return true }
+            showTextMayDiffer()
         }
 
         let scaledFileName = tempFileBaseName + "-scale.pdf"
@@ -2116,7 +2124,10 @@ class Converter: NSObject {
                         let tempOutPath = workingDirectory.appendingPathComponent(tempFileBaseName + "-out.pdf")
                         try? fileManager.removeItem(atPath: tempOutPath)
                         success = keepsText && PDFPageCopier.merge(outputFiles, to: tempOutPath)
-                            || PDFDocument(merging: outputFiles)?.writeToFilePath(tempOutPath) ?? false
+                        if !success {
+                            if keepsText { showTextMayDiffer() }
+                            success = PDFDocument(merging: outputFiles)?.writeToFilePath(tempOutPath) ?? false
+                        }
                         if success {
                             success = copyTarget(from: tempOutPath, toPath: outputFilePath)
                         } else {

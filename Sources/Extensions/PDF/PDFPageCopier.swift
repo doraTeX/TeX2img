@@ -1,3 +1,4 @@
+import CryptoKit
 import Quartz
 
 /// Writes pages of PDF files into a new file with their objects as they are.
@@ -49,6 +50,19 @@ final class PDFPageCopier {
     /// The entries that replace those of a dictionary (nil: left out), by its address.
     private var replacements: [UInt: [String: Data?]] = [:]
 
+    /// Whether the structure (the tags) of the document is written: only when all of its pages are written as they are,
+    /// because the structure holds what the other pages say.
+    private var keepsStructure = false
+    /// The entries written of arrays inside arrays, which are written again at each place that refers to them.
+    private var nestedElements = 0
+
+    /// The numbers of the dictionaries and streams written, by what they hold, when files are merged: the pages of one document, written
+    /// into a file each before, have the same fonts and images.
+    private var numbersByDigest: [Data: Int]?
+    /// The digests of the dictionaries and streams, by their address. nil: not to be shared.
+    private var digests: [UInt: Data?] = [:]
+    private var digestedElements = 0
+
     private init() {}
 
     // MARK: - Writing files
@@ -99,6 +113,10 @@ final class PDFPageCopier {
             if (major, minor) > version { version = (major, minor) }
         }
 
+        if documents.count > 1 { numbersByDigest = [:] }
+        keepsStructure = documents.count == 1 && pages.count == documents[0].numberOfPages
+            && pages.allSatisfy { $0.scaling == nil && !($0.background != nil && isKnockout($0.page.dictionary)) }
+
         output += "%PDF-\(version.major).\(version.minor)\n%\u{E2}\u{E3}\u{CF}\u{D3}\n".latin1
         let catalogNumber = newNumber()
         let pagesNumber = newNumber()
@@ -118,6 +136,11 @@ final class PDFPageCopier {
         var catalog = "<< /Type /Catalog /Pages \(pagesNumber) 0 R".latin1
         if let layers = try optionalContentProperties(of: documents) {
             catalog += " /OCProperties ".latin1 + layers
+        }
+        if keepsStructure, let root = documents[0].catalog {
+            for key in ["StructTreeRoot", "MarkInfo", "Lang"] {
+                if let object = object(key, in: root) { catalog += " /\(key) ".latin1 + (try value(object)) }
+            }
         }
         writeObject(catalogNumber, catalog + " >>".latin1)
         writeObject(pagesNumber, ("<< /Type /Pages /Count \(pages.count) /Kids ["
@@ -142,12 +165,16 @@ final class PDFPageCopier {
 
     // MARK: - Pages
 
-    /// The entries of a page that are written otherwise, or that stand for something outside it: the tree of the
-    /// pages, the structure and the threads of the document, the private data of the application that made it.
-    private static let pageEntriesNotCopied: Set<String> = [
-        "Type", "Parent", "Resources", "MediaBox", "CropBox", "Rotate", "Contents", "Annots", "UserUnit",
-        "B", "StructParents", "PieceInfo", "Thumb"
-    ]
+    /// The entries of a page that are written as they are. The others are written otherwise (the boxes, the contents,
+    /// …) or are not drawn: private data of applications, metadata, threads, …
+    private static let pageEntriesCopied: Set<String> = ["Group", "Tabs", "BleedBox", "TrimBox", "ArtBox"]
+
+    /// Whether the objects of a page knock out each other, and would knock out a background drawn with them.
+    private func isKnockout(_ page: CGPDFDictionaryRef?) -> Bool {
+        guard let group = page.flatMap({ object("Group", in: $0) }).flatMap(dictionaryValue) else { return false }
+        var knockout: CGPDFBoolean = 0
+        return CGPDFDictionaryGetBoolean(group, "K", &knockout) && knockout != 0
+    }
 
     private func writePage(_ page: Page, number: Int, parent: Int) throws {
         guard let dictionary = page.page.dictionary else { throw Unsupported() }
@@ -167,10 +194,16 @@ final class PDFPageCopier {
         body += " /MediaBox \(array(mediaBox))".latin1
 
         // The other boxes are of the page before it was cropped or scaled.
-        let boxes: Set<String> = page.box == nil && page.scaling == nil ? [] : ["BleedBox", "TrimBox", "ArtBox"]
-        for (key, object) in entries(of: dictionary)
-        where !Self.pageEntriesNotCopied.contains(key) && !boxes.contains(key) {
+        var leftOut: Set<String> = page.box == nil && page.scaling == nil ? [] : ["BleedBox", "TrimBox", "ArtBox"]
+        // Contents that knock out each other are drawn as a group of their own.
+        let group = isKnockout(dictionary) ? object("Group", in: dictionary).flatMap(dictionaryValue) : nil
+        if group != nil { leftOut.insert("Group") }
+        for (key, object) in entries(of: dictionary) where Self.pageEntriesCopied.contains(key) && !leftOut.contains(key) {
             body += " ".latin1 + name(key) + " ".latin1 + (try value(object))
+        }
+
+        if keepsStructure, let parents = object("StructParents", in: dictionary) {
+            body += " /StructParents ".latin1 + (try value(parents))
         }
 
         var resources: CGPDFDictionaryRef?
@@ -179,18 +212,21 @@ final class PDFPageCopier {
         }
         var contents: [String] = []
         if let background = page.background {
-            let fill = try backgroundContents(background, over: mediaBox, resources: resources)
+            let fill = try backgroundContents(background, over: mediaBox, resources: group == nil ? resources : nil)
             contents.append("\(writeStream(fill.contents)) 0 R")
-            if page.scaling == nil { body += " /Resources ".latin1 + fill.resources }
+            if group == nil { body += " /Resources ".latin1 + fill.resources }
+            if group != nil {
+                let form = try writeForm(of: dictionary, box: mediaBox, resources: resources, group: group)
+                contents.append("\(writeStream("q /Page Do Q\n".latin1)) 0 R")
+                body += " /Resources ".latin1 + fill.resources.dropLast(2) + "/XObject << /Page \(form) 0 R >> >>".latin1
+            }
         }
 
         if let scaling = page.scaling {
             guard page.background == nil else { throw Unsupported() }
             let matrix = self.matrix(of: scaling, rotation: page.page.rotationAngle)
-            var form = "/Type /XObject /Subtype /Form /BBox \(array(scaling.shownBox))".latin1
-            form += " /Resources ".latin1 + (resources.map { reference(toDictionary: $0) } ?? "<< >>".latin1)
             // Drawn as a form, so that the patterns, which are placed on the form, are scaled with the rest.
-            let formNumber = writeStream(try joinedContents(of: dictionary), entries: form)
+            let formNumber = try writeForm(of: dictionary, box: scaling.shownBox, resources: resources, group: group)
             let numbers = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty].map(number(_:)).joined(separator: " ")
             contents.append("\(writeStream("q \(numbers) cm /Page Do Q\n".latin1)) 0 R")
             body += " /Resources << /XObject << /Page \(formNumber) 0 R >> >>".latin1
@@ -201,17 +237,53 @@ final class PDFPageCopier {
             if page.background == nil, let resources {
                 body += " /Resources ".latin1 + reference(toDictionary: resources)
             }
-            contents += try contentStreams(of: dictionary).map { String(decoding: try reference(toStream: $0), as: UTF8.self) }
-            if let annotations = object("Annots", in: dictionary) {
-                for annotation in elements(of: annotations).compactMap(dictionaryValue) where nameValue("Subtype", in: annotation) == "Widget" {
-                    // The field above it holds the widgets of the other pages.
-                    replacements[address(annotation), default: [:]].updateValue(nil, forKey: "Parent")
+            if page.background == nil, let group { body += " /Group ".latin1 + reference(toDictionary: group) }
+            if page.background == nil || group == nil { contents += try contentStreams(of: dictionary).map { String(decoding: try reference(toStream: $0), as: UTF8.self) } }
+            let annotations = annotations(of: dictionary)
+            if !annotations.isEmpty {
+                for annotation in annotations {
+                    if let own = try fieldEntries(of: annotation) { replacements[address(annotation)] = own }
                 }
-                body += " /Annots ".latin1 + (try value(annotations))
+                body += " /Annots [".latin1 + annotations.map { reference(toDictionary: $0) }.joined(separator: " ".latin1) + "]".latin1
             }
         }
         body += " /Contents [\(contents.joined(separator: " "))] >>".latin1
         writeObject(number, body)
+    }
+
+    /// Writes the contents of a page as a form and returns its number.
+    private func writeForm(of page: CGPDFDictionaryRef, box: CGRect, resources: CGPDFDictionaryRef?,
+                           group: CGPDFDictionaryRef?) throws -> Int {
+        var form = "/Type /XObject /Subtype /Form /BBox \(array(box))".latin1
+        form += " /Resources ".latin1 + (resources.map { reference(toDictionary: $0) } ?? "<< >>".latin1)
+        if let group {
+            // The group of a page is always isolated.
+            replacements[address(group)] = ["I": "true".latin1]
+            form += " /Group ".latin1 + reference(toDictionary: group)
+        }
+        return writeStream(try joinedContents(of: page), entries: form)
+    }
+
+    /// The annotations of a page but the links to pages of the document: an output has other pages.
+    private func annotations(of page: CGPDFDictionaryRef) -> [CGPDFDictionaryRef] {
+        (object("Annots", in: page).map(elements(of:)) ?? []).compactMap(dictionaryValue).filter { annotation in
+            guard nameValue("Subtype", in: annotation) == "Link" else { return true }
+            if object("Dest", in: annotation) != nil { return false }
+            return object("A", in: annotation).flatMap(dictionaryValue).flatMap { nameValue("S", in: $0) } != "GoTo"
+        }
+    }
+
+    /// The entries that make a widget of a form a field of its own: the fields above it, which hold the widgets of the
+    /// other pages, are not copied, and what it takes from them (its type, its value, …) is written in it. nil for
+    /// another annotation.
+    private func fieldEntries(of annotation: CGPDFDictionaryRef) throws -> [String: Data?]? {
+        guard nameValue("Subtype", in: annotation) == "Widget" else { return nil }
+        var own: [String: Data?] = [:]
+        own.updateValue(nil, forKey: "Parent")
+        for key in ["FT", "Ff", "V", "DV", "DA", "Q", "MaxLen", "Opt", "T", "TU"] where object(key, in: annotation) == nil {
+            if let object = inherited(key, of: annotation) { own[key] = try value(object) }
+        }
+        return own
     }
 
     private func contentStreams(of page: CGPDFDictionaryRef) throws -> [CGPDFStreamRef] {
@@ -229,6 +301,8 @@ final class PDFPageCopier {
         var joined = Data()
         for stream in try contentStreams(of: page) {
             var format = CGPDFDataFormat.raw
+            // Data in another file.
+            if let dictionary = CGPDFStreamGetDictionary(stream), object("F", in: dictionary) != nil { throw Unsupported() }
             guard let data = CGPDFStreamCopyData(stream, &format) as Data?, format == .raw else { throw Unsupported() }
             joined += data
             joined += "\n".latin1
@@ -299,18 +373,25 @@ final class PDFPageCopier {
         }
     }
 
-    /// The annotations of a page moved with its contents. The widgets of a form are left out: a scaled page has no form.
+    /// The annotations of a page moved with its contents.
     private func scaledAnnotations(of page: CGPDFDictionaryRef, matrix: CGAffineTransform, factor: CGFloat) throws -> Data? {
-        guard let object = object("Annots", in: page) else { return nil }
-        let annotations = elements(of: object).compactMap(dictionaryValue).filter { nameValue("Subtype", in: $0) != "Widget" }
+        let annotations = annotations(of: page)
         guard !annotations.isEmpty else { return nil }
 
         for annotation in annotations {
-            var changed: [String: Data?] = [:]
+            var changed = try fieldEntries(of: annotation) ?? [:]
             var rect = CGRect.zero
             if let corners = self.object("Rect", in: annotation).flatMap(numbersValue), corners.count == 4 {
                 rect = CGRect(x: corners[0], y: corners[1], width: corners[2] - corners[0], height: corners[3] - corners[1])
+                rect = rect.standardized
                 changed["Rect"] = array(rect.applying(matrix)).latin1
+            }
+            var flags: CGPDFInteger = 0
+            if matrix.a <= 0, CGPDFDictionaryGetInteger(annotation, "F", &flags), flags & 16 != 0 {
+                // NoRotate: upright on a turned page, with its upper left corner in place.
+                let corner = CGPoint(x: rect.minX, y: rect.maxY).applying(matrix)
+                changed["Rect"] = array(CGRect(x: corner.x, y: corner.y - rect.height * factor,
+                                               width: rect.width * factor, height: rect.height * factor)).latin1
             }
             for key in ["QuadPoints", "Vertices", "L", "CL"] {
                 guard let points = self.object(key, in: annotation).flatMap(numbersValue) else { continue }
@@ -325,30 +406,48 @@ final class PDFPageCopier {
             if matrix.a > 0, let distances = self.object("RD", in: annotation).flatMap(numbersValue) {
                 changed["RD"] = "[\(distances.map { number($0 * factor) }.joined(separator: " "))]".latin1
             }
-            replacements[address(annotation)] = changed
+            defer { replacements[address(annotation)] = changed }
 
             // An appearance is fitted into the Rect: only its direction is changed.
-            guard matrix.a <= 0, let appearances = self.object("AP", in: annotation).flatMap(dictionaryValue) else { continue }
+            guard matrix.a <= 0, flags & 16 == 0, let appearances = self.object("AP", in: annotation).flatMap(dictionaryValue) else { continue }
             let turn = CGAffineTransform(a: matrix.a / factor, b: matrix.b / factor, c: matrix.c / factor, d: matrix.d / factor,
                                          tx: 0, ty: 0)
-            for (_, appearance) in entries(of: appearances) {
-                let states = dictionaryValue(appearance).map { entries(of: $0).map(\.object) } ?? [appearance]
-                for state in states {
-                    var stream: CGPDFStreamRef?
-                    guard CGPDFObjectGetValue(state, .stream, &stream), let stream,
-                          let dictionary = CGPDFStreamGetDictionary(stream),
-                          replacements[address(dictionary)] == nil else { continue }
-                    var own = CGAffineTransform.identity
-                    if let m = self.object("Matrix", in: dictionary).flatMap(numbersValue), m.count == 6 {
-                        own = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5])
+            var written = "<<".latin1
+            for (key, appearance) in entries(of: appearances) {
+                written += " ".latin1 + name(key) + " ".latin1
+                if let states = dictionaryValue(appearance) {
+                    written += "<<".latin1
+                    for (state, object) in entries(of: states) {
+                        written += " ".latin1 + name(state) + " ".latin1 + (try turnedAppearance(object, by: turn))
                     }
-                    let turned = own.concatenating(turn)
-                    let values = [turned.a, turned.b, turned.c, turned.d, turned.tx, turned.ty].map(number(_:))
-                    replacements[address(dictionary)] = ["Matrix": "[\(values.joined(separator: " "))]".latin1]
+                    written += " >>".latin1
+                } else {
+                    written += try turnedAppearance(appearance, by: turn)
                 }
             }
+            changed["AP"] = written + " >>".latin1
         }
         return "[".latin1 + annotations.map { reference(toDictionary: $0) }.joined(separator: " ".latin1) + "]".latin1
+    }
+
+    /// A form that draws an appearance turned. The appearance itself may be drawn elsewhere, too, and is not changed.
+    private func turnedAppearance(_ appearance: CGPDFObjectRef, by turn: CGAffineTransform) throws -> Data {
+        var stream: CGPDFStreamRef?
+        guard CGPDFObjectGetValue(appearance, .stream, &stream), let stream,
+              let dictionary = CGPDFStreamGetDictionary(stream),
+              let corners = object("BBox", in: dictionary).flatMap(numbersValue), corners.count == 4 else {
+            return try value(appearance)
+        }
+        var own = CGAffineTransform.identity
+        if let m = object("Matrix", in: dictionary).flatMap(numbersValue), m.count == 6 {
+            own = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5])
+        }
+        let box = CGRect(x: corners[0], y: corners[1], width: corners[2] - corners[0], height: corners[3] - corners[1])
+            .standardized.applying(own)
+        let values = [turn.a, turn.b, turn.c, turn.d, 0, 0].map(number(_:)).joined(separator: " ")
+        var form = "/Type /XObject /Subtype /Form /BBox \(array(box)) /Matrix [\(values)]".latin1
+        form += " /Resources << /XObject << /Appearance ".latin1 + (try reference(toStream: stream)) + " >> >>".latin1
+        return "\(writeStream("/Appearance Do\n".latin1, entries: form)) 0 R".latin1
     }
 
     // MARK: - Layers
@@ -364,10 +463,16 @@ final class PDFPageCopier {
         // The files merged: all the layers, each on or off as in its file.
         var layers: [Data] = []
         var hidden: [Data] = []
+        var lists: [String: Data] = [:]
         for property in properties {
             let all = object("OCGs", in: property).map(elements(of:))?.compactMap(dictionaryValue) ?? []
             layers += all.map { reference(toDictionary: $0) }
             guard let defaults = object("D", in: property).flatMap(dictionaryValue) else { continue }
+            for key in ["AS", "Order", "RBGroups", "Locked"] {
+                for element in object(key, in: defaults).map(elements(of:)) ?? [] {
+                    lists[key, default: Data()] += " ".latin1 + (try value(element))
+                }
+            }
             let off = object("OFF", in: defaults).map(elements(of:))?.compactMap(dictionaryValue) ?? []
             hidden += off.map { reference(toDictionary: $0) }
             if nameValue("BaseState", in: defaults) == "OFF" {
@@ -376,7 +481,9 @@ final class PDFPageCopier {
             }
         }
         return "<< /OCGs [".latin1 + layers.joined(separator: " ".latin1)
-            + "] /D << /OFF [".latin1 + hidden.joined(separator: " ".latin1) + "] >> >>".latin1
+            + "] /D << /OFF [".latin1 + hidden.joined(separator: " ".latin1) + "]".latin1
+            + lists.sorted { $0.key < $1.key }.map { " /\($0.key) [".latin1 + $0.value + "]".latin1 }.joined(separator: Data())
+            + " >> >>".latin1
     }
 
     // MARK: - Reading objects
@@ -399,7 +506,7 @@ final class PDFPageCopier {
         return object
     }
 
-    /// An entry of a page, or of the nodes above it.
+    /// An entry of a page or of a field, or of the nodes above it.
     private func inherited(_ key: String, of page: CGPDFDictionaryRef) -> CGPDFObjectRef? {
         var node: CGPDFDictionaryRef? = page
         var depth = 0
@@ -533,9 +640,9 @@ final class PDFPageCopier {
     private func body(of dictionary: CGPDFDictionaryRef, leavingOut leftOut: Set<String> = []) throws -> Data {
         let replaced = replacements[address(dictionary)] ?? [:]
         var body = Data()
-        // The structure of the document is not copied.
-        for (key, object) in entries(of: dictionary)
-        where !leftOut.contains(key) && replaced[key] == nil && key != "StructParent" && key != "StructParents" {
+        for (key, object) in entries(of: dictionary) where !leftOut.contains(key) && replaced[key] == nil {
+            // The number in a structure that is not written. (A font or an image may have this name in the resources.)
+            if !keepsStructure, key == "StructParent" || key == "StructParents", CGPDFObjectGetType(object) == .integer { continue }
             body += " ".latin1 + name(key) + " ".latin1 + (try value(object))
         }
         for (key, value) in replaced.sorted(by: { $0.key < $1.key }) {
@@ -548,18 +655,84 @@ final class PDFPageCopier {
         if let number = numbers[address(dictionary)] { return "\(number) 0 R".latin1 }
         // A page that is not written, for a link to it, and what holds all the pages.
         if let type = nameValue("Type", in: dictionary), ["Page", "Pages", "Catalog"].contains(type) { return "null".latin1 }
+        let digest = numbersByDigest == nil ? nil : self.digest(of: dictionary, depth: 0)
+        if let digest, let number = numbersByDigest?[digest] {
+            numbers[address(dictionary)] = number
+            return "\(number) 0 R".latin1
+        }
         let number = newNumber()
         numbers[address(dictionary)] = number
+        if let digest { numbersByDigest?[digest] = number }
         pending.append(.dictionary(number, dictionary))
         return "\(number) 0 R".latin1
     }
 
     private func reference(toStream stream: CGPDFStreamRef) throws -> Data {
         if let number = numbers[address(stream)] { return "\(number) 0 R".latin1 }
+        let digest = numbersByDigest == nil ? nil : self.digest(of: stream, depth: 0)
+        if let digest, let number = numbersByDigest?[digest] {
+            numbers[address(stream)] = number
+            return "\(number) 0 R".latin1
+        }
         let number = newNumber()
         numbers[address(stream)] = number
+        if let digest { numbersByDigest?[digest] = number }
         pending.append(.stream(number, stream))
         return "\(number) 0 R".latin1
+    }
+
+    // MARK: - Digests
+
+    /// The digest of a stream with all that it refers to. nil when it leads back to itself or to something that is not
+    /// shared: a layer or an annotation, which is the one of its page, or a dictionary that is written otherwise.
+    private func digest(of stream: CGPDFStreamRef, depth: Int) -> Data? {
+        if let digest = digests[address(stream)] { return digest }
+        digests.updateValue(nil, forKey: address(stream))
+        var format = CGPDFDataFormat.raw
+        guard let dictionary = CGPDFStreamGetDictionary(stream), object("F", in: dictionary) == nil,
+              let entries = digest(of: dictionary, depth: depth + 1),
+              let data = CGPDFStreamCopyData(stream, &format) as Data? else { return nil }
+        let digest = Data(SHA256.hash(data: "stream \(format.rawValue) ".latin1 + entries + data))
+        digests[address(stream)] = digest
+        return digest
+    }
+
+    private func digest(of dictionary: CGPDFDictionaryRef, depth: Int) -> Data? {
+        if let digest = digests[address(dictionary)] { return digest }
+        digests.updateValue(nil, forKey: address(dictionary))
+        guard depth < 100, replacements[address(dictionary)] == nil, object("Rect", in: dictionary) == nil,
+              !["OCG", "OCMD", "Page", "Pages", "Catalog"].contains(nameValue("Type", in: dictionary) ?? "") else { return nil }
+        var hash = SHA256()
+        for (key, object) in entries(of: dictionary) {
+            guard let digest = digest(of: object, depth: depth + 1) else { return nil }
+            hash.update(data: name(key) + " ".latin1 + digest)
+        }
+        let digest = "<<".latin1 + Data(hash.finalize())
+        digests[address(dictionary)] = digest
+        return digest
+    }
+
+    private func digest(of object: CGPDFObjectRef, depth: Int) -> Data? {
+        switch CGPDFObjectGetType(object) {
+        case .dictionary:
+            return dictionaryValue(object).flatMap { digest(of: $0, depth: depth) }
+        case .stream:
+            var stream: CGPDFStreamRef?
+            guard CGPDFObjectGetValue(object, .stream, &stream), let stream else { return nil }
+            return digest(of: stream, depth: depth)
+        case .array:
+            let elements = elements(of: object)
+            digestedElements += elements.count
+            guard depth < 100, digestedElements < 2_000_000 else { return nil }
+            var hash = SHA256()
+            for element in elements {
+                guard let digest = digest(of: element, depth: depth + 1) else { return nil }
+                hash.update(data: digest + " ".latin1)
+            }
+            return "[".latin1 + Data(hash.finalize())
+        default:
+            return try? value(object)
+        }
     }
 
     private func value(_ object: CGPDFObjectRef, depth: Int = 0) throws -> Data {
@@ -589,6 +762,10 @@ final class PDFPageCopier {
         case .array:
             // Only arrays inside arrays go deeper: a dictionary is written on its own.
             guard depth < 100 else { throw Unsupported() }
+            if depth > 0 {
+                nestedElements += elements(of: object).count
+                guard nestedElements < 2_000_000 else { throw Unsupported() }
+            }
             return "[".latin1 + (try elements(of: object).map { try value($0, depth: depth + 1) }).joined(separator: " ".latin1) + "]".latin1
         case .dictionary:
             guard let dictionary = dictionaryValue(object) else { throw Unsupported() }

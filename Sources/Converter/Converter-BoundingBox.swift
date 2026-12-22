@@ -335,10 +335,11 @@ extension Converter {
         }
 
         // 新規文書へのinsertはフォントも書き直し，検索・コピーの文字が原本と異なるものになる。
-        // 写せないページは，従来どおりPDFKitで書く。
+        // 写せないページは，PDFKitで書く。
         if sourceDocument != nil, copiedPages.count == targetPages.count, PDFPageCopier.write(copiedPages, to: outputPath) {
             return true
         }
+        if sourceDocument != nil { showTextMayDiffer() }
 
         return outputDocument.writeToFilePath(outputPath)
     }
