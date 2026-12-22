@@ -24,7 +24,6 @@
 
 ## 2026-10-25の追加検証
 
-[ライブラリ更新後の本機検証](../docs/audits/comprehensive-tests-2026-10-25.md)を参照。
 CPUを固定して実行するランナーは `tests/run_universal_conversion_suite.py`。
 透明な先頭フレームを持つGIFもImageIOで全フレームを検査する。
 80ケースの合格とは別に、PDFKitの構造警告・描画状態参照の問題を記録している。
@@ -157,7 +156,6 @@ merge 時は各ページの GIF を**等倍・中央配置**（レターボッ�
 `generateCroppedPDF`を修正し、単一ページ・透過・`--with-text`の基本ケースは改善した。
 
 新規文書へのページ挿入、複数ページからの抽出、Core Graphicsでの背景合成、複数PDFの結合には問題が残る。
-詳細と保留理由は[追調査報告](../docs/audits/pdfkit-preservation-2026-10-25.md)を参照。
 
 ```bash
 cd "$TEST_ROOT/te st"

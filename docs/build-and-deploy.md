@@ -296,9 +296,6 @@ ReleaseではSparkleの補助プロセスとCLIを含むアプリ全体も検査
 
 アプリ全体の変換テストは `python3 tests/test_bundled_app.py --app /path/to/TeX2img.app`（テスト用Pythonにpypdf・Pillowが必要）。ツールの版だけでなく、CLIログに出る実際の呼び出し先も検査する。
 
-Brotliの修正確認、無効化したオプション機能、最低OS判定の範囲は
-[2026-10-25の更新・検証記録](audits/bundled-libraries-2026-10-25.md)を参照。
-
 ---
 
 ## 7. スクリプト一覧

@@ -1,7 +1,5 @@
 ## pgfplotsメッシュ問題の追調査（2026-10-25）
 
-詳細は [PDFKit保存経路の調査報告](../docs/audits/pdfkit-preservation-2026-10-25.md) を参照。
-
 ### 原因の切り分けを更新
 
 PDFKit保存全般で必ず壊れるわけではなかった。

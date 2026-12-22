@@ -32,4 +32,4 @@ For more information, see the [official website](https://tex2img.tech/?lang=en).
 
 ## Developer documentation
 
-Build and distribution procedures, migration notes, audit reports, and test records are listed in the [documentation index](docs/README.md) (in Japanese).
+Build and distribution procedures, migration notes, and test records are listed in the [documentation index](docs/README.md) (in Japanese).
