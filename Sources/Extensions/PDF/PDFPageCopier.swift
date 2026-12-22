@@ -427,10 +427,13 @@ final class PDFPageCopier {
 
         for annotation in annotations {
             var changed: [String: Data?] = [:]
+            // NoRotate: upright on a turned page.
+            var flags: CGPDFInteger = 0
+            let staysUpright = CGPDFDictionaryGetInteger(annotation, "F", &flags) && flags & 16 != 0
             if let own = try fieldEntries(of: annotation, in: document, factor: factor) {
                 changed = own
                 fields.append(reference(toDictionary: annotation))
-                if rotation % 360 != 0 {
+                if rotation % 360 != 0, !staysUpright {
                     // The direction of the text of a field that has no appearance, counterclockwise.
                     let characteristics = self.object("MK", in: annotation).flatMap(dictionaryValue)
                     var angle: CGPDFInteger = 0
@@ -458,9 +461,8 @@ final class PDFPageCopier {
                 rect = rect.standardized
                 changed["Rect"] = array(rect.applying(matrix)).latin1
             }
-            var flags: CGPDFInteger = 0
-            if matrix.a <= 0, CGPDFDictionaryGetInteger(annotation, "F", &flags), flags & 16 != 0 {
-                // NoRotate: upright on a turned page, with its upper left corner in place.
+            if matrix.a <= 0, staysUpright {
+                // The upper left corner is in place.
                 let corner = CGPoint(x: rect.minX, y: rect.maxY).applying(matrix)
                 changed["Rect"] = array(CGRect(x: corner.x, y: corner.y - rect.height * factor,
                                                width: rect.width * factor, height: rect.height * factor)).latin1
@@ -481,7 +483,7 @@ final class PDFPageCopier {
             defer { replacements[address(annotation)] = changed }
 
             // An appearance is fitted into the Rect: only its direction is changed.
-            guard matrix.a <= 0, flags & 16 == 0, let appearances = self.object("AP", in: annotation).flatMap(dictionaryValue) else { continue }
+            guard matrix.a <= 0, !staysUpright, let appearances = self.object("AP", in: annotation).flatMap(dictionaryValue) else { continue }
             let turn = CGAffineTransform(a: matrix.a / factor, b: matrix.b / factor, c: matrix.c / factor, d: matrix.d / factor,
                                          tx: 0, ty: 0)
             var written = "<<".latin1
