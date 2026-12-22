@@ -19,7 +19,7 @@ TeX2img is an application that compiles LaTeX source code and exports the result
 - TIFF (transparent or opaque; multi-page TIFFs are also supported)
 - BMP
 
-Existing TeX source files and PDF files can also be converted to images.
+Existing TeX, PDF, PS, and EPS files can also be converted to images.
 
 The exported images can be pasted into applications such as Word, Excel, PowerPoint, Illustrator, and InDesign.
 
@@ -42,4 +42,4 @@ xcodebuild -project TeX2img.xcodeproj -scheme "TeX2img GUI" \
 
 The application is created at `build/Build/Products/Debug/TeX2img.app`. The deployment target is macOS 12.
 
-Run the tests with `tests/run-all.sh`.
+Run the tests with `tests/run-all.sh`. They require Python 3 with `pypdf` and `Pillow`.

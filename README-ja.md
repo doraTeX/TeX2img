@@ -19,7 +19,7 @@
 - TIFF ファイル（透過・非透過，マルチページTIFF生成にも対応）
 - BMP ファイル
 
-既存TeXソースや，既存PDFを画像化することもできます。
+既存の TeX ソースや，PDF・PS・EPS ファイルを画像化することもできます。
 
 出力した画像ファイルは Word / Excel / PowerPoint や，Illustrator / InDesign などに貼り付けて利用することができます。
 
@@ -42,4 +42,4 @@ xcodebuild -project TeX2img.xcodeproj -scheme "TeX2img GUI" \
 
 アプリは `build/Build/Products/Debug/TeX2img.app` に作成されます。対応する最低 OS は macOS 12 です。
 
-テストは `tests/run-all.sh` で実行します。
+テストは `tests/run-all.sh` で実行します。Python 3 と `pypdf`・`Pillow` が必要です。
