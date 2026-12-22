@@ -10,7 +10,7 @@
 		</data>
 		<key>Resources/Info.plist</key>
 		<data>
-		EWLXrYgphNzA1R4C6EXAGY0/sFI=
+		pLH0Hx4vmPbkFWmhc6nusM+f1LI=
 		</data>
 		<key>Resources/ReleaseNotesColorStyle.css</key>
 		<data>
@@ -55,7 +55,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			W+QsOXYRxKh4cMvK6JkwZvN+IVI=
+			Z3uCEbfkxlUt2m+XcWFzPpYFrq0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -82,7 +82,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			NhYVADtqCsYuGl2xBrjWTPJJPAc=
+			Naz1mbFXwU+GyVSafbGMnYNv4sA=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -109,7 +109,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			rYSw5ov8cR5YOqzXnWRZZAXrsHg=
+			QB1R9MeHLefOR4HWndHgwBolalQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -163,7 +163,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			myJp0ElupCpG4phEI8Q8ALK1czc=
+			8TmZnOIVcEpeHZb5WyzRaxsUMpY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -217,7 +217,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			VopPIMLshPYiYuKljquuZzNGJVY=
+			HxL4iC0H4oUrW0/BgpSOUCHU7/k=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -226,7 +226,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			VFiwxJJ6QfAWWM/3RZYFswhOjfc=
+			gQbZ0Xj/T1jWy9xhWjRvcd4Xt9U=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -244,7 +244,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			8OsJ6WTQeMTV06mnU6nIp1Wyilc=
+			c6/2Tt2jO86AizC/FDWH+sMUfQY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -298,7 +298,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			JGzTZrZVOFEmdPUU2nGug8+1Egg=
+			SVLHxboaMCYVjlvqXydi7NY/MA4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -325,7 +325,7 @@
 		<dict>
 			<key>hash</key>
 			<data>
-			twyTX9DzpgoJDvTFdkPXfvuGo6Q=
+			f5t4jj2ryyRoEEM1kqD02y2sK8Y=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -346,10 +346,10 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			6FFzuCIk1Z2ul/nzjs0EqYH1N4s=
+			QlGSu+/mc+WbciU2OAFDO5aT3ww=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"e85173b82224d59dae97f9f38ecd04a981f5378b" or cdhash H"99aa038856ebee3fec3120fd96eb640111668815"</string>
+			<string>cdhash H"425192bbefe673e59b7225363801433b9693df0c" or cdhash H"a5730f75abbf9f42dcad1a81235000755caf4d23"</string>
 		</dict>
 		<key>Headers/SPUAppcastSigningValidationStatus.h</key>
 		<dict>
@@ -586,7 +586,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			X6AkqkFsE2FPtViNN4qmwWNxc32ZgMV/yz4y+CCPG4Y=
+			vituZKyncjM7lJgW5GJEjFIqVIAyohOn7s8VQVz7X+k=
 			</data>
 		</dict>
 		<key>Resources/ReleaseNotesColorStyle.css</key>
@@ -641,7 +641,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			jQ/2m3lGAYX5QTcmVUM7rTk09J5jvvC0FxvWbaceVfA=
+			ZOHzC3Xrw8QV9oTcxaeYcZP58nj9Q3UyqOtBa6qQiV8=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -668,7 +668,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			BHua/9DplQOQcsJLjXqoMGJNA8icUk5PWNfW8T7Kg1I=
+			PSORuENCKA6ZnN+jms4viWdbyZ/l++jXWvKBZ7g+PtY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -695,7 +695,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			PVVNzRZ7CF4lp1JIUz8h84lZOurOkSq5lSyCX/4UHOE=
+			OGOiDmACmwAf5lSnBHZHC5XdpGHvseNnhclbQVY6THQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -749,7 +749,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			5ASRACivcFec+iCLtPrdnjWSUF/ImvII9AcfIwlVP7I=
+			fJvcwhuDfzs+AEb23PFY3X3fDDMj281IqrJn3r+Flps=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -803,7 +803,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ApLK3CrPw0h1weC1Ti1Q3jgzzV4gyGYMjv/iuFmqyEw=
+			k6bRfxi4snGOZN5jJcoB1OhIKxUHDl50otSpQwU1puE=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -812,7 +812,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			MbKPPltfn+PXq/cad5dR1R/2MvMZAVXvPNl9J5GkD7E=
+			8et8l2eCh9ApJIBqlNwg5YcZ8v3+BZw5IT3x31V14d0=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -830,7 +830,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cZOvKOsqCbn+cRnPYGWiFQxlkJcbIvmMVvNWzZCFGSM=
+			I3+B9lyomuz/W5q/u3lzsOyBdSZjdDQcV3DPGa5DxnQ=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -884,7 +884,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			/0TVhjWz6ECdVLQrcsh2pD4X+pj26pazJYO56Ix0erY=
+			dn0zrwRgL9n+V/IaDTpihusJIEl47EFIZ61p02MQTeY=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -911,7 +911,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			P8IQEy8z2Jrz0l0nx+oZQmz20wS+UCVFOEVuDsT7eFg=
+			hmmyL66rPHOGy1MxMuyPj0oBkT9Pw4sZtFe0TyRFsJ4=
 			</data>
 			<key>optional</key>
 			<true/>
@@ -929,28 +929,28 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			xo3dqhPlGAAThm9r+a1qPpNScFk=
+			hSokJklihWyi6l2CnbKZGtuMi40=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"c68dddaa13e5180013866f6bf9ad6a3e93527059" or cdhash H"3f9acf0ef6530208d17855bcf05ac4603e60da49"</string>
+			<string>cdhash H"852a24264962856ca2ea5d829db2991adb8c8b8d" or cdhash H"a51ed67200e5ba3f3ff3ac1d2f43646f95c6b6ce"</string>
 		</dict>
 		<key>XPCServices/Downloader.xpc</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			qrWSG0cqzWKEPoKansgLHK6fMwY=
+			/XXDKbBZgleQRhxxuDXamMXx8z8=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"aab5921b472acd62843e829a9ec80b1cae9f3306" or cdhash H"be980ee77dd5723f222634fae94bd78c59038e16"</string>
+			<string>cdhash H"fd75c329b059825790461c71b835da98c5f1f33f" or cdhash H"a57149625660a7411e7daea03bee066e7a8fb371"</string>
 		</dict>
 		<key>XPCServices/Installer.xpc</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			dhNIXT9jRMHsWDJVk4tEjONnWzM=
+			Yb7II21HOOl6VHMgiuWE4s5wos8=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"7613485d3f6344c1ec583255938b448ce3675b33" or cdhash H"20a3212aeca285eee374630291a725d129d5adc9"</string>
+			<string>cdhash H"61bec8236d4738e97a5473208ae584e2ce70a2cf" or cdhash H"af05da1786b3cc6200acf499dc176af343d8bfd2"</string>
 		</dict>
 	</dict>
 	<key>rules</key>
