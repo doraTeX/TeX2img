@@ -797,30 +797,6 @@ class Converter: NSObject {
         return gif89aData as Data
     }
 
-    /// Whether drawing the page into `rect` of a clear image of `canvasSize` leaves any pixel that is not clear.
-    private func drawsVisiblePixels(_ rep: NSPDFImageRep, in rect: NSRect, canvasSize: NSSize) -> Bool {
-        let image = NSImage(size: canvasSize)
-        image.lockFocus()
-        rep.draw(in: rect)
-        image.unlockFocus()
-        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-              bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else { return true }
-        let scaleX = CGFloat(bitmap.pixelsWide) / canvasSize.width
-        let scaleY = CGFloat(bitmap.pixelsHigh) / canvasSize.height
-        // Only the pixels around the page are read; the rows of the bitmap run from the top.
-        let minX = max(0, Int((rect.minX * scaleX).rounded(.down)) - 1)
-        let maxX = min(bitmap.pixelsWide - 1, Int((rect.maxX * scaleX).rounded(.up)) + 1)
-        let minY = max(0, Int(((canvasSize.height - rect.maxY) * scaleY).rounded(.down)) - 1)
-        let maxY = min(bitmap.pixelsHigh - 1, Int(((canvasSize.height - rect.minY) * scaleY).rounded(.up)) + 1)
-        guard minX <= maxX, minY <= maxY else { return false }
-        for y in minY...maxY {
-            for x in minX...maxX where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0 {
-                return true
-            }
-        }
-        return false
-    }
-
     private func mainScreenBackingScaleFactor() -> CGFloat {
         if Thread.isMainThread {
             return NSScreen.main?.backingScaleFactor ?? 1.0
@@ -919,22 +895,11 @@ class Converter: NSObject {
             controller?.showImageSizeError()
             return false
         }
-        guard pixelWidth > 0, pixelHeight > 0 else {
+        // A scale that underflows to 0, or an image with no pixel, makes nothing. Any other positive level is drawn as
+        // asked, even when the page is too small to leave a pixel (as in TeX2img 3.x and earlier).
+        guard resolutionLevel > 0, pixelWidth > 0, pixelHeight > 0 else {
             controller?.showImageTooSmallError()
             return false
-        }
-        // A page only a few pixels across may leave no pixel in the image (it is too small, or a margin on one side
-        // pushes it out): then nothing is written, unless the page itself is blank. Whether pixels are left is seen by
-        // drawing it, as antialiasing and the rounding of the image size decide it.
-        let pageRect = NSRect(x: thisLeftMargin, y: thisBottomMargin, width: scaledWidth, height: scaledHeight)
-        if min(scaledWidth, scaledHeight) * mainScreenBackingScaleFactor() < 4,
-           !drawsVisiblePixels(pdfImageRep, in: pageRect, canvasSize: NSSize(width: pixelWidth, height: pixelHeight)) {
-            let fit = 256 / max(width, height)
-            let referenceSize = NSSize(width: max(1, width * fit), height: max(1, height * fit))
-            if drawsVisiblePixels(pdfImageRep, in: NSRect(origin: .zero, size: referenceSize), canvasSize: referenceSize) {
-                controller?.showImageTooSmallError()
-                return false
-            }
         }
         let size = NSSize(width: pixelWidth, height: pixelHeight)
 

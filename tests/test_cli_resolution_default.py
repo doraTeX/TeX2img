@@ -90,18 +90,19 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
     result = run('--resolution', '10', 'box.pdf', 'override.pdf', resolution='fifteen')
     check(result.returncode == 0 and scaled(pdf_size('override.pdf'), 2), '--resolution makes a bad $TEX2IMG_RESOLUTION unused', result)
 
-    # A level that makes no image is an error, and an output already there is kept (with margins, it was replaced
-    # by an empty image and the conversion succeeded). Each case starts from the PNG and writes a new file of its own.
+    # Only a level that is not a positive number, or whose scale underflows to 0, makes no image: it is an error, and
+    # an output already there is kept (with margins, it was replaced by an empty image and the conversion succeeded).
+    # Each case starts from the PNG and writes a new file of its own.
     run('--resolution', '5', 'box.pdf', 'kept.png')
     before = (root / 'kept.png').read_bytes()
-    cases = [(['--resolution', v], None, v) for v in ('0', '-1', '1e-45', '0.0001')] + [([], v, v) for v in ('0', '1e-45', '0.0001')]
+    cases = [(['--resolution', v], None, v) for v in ('0', '-1', '1e-45')] + [([], v, v) for v in ('0', '1e-45')]
     for number, (args, env, value) in enumerate(cases):
         for unit in ('px', 'bp'):
             (root / 'kept.png').write_bytes(before)
             result = run(*args, '--margins', '5', '--unit', unit, 'box.pdf', 'kept.png', resolution=env)
             check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before,
                   f'a level of {args or env} with margins in {unit} keeps the PNG that was there', result)
-            if value in ('1e-45', '0.0001'):
+            if value == '1e-45':
                 check('The image size may be too small.' in result.stderr and 'Try a higher resolution level.' in result.stderr,
                       f'a level of {value} tells that the image is too small', result)
             new = f'new-{number}-{unit}.png'
@@ -109,11 +110,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-resolution-') as tmp:
             check(result.returncode != 0 and not (root / new).exists(),
                   f'a level of {args or env} with margins in {unit} makes no new PNG', result)
 
-    # A narrow page is drawn when part of it shows: a page 7 or 3 bp wide at the level 0.625 is 0.875 or 0.375 pt wide,
-    # less than a point (they were refused as too small), and antialiasing still draws it. A margin on one side only
-    # that leaves the page outside the image is an error, and a PNG already there is kept (it was replaced by a clear
-    # image). Each case writes a file of its own.
     def opaque_box(name):
+        """The size of the image and that of the box of its pixels that are not clear."""
         out = subprocess.run(['swift', '-'], capture_output=True, text=True, input=f"""
 import AppKit
 let rep = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: "{root / name}")))!
@@ -123,56 +121,56 @@ print(rep.pixelsWide, rep.pixelsHigh, xs.isEmpty ? 0 : xs.max()! - xs.min()! + 1
 """).stdout.split()
         return tuple(int(v) for v in out) if len(out) == 4 else None
 
+    def make_pdf(name, postscript):
+        (root / f'{name}.ps').write_text(f'%!PS\n{postscript}\nshowpage\n')
+        subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / f'{name}.pdf'), str(root / f'{name}.ps')], check=True)
+
+    # Any other positive level is drawn as asked, as in TeX2img 3.x and earlier, even when the page is too small to
+    # leave a pixel or a margin on one side leaves it outside: the PNG already there is replaced, and a new one made.
+    page_options = ['--quick', '--keep-page-size', '--pagebox', 'media']
+    make_pdf('dot', '<< /PageSize [100 100] >> setpagedevice\n50 50 1 1 rectfill')
+    make_pdf('thin7', '<< /PageSize [7 16] >> setpagedevice\n0 0 7 16 rectfill')
+    small = [(['--resolution', '0.0001', '--margins', '5', '--unit', 'px'], 'box.pdf', [], None),
+             (['--resolution', '0.0001', '--margins', '5', '--unit', 'bp'], 'box.pdf', [], None),
+             (['--resolution', '0.11', '--margins', '8', '--unit', 'px'], 'dot.pdf', page_options, None),
+             (['--resolution', '0.625', '--margins', '8 0 0 0', '--unit', 'px'], 'thin7.pdf', page_options, None),
+             (['--margins', '5', '--unit', 'px'], 'box.pdf', [], '0.0001')]
+    for number, (arguments, page, options, env) in enumerate(small):
+        label = ' '.join(arguments) + (f' with TEX2IMG_RESOLUTION={env}' if env else '')
+        (root / 'kept.png').write_bytes(before)
+        result = run(*options, *arguments, page, 'kept.png', resolution=env)
+        check(result.returncode == 0 and (root / 'kept.png').read_bytes() != before,
+              f'{label} on {page} replaces the PNG that was there', result)
+        new = f'small-{number}.png'
+        result = run(*options, *arguments, page, new, resolution=env)
+        check(result.returncode == 0 and (root / new).exists(),
+              f'{label} on {page} makes a new PNG', result)
+
+    # Without margins, a page too small for a pixel makes an image with no pixel: an error, and the PNG is kept.
+    (root / 'kept.png').write_bytes(before)
+    result = run('--resolution', '0.0001', 'box.pdf', 'kept.png')
+    check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before and 'The image size may be too small.' in result.stderr,
+          'a level of 0.0001 with no margins keeps the PNG that was there', result)
+
+    # A narrow page is drawn when part of it shows: a page 7 or 3 bp wide at the level 0.625 is 0.875 or 0.375 pt
+    # wide, less than a point, and antialiasing still draws it.
     for width in (8, 7, 3):
-        (root / f'thin{width}.ps').write_text(f'%!PS\n<< /PageSize [{width} 16] >> setpagedevice\n0 0 {width} 16 rectfill\nshowpage\n')
-        subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / f'thin{width}.pdf'),
-                        str(root / f'thin{width}.ps')], check=True)
+        make_pdf(f'thin{width}', f'<< /PageSize [{width} 16] >> setpagedevice\n0 0 {width} 16 rectfill')
         for unit in ('px', 'bp'):
             name = f'thin-{width}-{unit}.png'
-            result = run('--quick', '--keep-page-size', '--pagebox', 'media', '--resolution', '0.625', '--margins', '8',
-                         '--unit', unit, f'thin{width}.pdf', name)
+            result = run(*page_options, '--resolution', '0.625', '--margins', '8', '--unit', unit, f'thin{width}.pdf', name)
             box = opaque_box(name) if result.returncode == 0 else None
             check(box is not None and box[2] >= 1 and box[3] >= 1,
                   f'a page {width} bp wide with margins in {unit} is drawn: {box}', result)
-    (root / 'wide7.ps').write_text('%!PS\n<< /PageSize [16 7] >> setpagedevice\n0 0 16 7 rectfill\nshowpage\n')
-    subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / 'wide7.pdf'), str(root / 'wide7.ps')], check=True)
-    # Margins are left, top, right, bottom: the left margin pushes a narrow page, the bottom one a low page, outside.
-    for margins, page in (('8 0 0 0', 'thin7.pdf'), ('0 0 0 8', 'wide7.pdf')):
-        for unit in ('px', 'bp'):
-            (root / 'kept.png').write_bytes(before)
-            arguments = ['--quick', '--keep-page-size', '--pagebox', 'media', '--resolution', '0.625', '--margins', margins,
-                         '--unit', unit, page]
-            result = run(*arguments, 'kept.png')
-            check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before
-                  and 'The image size may be too small.' in result.stderr,
-                  f'margins "{margins}" in {unit} that leave the page outside keep the PNG that was there', result)
-            new = f'outside-{margins.replace(" ", "")}-{unit}.png'
-            result = run(*arguments, new)
-            check(result.returncode != 0 and not (root / new).exists(),
-                  f'margins "{margins}" in {unit} that leave the page outside make no new PNG', result)
-    # What decides is the drawn image: a black page of 1 x 1 bp at the level 0.2 leaves no pixel (an error, and the PNG
-    # already there is kept), a margin of 9 bp on one side leaves part of a column (drawn), and a blank page small
-    # enough to leave nothing is written as it is.
-    (root / 'tiny.ps').write_text('%!PS\n<< /PageSize [1 1] >> setpagedevice\n0 0 1 1 rectfill\nshowpage\n')
-    (root / 'blank.ps').write_text('%!PS\n<< /PageSize [1 1] >> setpagedevice\nshowpage\n')
-    for name in ('tiny', 'blank'):
-        subprocess.run([gs, '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pdfwrite', '-o', str(root / f'{name}.pdf'), str(root / f'{name}.ps')], check=True)
-    page_options = ['--quick', '--keep-page-size', '--pagebox', 'media']
-    for quick in (True, False):
-        options = page_options if quick else page_options[1:]
-        mode = 'quick' if quick else 'not quick'
-        (root / 'kept.png').write_bytes(before)
-        result = run(*options, '--resolution', '0.2', '--margins', '8', '--unit', 'px', 'tiny.pdf', 'kept.png')
-        check(result.returncode != 0 and (root / 'kept.png').read_bytes() == before and 'The image size may be too small.' in result.stderr,
-              f'a page that leaves no pixel keeps the PNG that was there ({mode})', result)
-        for margins, page in (('9 0 0 0', 'thin7.pdf'), ('0 0 0 9', 'wide7.pdf')):
-            name = f'part-{margins.replace(" ", "")}-{mode.replace(" ", "")}.png'
-            result = run(*options, '--resolution', '0.625', '--margins', margins, '--unit', 'bp', page, name)
-            box = opaque_box(name) if result.returncode == 0 else None
-            check(box is not None and box[2] >= 1 and box[3] >= 1, f'margins "{margins}" in bp leave part of the page ({mode}): {box}', result)
-        name = f'blank-{mode.replace(" ", "")}.png'
-        result = run(*options, '--resolution', '0.2', '--margins', '8', '--unit', 'px', 'blank.pdf', name)
-        check(result.returncode == 0 and (root / name).exists(), f'a blank page is written as it is ({mode})', result)
+
+    # A blank page is written as it is: an image of the page and the margins, with no pixel that is not clear.
+    make_pdf('blank', '<< /PageSize [20 10] >> setpagedevice')
+    for unit in ('px', 'bp'):
+        name = f'blank-{unit}.png'
+        result = run(*page_options, '--resolution', '5', '--margins', '4', '--unit', unit, 'blank.pdf', name)
+        box = opaque_box(name) if result.returncode == 0 else None
+        check(box is not None and box[0] > 20 and box[1] > 10 and box[2:] == (0, 0),
+              f'a blank page with margins in {unit} is written as a clear image: {box}', result)
 
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),
