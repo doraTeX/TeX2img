@@ -22,7 +22,7 @@ SPARKLE_BIN_DIR="$PROJECT_DIR/ThirdParty/Sparkle-2.11.0/bin"
 SPARKLE_SIGN_UPDATE="$SPARKLE_BIN_DIR/sign_update"
 
 # Notarization auth (one of):
-#   NOTARY_KEYCHAIN_PROFILE  — preferred; see docs/build-and-deploy.md
+#   NOTARY_KEYCHAIN_PROFILE  — preferred; a profile saved with `xcrun notarytool store-credentials`
 #   NOTARY_APPLE_ID + NOTARY_PASSWORD + NOTARY_TEAM_ID
 NOTARY_KEYCHAIN_PROFILE="${NOTARY_KEYCHAIN_PROFILE:-}"
 

@@ -4,7 +4,7 @@
 # Usage:
 #   scripts/build.sh TeX2img [Debug|Release]   # GUI (+ bundled CUI)
 #   scripts/build.sh tex2img [Debug|Release]   # CUI only
-#   scripts/build.sh all     [Debug|Release]   # both (see docs for caveats)
+#   scripts/build.sh all     [Debug|Release]   # both
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

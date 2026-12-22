@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run test.sh commands one-by-one and verify outputs."""
+"""Run test.sh commands one-by-one and verify outputs.
+
+Copy this folder elsewhere, put tex2img and TeX2img.app in the copy, and run this script there.
+"""
 
 from __future__ import annotations
 

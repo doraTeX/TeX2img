@@ -30,6 +30,16 @@ For more information, see the [official website](https://tex2img.tech/?lang=en).
 - [Download the Windows version](https://www.ms.u-tokyo.ac.jp/~abenori/soft/)
 - [Source code of the Windows version](https://github.com/abenori/TeX2img)
 
-## Developer documentation
+## Building
 
-Build and distribution procedures, migration notes, and test records are listed in the [documentation index](docs/README.md) (in Japanese).
+Open `TeX2img.xcodeproj` in Xcode and use the `TeX2img GUI` scheme for the application or the `tex2img CUI` scheme for the command-line tool. To build without the developer's signing certificate:
+
+```sh
+xcodebuild -project TeX2img.xcodeproj -scheme "TeX2img GUI" \
+  -configuration Debug -derivedDataPath build \
+  CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+```
+
+The application is created at `build/Build/Products/Debug/TeX2img.app`. The deployment target is macOS 12.
+
+Run the tests with `tests/run-all.sh`.

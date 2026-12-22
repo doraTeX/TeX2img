@@ -30,6 +30,16 @@
 - [Windows版の配布サイト](https://www.ms.u-tokyo.ac.jp/~abenori/soft/)
 - [Windows版のソース](https://github.com/abenori/TeX2img)
 
-## 開発用ドキュメント
+## ビルド
 
-ビルド・配布手順、移行メモ、テストの記録は[ドキュメント一覧](docs/README.md)を参照してください。
+Xcode で `TeX2img.xcodeproj` を開き，アプリは `TeX2img GUI`，コマンドラインツールは `tex2img CUI` のスキームでビルドします。開発者の署名用証明書がない環境では，次のコマンドでビルドできます。
+
+```sh
+xcodebuild -project TeX2img.xcodeproj -scheme "TeX2img GUI" \
+  -configuration Debug -derivedDataPath build \
+  CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+```
+
+アプリは `build/Build/Products/Debug/TeX2img.app` に作成されます。対応する最低 OS は macOS 12 です。
+
+テストは `tests/run-all.sh` で実行します。

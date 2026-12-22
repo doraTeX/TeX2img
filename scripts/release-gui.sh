@@ -3,7 +3,7 @@
 #
 # Prerequisites:
 #   Developer ID Application certificate in Keychain
-#   Notarization credentials (see docs/build-and-deploy.md)
+#   Notarization credentials (see scripts/lib/release-env.sh)
 #   ../TeX2img_Appcast/TeX2img_Appcast.xml
 #   ../設定/証明書/Sparkle/ed_priv.pem
 #
@@ -92,7 +92,6 @@ notary_submit() {
     else
         echo "ERROR: Notarization credentials not configured." >&2
         echo "Set NOTARY_KEYCHAIN_PROFILE, or NOTARY_APPLE_ID + NOTARY_PASSWORD + NOTARY_TEAM_ID." >&2
-        echo "See docs/build-and-deploy.md" >&2
         exit 1
     fi
 }
