@@ -363,7 +363,8 @@ print(Reader().read(CommandLine.arguments[1]) ?? "nil", terminator: "")
         for name in ('bad.pdf', 'bad.eps', 'bad.svg'):
             output = root / f'bad{level}-{name}'
             result = run('--resolution', level, 'rect.pdf', output.name)
-            check(result.returncode != 0 and not output.exists() and 'image size may be too large' in result.stderr,
+            # Rejected with the options, before anything is made.
+            check(result.returncode != 0 and not output.exists() and 'The resolution level must be a positive number' in result.stderr,
                   f'--resolution {level} to {name} is an error', result)
     for level, name in (('1e7', 'huge.pdf'), ('1e9', 'huge.eps'), ('1e38', 'huge.svg')):
         output = root / f'large{level}-{name}'

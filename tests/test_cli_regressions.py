@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
         size = [float(v) for v in PdfReader(root / 'outside-out.pdf').pages[0].mediabox]
         check(size == [0, 0, 200, 200], f'the PDF file of a CropBox outside the MediaBox keeps the page: {size}')
     # Scaled (level 15), the whole page is 3 times as large.
-    result = run('--keep-page-size', '--pagebox', 'crop', 'outside.pdf', 'outside-15.pdf', cwd=root)
+    result = run('--resolution', '15', '--keep-page-size', '--pagebox', 'crop', 'outside.pdf', 'outside-15.pdf', cwd=root)
     size = [float(v) for v in PdfReader(root / 'outside-15.pdf').pages[0].mediabox] if (root / 'outside-15.pdf').exists() else None
     check(result.returncode == 0 and size == [0, 0, 600, 600], f'the PDF file of a CropBox outside the MediaBox, scaled: {size}', result)
     # The PNG image is that of the whole page: as large as the one made with the MediaBox.
@@ -98,7 +98,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
     for level in ('nan', 'inf', '1e30'):
         output = root / f'quick-{level}.pdf'
         result = run('--quick', '--resolution', level, 'text.pdf', output.name, cwd=root)
-        check(result.returncode != 0 and 'The image size may be too large' in result.stderr and not output.exists(),
+        expected = 'The image size may be too large' if level == '1e30' else 'The resolution level must be a positive number'
+        check(result.returncode != 0 and expected in result.stderr and not output.exists(),
               f'--quick --resolution {level} is an error', result)
     output = root / 'quick-15.pdf'
     result = run('--quick', '--resolution', '15', 'text.pdf', output.name, cwd=root)
@@ -140,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-cli-regressions-') as tmp:
           f'margins out of Int leave both boxes of a transparent EPS file: {boxes("huge.eps")}, plain {boxes("plain.eps")}',
           result)
     # Scaled, the box with the margins is needed: margins out of Int are an error, with no file.
-    result = run('--transparent', '--top-margin', huge, '--bottom-margin', '1', 'text.pdf', 'huge-15.eps', cwd=root)
+    result = run('--resolution', '15', '--transparent', '--top-margin', huge, '--bottom-margin', '1', 'text.pdf', 'huge-15.eps', cwd=root)
     check(result.returncode == 1 and 'cannot be scaled' in result.stderr and not (root / 'huge-15.eps').exists(),
           'margins out of Int of a scaled transparent EPS file are an error', result)
 

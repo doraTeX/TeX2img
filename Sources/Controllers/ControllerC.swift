@@ -300,6 +300,10 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Error] An image format error occurred.\nThe image size may be too large.\nTry lower the resolution level.\n")
     }
 
+    func showImageTooSmallError() {
+        UtilityC.printStdErr("tex2img: [Error] An image format error occurred.\nThe image size may be too small.\nTry a higher resolution level.\n")
+    }
+
     func showVectorScaleError(_ error: VectorScaleError) {
         switch error {
         case .oldGhostscript:

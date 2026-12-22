@@ -34,6 +34,7 @@
 "cannotCreateDirectoryErrorMsg" = "%@ をフォルダとして作成できませんでした。";
 "compileErrorMsg" = "TeXのコンパイルエラーが生じています。\nソースコードにエラーがないか，確認してください。\nソースにエラーがない場合は，「設定」の文字コードも確認してください。";
 "imageSizeErrorMsg" = "画像生成に失敗しました。\n画像サイズが大きすぎる可能性があります。\n解像度レベルを下げてみてください。";
+"imageTooSmallErrorMsg" = "画像生成に失敗しました。\n画像サイズが小さすぎる可能性があります。\n解像度レベルを上げてみてください。";
 "oldGhostscriptScaleErrorMsg" = "このGhostscriptは古いため，ベクター画像を拡大・縮小できません。\n解像度レベルを5（等倍）にするか，Ghostscript 9.15以降を使ってください。";
 "unreadableEPSScaleErrorMsg" = "%@ を拡大・縮小できませんでした。\nEPSのヘッダー（%%%%BoundingBoxなど）か末尾の%%%%EOFを読み取れません。\n解像度レベルを5（等倍）にしてみてください。";
 "tooSmallPDFScaleErrorMsg" = "%@ を拡大・縮小できませんでした。\n倍率を掛けたPDFのページの辺が0.1 bpより短くなります。GhostscriptがPDFの大きさを0.01 bp刻みで書くため，TeX2imgでは各辺が0.1 bp以上必要です。\n解像度レベルを上げてください。";

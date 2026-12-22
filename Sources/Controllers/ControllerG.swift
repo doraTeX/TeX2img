@@ -804,6 +804,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    func showImageTooSmallError() {
+        if generationWasAborted() { return }
+        performOnMainThread {
+            UtilityG.runErrorPanel(message: NSLocalizedString("imageTooSmallErrorMsg", comment: ""))
+        }
+    }
+
     func showVectorScaleError(_ error: VectorScaleError) {
         if generationWasAborted() { return }
         let message: String

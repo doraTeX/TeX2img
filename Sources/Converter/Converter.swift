@@ -54,6 +54,7 @@ protocol OutputController: AnyObject {
     func showCannotCreateDirectoryError(_ dir: String)
     func showCompileError()
     func showImageSizeError()
+    func showImageTooSmallError()
     func showVectorScaleError(_ error: VectorScaleError)
     func showPermissionError(_ permission: PrivacyPermission, appName: String?)
     /// Placing in Illustrator failed; the detail is the message of the script (the files and the errors of each way).
@@ -882,16 +883,22 @@ class Converter: NSObject {
         // As in TeX2img 2.x: the page is truncated to whole pixels, the margins are added as they are.
         let scaledWidth = width * CGFloat(resolutionLevel)
         let scaledHeight = height * CGFloat(resolutionLevel)
-        let pixelWidth = (scaledWidth.isFinite ? scaledWidth.rounded(.towardZero) : scaledWidth) + thisLeftMargin + thisRightMargin
-        let pixelHeight = (scaledHeight.isFinite ? scaledHeight.rounded(.towardZero) : scaledHeight) + thisTopMargin + thisBottomMargin
+        let drawnWidth = scaledWidth.isFinite ? scaledWidth.rounded(.towardZero) : scaledWidth
+        let drawnHeight = scaledHeight.isFinite ? scaledHeight.rounded(.towardZero) : scaledHeight
+        let pixelWidth = drawnWidth + thisLeftMargin + thisRightMargin
+        let pixelHeight = drawnHeight + thisTopMargin + thisBottomMargin
         let maximumBitmapDimension: CGFloat = 32_768
         guard pixelWidth.isFinite,
               pixelHeight.isFinite,
-              pixelWidth > 0,
-              pixelHeight > 0,
               pixelWidth <= maximumBitmapDimension,
               pixelHeight <= maximumBitmapDimension else {
             controller?.showImageSizeError()
+            return false
+        }
+        // A scale that underflows to 0, or an image with no pixel, makes nothing. Any other positive level is drawn as
+        // asked, even when the page is too small to leave a pixel (as in TeX2img 3.x and earlier).
+        guard resolutionLevel > 0, pixelWidth > 0, pixelHeight > 0 else {
+            controller?.showImageTooSmallError()
             return false
         }
         let size = NSSize(width: pixelWidth, height: pixelHeight)
@@ -1878,6 +1885,11 @@ class Converter: NSObject {
 
         // Before anything is converted: a factor that cannot be used, or an old Ghostscript, is an error then.
         if !checkScale() { return false }
+        // A scale that underflows to 0 makes no bitmap image, a blank page included (it would be skipped).
+        if bitmapExtensions.contains(extension_) && resolutionLevel <= 0 {
+            controller?.showImageTooSmallError()
+            return false
+        }
 
         emptyPageFlags = []
         for i in stride(from: 1, through: pageCount, by: 1) {
