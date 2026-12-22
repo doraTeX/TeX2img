@@ -368,10 +368,13 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
     writer._root_object[name('AcroForm')] = DictionaryObject({
         name('Fields'): ArrayObject([field]), name('DA'): TextStringObject('/Helv 12 Tf 0 g'),
         name('DR'): DictionaryObject({name('Font'): DictionaryObject({name('Helv'): writer._add_object(helvetica)})})})
-    writer.write(root / 'field.pdf')
-    result = run('--with-text', *VARIANTS['page-size-scaled'], 'field.pdf', 'field-out.pdf')
-    wide = [ImageChops.invert(drawing(root / f, 1, r)).getbbox() for f, r in (('field.pdf', 216), ('field-out.pdf', 72))]
-    check(None not in wide and all(abs(a - b) <= 6 for a, b in zip(*wide)), f'the text of the field is scaled: {wide}', result)
+    for angle in (0, 90, 180, 270):
+        page[name('Rotate')] = NumberObject(angle)
+        writer.write(root / 'field.pdf')
+        result = run('--with-text', *VARIANTS['page-size-scaled'], 'field.pdf', 'field-out.pdf')
+        wide = [ImageChops.invert(drawing(root / f, 1, r)).getbbox() for f, r in (('field.pdf', 216), ('field-out.pdf', 72))]
+        check(None not in wide and all(abs(a - b) <= 6 for a, b in zip(*wide)),
+              f'the text of the field is scaled on a page turned by {angle}: {wide}', result)
     check(len(PdfReader(root / 'field-out.pdf').trailer['/Root']['/AcroForm']['/Fields']) == 1, 'the field stays a field', result)
 
     # A link to a page of the document stays when all its pages are written.

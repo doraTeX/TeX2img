@@ -252,7 +252,7 @@ final class PDFPageCopier {
             contents.append("\(writeStream("q \(numbers) cm /Page Do Q\n".latin1)) 0 R")
             body += " /Resources << /XObject << /Page \(formNumber) 0 R >> >>".latin1
             if let annotations = try scaledAnnotations(of: dictionary, in: page.page.document, matrix: matrix,
-                                                          factor: scaling.factor) {
+                                                          rotation: page.page.rotationAngle, factor: scaling.factor) {
                 body += " /Annots ".latin1 + annotations
             }
         } else {
@@ -420,7 +420,8 @@ final class PDFPageCopier {
     }
 
     /// The annotations of a page moved with its contents.
-    private func scaledAnnotations(of page: CGPDFDictionaryRef, in document: CGPDFDocument?, matrix: CGAffineTransform, factor: CGFloat) throws -> Data? {
+    private func scaledAnnotations(of page: CGPDFDictionaryRef, in document: CGPDFDocument?, matrix: CGAffineTransform,
+                                   rotation: Int32, factor: CGFloat) throws -> Data? {
         let annotations = annotations(of: page)
         guard !annotations.isEmpty else { return nil }
 
@@ -429,6 +430,15 @@ final class PDFPageCopier {
             if let own = try fieldEntries(of: annotation, in: document, factor: factor) {
                 changed = own
                 fields.append(reference(toDictionary: annotation))
+                if rotation % 360 != 0 {
+                    // The direction of the text of a field that has no appearance, counterclockwise.
+                    let characteristics = self.object("MK", in: annotation).flatMap(dictionaryValue)
+                    var angle: CGPDFInteger = 0
+                    if let characteristics { _ = CGPDFDictionaryGetInteger(characteristics, "R", &angle) }
+                    angle = ((angle - CGPDFInteger(rotation)) % 360 + 360) % 360
+                    changed["MK"] = "<<".latin1 + (try characteristics.map { try body(of: $0, leavingOut: ["R"]) } ?? Data())
+                        + " /R \(angle) >>".latin1
+                }
             }
             // The width of the border, which is drawn with the annotations that have no appearance.
             if let border = self.object("BS", in: annotation).flatMap(dictionaryValue) {
