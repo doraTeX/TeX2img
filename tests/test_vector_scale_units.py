@@ -203,6 +203,7 @@ final class Shell {
     let quietFlag = true
     let gsPath = "gs"
     let controller: Controller? = Controller()
+    func showTextMayDiffer() {}
 '''
 
 

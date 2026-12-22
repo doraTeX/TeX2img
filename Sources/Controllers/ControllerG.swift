@@ -860,6 +860,11 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         }
     }
 
+    func showTextMayDifferWarning() {
+        appendOutputAndScroll(String(format: "TeX2img: [%@] ", NSLocalizedString("Warning", comment: "")), quiet: false)
+        appendOutputAndScroll(NSLocalizedString("textMayDifferWarning", comment: "") + "\n", quiet: false)
+    }
+
     func showPageSkippedWarning(_ pages: [Int]) {
         appendOutputAndScroll(String(format: "TeX2img: [%@] ", NSLocalizedString("Warning", comment: "")), quiet: false)
         if pages.count > 1 {

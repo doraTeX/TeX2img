@@ -65,6 +65,8 @@ protocol OutputController: AnyObject {
     func showOutputWindow()
     func showMainWindow()
     func showErrorsIgnoredWarning()
+    /// The text that is kept in the output may not be that of the original.
+    func showTextMayDifferWarning()
     func showPageSkippedWarning(_ pages: [Int])
     func showWhitePageWarning(_ pages: [Int])
     func execCommand(_ command: String, atDirectory path: String, withArguments arguments: [String], quiet: Bool) -> Bool
@@ -122,6 +124,7 @@ class Converter: NSObject {
     private var ignoreErrorsFlag = false
     private var utfExportFlag = false
     private var quietFlag = false
+    private var textMayDifferWarningShown = false
     private var autoPasteDestination: Int = 0
     private weak var controller: OutputController?
     private let fileManager = FileManager.default
@@ -551,8 +554,8 @@ class Converter: NSObject {
 
     /// A page that PDFPageCopier cannot copy is written by Quartz or Ghostscript.
     func showTextMayDiffer() {
-        controller?.appendOutputAndScroll("TeX2img: The text that can be searched and copied may not be the same as in the original.\n\n",
-                                          quiet: quietFlag)
+        if !textMayDifferWarningShown { controller?.showTextMayDifferWarning() }
+        textMayDifferWarningShown = true
     }
 
     private func pdfcrop(_ pdfPath: String,

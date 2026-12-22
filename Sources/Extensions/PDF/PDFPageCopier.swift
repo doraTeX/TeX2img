@@ -50,9 +50,13 @@ final class PDFPageCopier {
     /// The entries that replace those of a dictionary (nil: left out), by its address.
     private var replacements: [UInt: [String: Data?]] = [:]
 
-    /// Whether the structure (the tags) of the document is written: only when all of its pages are written as they are,
-    /// because the structure holds what the other pages say.
+    /// Whether all the pages of one document are written, in their size: the links between them are then kept.
+    private var keepsAllPages = false
+    /// Whether the structure (the tags) of the document is written, too. It is not for a part of the pages, because it
+    /// holds what the others say, nor for contents that become a form.
     private var keepsStructure = false
+    /// The widgets of forms that are written.
+    private var fields: [Data] = []
     /// The entries written of arrays inside arrays, which are written again at each place that refers to them.
     private var nestedElements = 0
 
@@ -114,8 +118,8 @@ final class PDFPageCopier {
         }
 
         if documents.count > 1 { numbersByDigest = [:] }
-        keepsStructure = documents.count == 1 && pages.count == documents[0].numberOfPages
-            && pages.allSatisfy { $0.scaling == nil && !($0.background != nil && isKnockout($0.page.dictionary)) }
+        keepsAllPages = documents.count == 1 && pages.count == documents[0].numberOfPages && pages.allSatisfy { $0.scaling == nil }
+        keepsStructure = keepsAllPages && pages.allSatisfy { $0.background == nil || !isKnockout($0.page.dictionary) }
 
         output += "%PDF-\(version.major).\(version.minor)\n%\u{E2}\u{E3}\u{CF}\u{D3}\n".latin1
         let catalogNumber = newNumber()
@@ -141,6 +145,23 @@ final class PDFPageCopier {
             for key in ["StructTreeRoot", "MarkInfo", "Lang"] {
                 if let object = object(key, in: root) { catalog += " /\(key) ".latin1 + (try value(object)) }
             }
+        }
+        if keepsAllPages, let root = documents[0].catalog {
+            if let destinations = object("Dests", in: root) { catalog += " /Dests ".latin1 + (try value(destinations)) }
+            if let names = object("Names", in: root).flatMap(dictionaryValue), let destinations = object("Dests", in: names) {
+                catalog += " /Names << /Dests ".latin1 + (try value(destinations)) + " >>".latin1
+            }
+        }
+        if !fields.isEmpty {
+            // The appearance of the fields that have none is made of these.
+            catalog += " /AcroForm << /Fields [".latin1 + fields.joined(separator: " ".latin1) + "]".latin1
+            let forms = documents.compactMap { form(of: $0) }
+            for key in ["DR", "DA", "NeedAppearances"] {
+                if let object = forms.lazy.compactMap({ self.object(key, in: $0) }).first {
+                    catalog += " /\(key) ".latin1 + (try value(object))
+                }
+            }
+            catalog += " >>".latin1
         }
         writeObject(catalogNumber, catalog + " >>".latin1)
         writeObject(pagesNumber, ("<< /Type /Pages /Count \(pages.count) /Kids ["
@@ -230,19 +251,23 @@ final class PDFPageCopier {
             let numbers = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty].map(number(_:)).joined(separator: " ")
             contents.append("\(writeStream("q \(numbers) cm /Page Do Q\n".latin1)) 0 R")
             body += " /Resources << /XObject << /Page \(formNumber) 0 R >> >>".latin1
-            if let annotations = try scaledAnnotations(of: dictionary, matrix: matrix, factor: scaling.factor) {
+            if let annotations = try scaledAnnotations(of: dictionary, in: page.page.document, matrix: matrix,
+                                                          factor: scaling.factor) {
                 body += " /Annots ".latin1 + annotations
             }
         } else {
-            if page.background == nil, let resources {
-                body += " /Resources ".latin1 + reference(toDictionary: resources)
+            if page.background == nil {
+                body += " /Resources ".latin1 + (resources.map { reference(toDictionary: $0) } ?? "<< >>".latin1)
             }
             if page.background == nil, let group { body += " /Group ".latin1 + reference(toDictionary: group) }
             if page.background == nil || group == nil { contents += try contentStreams(of: dictionary).map { String(decoding: try reference(toStream: $0), as: UTF8.self) } }
             let annotations = annotations(of: dictionary)
             if !annotations.isEmpty {
                 for annotation in annotations {
-                    if let own = try fieldEntries(of: annotation) { replacements[address(annotation)] = own }
+                    if let own = try fieldEntries(of: annotation, in: page.page.document) {
+                        replacements[address(annotation)] = own
+                        fields.append(reference(toDictionary: annotation))
+                    }
                 }
                 body += " /Annots [".latin1 + annotations.map { reference(toDictionary: $0) }.joined(separator: " ".latin1) + "]".latin1
             }
@@ -257,17 +282,31 @@ final class PDFPageCopier {
         var form = "/Type /XObject /Subtype /Form /BBox \(array(box))".latin1
         form += " /Resources ".latin1 + (resources.map { reference(toDictionary: $0) } ?? "<< >>".latin1)
         if let group {
-            // The group of a page is always isolated.
-            replacements[address(group)] = ["I": "true".latin1]
-            form += " /Group ".latin1 + reference(toDictionary: group)
+            // The group of a page is always isolated. Written here: a form in the contents may have the same one.
+            form += " /Group <<".latin1 + (try body(of: group, leavingOut: ["I"])) + " /I true >>".latin1
         }
         return writeStream(try joinedContents(of: page), entries: form)
     }
 
-    /// The annotations of a page but the links to pages of the document: an output has other pages.
+    private func form(of document: CGPDFDocument?) -> CGPDFDictionaryRef? {
+        document?.catalog.flatMap { object("AcroForm", in: $0) }.flatMap(dictionaryValue)
+    }
+
+    /// The operators that a field is drawn with, with the size of the font (the number before Tf) scaled. 0 stays: the
+    /// size is then that of the field.
+    private func scaledAppearance(_ operators: [UInt8], by factor: CGFloat) -> [UInt8] {
+        var words = operators.split(whereSeparator: { [0x00, 0x09, 0x0A, 0x0C, 0x0D, 0x20].contains($0) }).map(Array.init)
+        for index in words.indices.dropFirst() where words[index] == Array("Tf".utf8) {
+            guard let size = Double(String(decoding: words[index - 1], as: UTF8.self)) else { continue }
+            words[index - 1] = Array(number(size * factor).utf8)
+        }
+        return Array(words.joined(separator: [0x20]))
+    }
+
+    /// The annotations of a page but the links to pages of the document when the output has other pages.
     private func annotations(of page: CGPDFDictionaryRef) -> [CGPDFDictionaryRef] {
         (object("Annots", in: page).map(elements(of:)) ?? []).compactMap(dictionaryValue).filter { annotation in
-            guard nameValue("Subtype", in: annotation) == "Link" else { return true }
+            guard !keepsAllPages, nameValue("Subtype", in: annotation) == "Link" else { return true }
             if object("Dest", in: annotation) != nil { return false }
             return object("A", in: annotation).flatMap(dictionaryValue).flatMap { nameValue("S", in: $0) } != "GoTo"
         }
@@ -276,12 +315,19 @@ final class PDFPageCopier {
     /// The entries that make a widget of a form a field of its own: the fields above it, which hold the widgets of the
     /// other pages, are not copied, and what it takes from them (its type, its value, …) is written in it. nil for
     /// another annotation.
-    private func fieldEntries(of annotation: CGPDFDictionaryRef) throws -> [String: Data?]? {
+    private func fieldEntries(of annotation: CGPDFDictionaryRef, in document: CGPDFDocument?,
+                              factor: CGFloat = 1) throws -> [String: Data?]? {
         guard nameValue("Subtype", in: annotation) == "Widget" else { return nil }
         var own: [String: Data?] = [:]
         own.updateValue(nil, forKey: "Parent")
         for key in ["FT", "Ff", "V", "DV", "DA", "Q", "MaxLen", "Opt", "T", "TU"] where object(key, in: annotation) == nil {
             if let object = inherited(key, of: annotation) { own[key] = try value(object) }
+        }
+        if factor != 1, let object = inherited("DA", of: annotation) ?? form(of: document).flatMap({ object("DA", in: $0) }) {
+            var string: CGPDFStringRef?
+            if CGPDFObjectGetValue(object, .string, &string), let string {
+                own["DA"] = self.string(scaledAppearance(Self.bytes(of: string), by: factor))
+            }
         }
         return own
     }
@@ -374,12 +420,28 @@ final class PDFPageCopier {
     }
 
     /// The annotations of a page moved with its contents.
-    private func scaledAnnotations(of page: CGPDFDictionaryRef, matrix: CGAffineTransform, factor: CGFloat) throws -> Data? {
+    private func scaledAnnotations(of page: CGPDFDictionaryRef, in document: CGPDFDocument?, matrix: CGAffineTransform, factor: CGFloat) throws -> Data? {
         let annotations = annotations(of: page)
         guard !annotations.isEmpty else { return nil }
 
         for annotation in annotations {
-            var changed = try fieldEntries(of: annotation) ?? [:]
+            var changed: [String: Data?] = [:]
+            if let own = try fieldEntries(of: annotation, in: document, factor: factor) {
+                changed = own
+                fields.append(reference(toDictionary: annotation))
+            }
+            // The width of the border, which is drawn with the annotations that have no appearance.
+            if let border = self.object("BS", in: annotation).flatMap(dictionaryValue) {
+                var width: CGPDFReal = 1
+                _ = CGPDFDictionaryGetNumber(border, "W", &width)
+                changed["BS"] = "<<".latin1 + (try body(of: border, leavingOut: ["W"])) + " /W \(number(width * factor)) >>".latin1
+            } else if let border = self.object("Border", in: annotation).map(elements(of:)), border.count >= 3 {
+                let values = try border.map { element -> Data in
+                    var length: CGPDFReal = 0
+                    return CGPDFObjectGetValue(element, .real, &length) ? number(length * factor).latin1 : try value(element)
+                }
+                changed["Border"] = "[".latin1 + values.joined(separator: " ".latin1) + "]".latin1
+            }
             var rect = CGRect.zero
             if let corners = self.object("Rect", in: annotation).flatMap(numbersValue), corners.count == 4 {
                 rect = CGRect(x: corners[0], y: corners[1], width: corners[2] - corners[0], height: corners[3] - corners[1])
@@ -614,9 +676,7 @@ final class PDFPageCopier {
     }
 
     private func writeStream(_ stream: CGPDFStreamRef, number: Int) throws {
-        guard let dictionary = CGPDFStreamGetDictionary(stream),
-              // Data in another file.
-              object("F", in: dictionary) == nil else { throw Unsupported() }
+        guard let dictionary = CGPDFStreamGetDictionary(stream) else { throw Unsupported() }
         var format = CGPDFDataFormat.raw
         guard let data = CGPDFStreamCopyData(stream, &format) as Data? else { throw Unsupported() }
         // CoreGraphics decodes every filter but those of JPEG images, the last ones.
@@ -633,6 +693,7 @@ final class PDFPageCopier {
         @unknown default:
             throw Unsupported()
         }
+        // The data may be in another file (F): the entries that say so are written as they are.
         let entries = try body(of: dictionary, leavingOut: ["Length", "Filter", "DecodeParms", "DL"])
         writeObject(number, streamBody(data, entries: entries, filter: filter))
     }
@@ -758,7 +819,7 @@ final class PDFPageCopier {
         case .string:
             var string: CGPDFStringRef?
             guard CGPDFObjectGetValue(object, .string, &string), let string else { throw Unsupported() }
-            return self.string(string)
+            return self.string(Self.bytes(of: string))
         case .array:
             // Only arrays inside arrays go deeper: a dictionary is written on its own.
             guard depth < 100 else { throw Unsupported() }
@@ -779,9 +840,13 @@ final class PDFPageCopier {
         }
     }
 
-    private func string(_ string: CGPDFStringRef) -> Data {
+    private static func bytes(of string: CGPDFStringRef) -> [UInt8] {
+        Array(UnsafeBufferPointer(start: CGPDFStringGetBytePtr(string), count: CGPDFStringGetLength(string)))
+    }
+
+    private func string(_ bytes: [UInt8]) -> Data {
         var written = "(".latin1
-        for byte in UnsafeBufferPointer(start: CGPDFStringGetBytePtr(string), count: CGPDFStringGetLength(string)) {
+        for byte in bytes {
             switch byte {
             case 0x28, 0x29, 0x5C: written += [0x5C, byte] // ( ) \
             case 0x0D: written += "\\r".latin1 // read as a line feed otherwise

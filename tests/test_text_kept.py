@@ -14,7 +14,7 @@ PDFKit で新しい文書へページを加える，PDF コンテキストへ描
 - 検索・コピーに関係しない情報（アプリケーションの私的なデータ）が写せなくても，文字は変わらない。
 - 本文と共有する注釈の絵，ノックアウトの透明グループ，親から受け継ぐ回転，ページで共有する画像の大きさ。
 - フォームの項目（ボタンなど）の絵は，親の項目から種類を受け継ぐものも，拡大しても残る。
-- 写せないページ（外部ファイルのデータを持つもの）も，従来どおり出力される。
+- 写せないページ（拡大する内容のデータが外部ファイルにあるもの）も出力され，文字が異なる可能性が警告される。
 
 pdflatex・lualatex（TeX Live）と gs が要る。画面にウインドウを出さない。
 Usage: python3 tests/test_text_kept.py --app path/to/TeX2img.app
@@ -332,7 +332,8 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
                                                  drawing(path, 1, 72), 2),
                   f'form.pdf {variant}, page {index}: the button is drawn', result)
 
-    # Data in another file cannot be copied: that page is written by PDFKit as before.
+    # An image with its data in another file, which is not even drawn, does not keep the text from being copied. Contents
+    # with their data there cannot be scaled: that page is written by Ghostscript, with a warning, which --quiet keeps.
     writer = PdfWriter(clone_from=root / 'everything.pdf')
     external = StreamObject()
     external._data = b''
@@ -344,11 +345,48 @@ with tempfile.TemporaryDirectory(prefix='tex2img-text-kept-') as tmp:
     result = run('--with-text', 'external.pdf', 'external-out.pdf')
     files = outputs(root / 'external-out.pdf', 4)
     check(result.returncode == 0 and all(f.exists() and len(PdfReader(f).pages) == 1 for f in files),
-          'a page that cannot be copied is written as before', result)
-    check('may not be the same' in result.stdout + result.stderr, 'a page that cannot be copied: the change is reported', result)
+          'a page with an image in another file is written', result)
+    check('may not be the same' not in result.stderr, 'a page with an image in another file is copied', result)
     result = run('--with-text', '--resolution', '15', '--no-transparent', '--merge-output-files', 'external.pdf', 'external-merged.pdf')
     check(result.returncode == 0 and len(PdfReader(root / 'external-merged.pdf').pages) == 4,
-          'pages that cannot be copied are merged as before', result)
+          'pages with an image in another file are merged', result)
+    writer = PdfWriter(clone_from=root / 'one-pdflatex.pdf')
+    writer.pages[0]['/Contents'].get_object()[name('F')] = TextStringObject('elsewhere.bin')
+    writer.write(root / 'contents.pdf')
+    result = run('--with-text', '--quiet', *VARIANTS['page-size-scaled'], 'contents.pdf', 'contents-out.pdf')
+    check((root / 'contents-out.pdf').exists() and 'may not be the same' in result.stderr,
+          'contents that cannot be copied: the page is written with a warning', result)
+
+    # A field without an appearance: the font and its size come from the form of the document.
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 100)
+    helvetica = DictionaryObject({name('Type'): name('Font'), name('Subtype'): name('Type1'), name('BaseFont'): name('Helvetica')})
+    field = writer._add_object(DictionaryObject({
+        name('Type'): name('Annot'), name('Subtype'): name('Widget'), name('FT'): name('Tx'), name('T'): TextStringObject('name'),
+        name('V'): TextStringObject('VALUE'), name('F'): NumberObject(4), name('Rect'): numbers(20, 30, 150, 60)}))
+    page[name('Annots')] = ArrayObject([field])
+    writer._root_object[name('AcroForm')] = DictionaryObject({
+        name('Fields'): ArrayObject([field]), name('DA'): TextStringObject('/Helv 12 Tf 0 g'),
+        name('DR'): DictionaryObject({name('Font'): DictionaryObject({name('Helv'): writer._add_object(helvetica)})})})
+    writer.write(root / 'field.pdf')
+    result = run('--with-text', *VARIANTS['page-size-scaled'], 'field.pdf', 'field-out.pdf')
+    wide = [ImageChops.invert(drawing(root / f, 1, r)).getbbox() for f, r in (('field.pdf', 216), ('field-out.pdf', 72))]
+    check(None not in wide and all(abs(a - b) <= 6 for a, b in zip(*wide)), f'the text of the field is scaled: {wide}', result)
+    check(len(PdfReader(root / 'field-out.pdf').trailer['/Root']['/AcroForm']['/Fields']) == 1, 'the field stays a field', result)
+
+    # A link to a page of the document stays when all its pages are written.
+    writer = PdfWriter()
+    page = writer.add_blank_page(200, 100)
+    contents = StreamObject()
+    contents._data = b'0 g 10 10 180 5 re f'
+    page[name('Contents')] = writer._add_object(contents)
+    page[name('Annots')] = ArrayObject([writer._add_object(DictionaryObject({
+        name('Type'): name('Annot'), name('Subtype'): name('Link'), name('Rect'): numbers(20, 30, 150, 60),
+        name('Dest'): ArrayObject([page.indirect_reference, name('Fit')])}))])
+    writer.write(root / 'link.pdf')
+    result = run('--with-text', '--keep-page-size', '--no-transparent', 'link.pdf', 'link-out.pdf')
+    links = [a.get_object() for a in PdfReader(root / 'link-out.pdf').pages[0].get('/Annots', [])]
+    check(len(links) == 1 and links[0]['/Dest'][0].get_object().get('/Type') == '/Page', f'the link to the page: {links}', result)
 
     # What is not drawn does not keep the text from being copied, and a font may have any name.
     writer = PdfWriter(clone_from=root / 'many-pdflatex.pdf')

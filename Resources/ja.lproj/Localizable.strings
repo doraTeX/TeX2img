@@ -52,6 +52,7 @@
 "restoreTemplatesConfirmationMsg" = "デフォルトのテンプレートを復元します。\n同名の既存テンプレートは上書きされます。\nよろしいですか？";
 "doesNotContainSource" = "この画像ファイルにはソース情報が含まれていません。";
 "errorsIgnoredWarning" = "コンパイルエラーを無視して画像化を強行しました。\n組版結果は期待と異なる可能性があります。\nソースを修正してエラーを解決することを推奨します。";
+"textMayDifferWarning" = "検索・コピーの文字が原本と異なる可能性があります。";
 "pageSkippedWarning" = "%@ ページ目が空白ページであったためスキップしました。";
 "pagesSkippedWarning" = "%@ ページ目が空白ページであったためスキップしました。";
 "whitePageWarning" = "%@ ページ目が空白ページであったため白紙画像が生成されました。";
