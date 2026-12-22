@@ -34,4 +34,4 @@
 - [変換テストの使い方・検証記録](../te%20st/verified-tests.md)
 - [メッシュシェーディングの調査記録](../te%20st/github-comment-mesh-shading.md)
 
-[プロジェクトのREADME](../README.md)
+[プロジェクトのREADME](../README-ja.md)

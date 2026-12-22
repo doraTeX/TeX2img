@@ -1,33 +1,35 @@
 # TeX2img for macOS
 
-入力したTeXソースコードをTeXでコンパイルして，次のような形式の画像で出力するアプリケーションです。（Windows 版と macOS 版の両方がありますが，これは macOS 版のソースです。）
+English | [日本語](README-ja.md)
 
-## ベクター画像形式
-- EPS ファイル（フォントをアウトライン化）
-- PDF ファイル（フォントをアウトライン化 または テキストを保持）
-- SVG ファイル（フォントをアウトライン化，かつテキスト保持も可能）
-- [SMIL](https://developer.mozilla.org/ja/docs/Web/SVG/SVG_animation_with_SMIL) を利用したSVGによるベクターグラフィックスアニメーション（フォントをアウトライン化）[[サンプル]](sample/oscillation.svg)
-- SVGZ ファイル（圧縮SVG形式）
-- EMF ファイル（フォントをアウトライン化）※Windows版のみ
+TeX2img is an application that compiles LaTeX source code and exports the result as images in the formats listed below. It is available for both macOS and Windows; this repository contains the source code of the macOS version.
 
-## ラスター（ビットマップ）画像形式
-- PNG ファイル（透過・非透過）
-- JPEG ファイル
-- GIF ファイル（透過・非透過，アニメーションGIF生成にも対応）
-- TIFF ファイル（透過・非透過，マルチページTIFF生成にも対応）
-- BMP ファイル
+## Vector formats
+- EPS (with outlined fonts)
+- PDF (with outlined fonts or with text preserved)
+- SVG (with outlined fonts; text can also be preserved)
+- SVG vector animations using [SMIL](https://developer.mozilla.org/en-US/docs/Web/SVG/SVG_animation_with_SMIL) (with outlined fonts) [[Sample]](sample/oscillation.svg)
+- SVGZ (compressed SVG)
+- EMF (with outlined fonts; Windows version only)
 
-既存TeXソースや，既存PDFを画像化することもできます。
+## Raster (bitmap) formats
+- PNG (transparent or opaque)
+- JPEG
+- GIF (transparent or opaque; animated GIFs are also supported)
+- TIFF (transparent or opaque; multi-page TIFFs are also supported)
+- BMP
 
-出力した画像ファイルは Word / Excel / PowerPoint や，Illustrator / InDesign などに貼り付けて利用することができます。
+Existing TeX source files and PDF files can also be converted to images.
 
-その他詳細は[公式配布サイト](https://tex2img.tech/)，[TeX Wiki](https://texwiki.texjp.org/?TeX2img) および [TeX2img FAQ](https://texwiki.texjp.org/?TeX2img%20FAQ) 参照。
+The exported images can be pasted into applications such as Word, Excel, PowerPoint, Illustrator, and InDesign.
+
+For more information, see the [official website](https://tex2img.tech/?lang=en). The [TeX Wiki](https://texwiki.texjp.org/?TeX2img) and the [TeX2img FAQ](https://texwiki.texjp.org/?TeX2img%20FAQ) are also available in Japanese.
 
 ## Links
-- [macOS版の配布サイト](https://tex2img.tech/)
-- [Windows版の配布サイト](https://www.ms.u-tokyo.ac.jp/~abenori/soft/index.html#TEX2IMG)
-- [Windows版のソース](https://github.com/abenori/TeX2img)
+- [Download the macOS version](https://tex2img.tech/?lang=en#title-download)
+- [Download the Windows version](https://www.ms.u-tokyo.ac.jp/~abenori/soft/)
+- [Source code of the Windows version](https://github.com/abenori/TeX2img)
 
-## 開発用ドキュメント
+## Developer documentation
 
-ビルド・配布手順、移行メモ、監査報告、テストの記録は[ドキュメント一覧](docs/README.md)を参照してください。
+Build and distribution procedures, migration notes, audit reports, and test records are listed in the [documentation index](docs/README.md) (in Japanese).
