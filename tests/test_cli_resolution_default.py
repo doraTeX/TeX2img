@@ -204,9 +204,11 @@ print(rep.pixelsWide, rep.pixelsHigh, xs.isEmpty ? 0 : xs.max()! - xs.min()! + 1
               f'a bad level ({args or env}) is told before a missing Ghostscript', result)
 
     # A tiny level that is used is shown as it is, not as 0.000000.
-    result = run('--resolution', '5e-45', '--margins', '8', '--unit', 'px', 'box.pdf', 'tiny-level.png')
-    check(result.returncode == 0 and 'Resolution level: 0.000000' not in result.stdout and 'Resolution level: 5.6' in result.stdout,
-          'a tiny level is shown with its exponent', result)
+    for level, shown in (('5e-45', 'Resolution level: 5.60519e-45'), ('4.99999999e-7', 'Resolution level: 5e-07'),
+                         ('5e-7', 'Resolution level: 5e-07'), ('0.000001', 'Resolution level: 0.000001')):
+        result = run('--resolution', level, '--margins', '8', '--unit', 'px', 'box.pdf', 'tiny-level.png')
+        check(result.returncode == 0 and shown in result.stdout and 'Resolution level: 0.000000' not in result.stdout,
+              f'a tiny level {level} is shown as "{shown}"', result)
 
     result = run('--resolution', '0', 'box.pdf', 'zero.pdf')
     check(result.returncode != 0 and 'The resolution level must be a positive number' in result.stderr and not (root / 'zero.pdf').exists(),

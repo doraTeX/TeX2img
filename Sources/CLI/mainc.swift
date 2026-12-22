@@ -943,8 +943,8 @@ private func printCurrentStatus(inputFilePath: String, profile: Profile) {
     print("")
 
     // A level too small for 6 decimals is shown with its exponent, not as 0.000000.
-    let resolutionLevel = profile.floatForKey(ResolutionKey)
-    print(String(format: resolutionLevel > 0 && resolutionLevel < 0.0000005 ? "Resolution level: %g" : "Resolution level: %f", resolutionLevel))
+    let resolutionLevel = Double(profile.floatForKey(ResolutionKey))
+    print(String(format: resolutionLevel > 0 && String(format: "%f", resolutionLevel) == "0.000000" ? "Resolution level: %g" : "Resolution level: %f", resolutionLevel))
     print("DPI: \(profile.integerForKey(DPIKey))")
 
     let ext = outputFilePath.pathExtension
