@@ -1063,7 +1063,7 @@ check((try? Data(contentsOf: themeBackups.appendingPathComponent("Dracula 2.plis
       "an earlier backup is kept")
 try! FileManager.default.removeItem(at: store.url(forTitle: "Mine Damaged")!)
 // A repair that cannot copy the bundled theme leaves the damaged file where it is, and the next launch repairs it
-// (F2 of the 1st audit of the port: the damaged file had gone to the backups and nothing came in its place).
+// (the damaged file had gone to the backups and nothing came in its place).
 let unreadableBundle = store.directory.deletingLastPathComponent().appendingPathComponent("unreadable-bundle", isDirectory: true)
 try? FileManager.default.removeItem(at: unreadableBundle)
 try! FileManager.default.copyItem(at: ThemeStore.bundledDirectory!, to: unreadableBundle)

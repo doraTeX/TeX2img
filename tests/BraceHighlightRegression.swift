@@ -1,8 +1,8 @@
 import AppKit
 
 // Runs the product's TeXTextView in a window that is never shown, with a stand-in for ControllerG, and checks the
-// highlight of matching braces and the background of fullwidth characters while editing (the 1st audit of the
-// TeX2eps port, F1 and F2, which TeX2img shares). Run through tests/test_brace_highlight.py.
+// highlight of matching braces and the background of fullwidth characters while editing.
+// Run through tests/test_brace_highlight.py.
 
 final class ControllerG: NSObject, DnDDelegate {
     var commandCompletionList: String?
@@ -116,7 +116,7 @@ spin()
 expect(!highlighted(1), "the highlight stays after moving away")
 
 // 5. A highlight that the selection change during composed text (marked text) could not remove is removed after the
-// composed text is committed or cancelled, and is not given again by the coloring then (TeX2eps port, 3rd audit F4).
+// composed text is committed or cancelled, and is not given again by the coloring then.
 // Composed text is never colored. Light and dark.
 func anyHighlighted() -> Bool { (0..<(textView.string as NSString).length).contains(where: highlighted) }
 func mark(_ text: String) {
@@ -190,7 +190,7 @@ for appearance in [NSAppearance.Name.aqua, .darkAqua] {
 NSApp.appearance = nil
 
 // 6. A theme whose background of enclosed contents is the color of the fullwidth background: the coloring keeps the
-// highlight of the enclosed contents (it removed every background of that color; 2nd audit of the port, F5).
+// highlight of the enclosed contents (it removed every background of that color).
 do {
     var sameColors = ThemeLibrary.shared.store.read(title: ThemeStore.defaultLightTitle)!
     let shared: [Double] = [0.2, 0.4, 1.0, 1.0]
@@ -221,7 +221,7 @@ do {
 
 // 7. The bundled themes: the highlight of enclosed contents stays on a fullwidth character inside when the text is
 // colored again without a selection change (the view is resized, scrolled, or colored after a setting change), and
-// the fullwidth character outside keeps the fullwidth background (3rd audit of the port, F5).
+// the fullwidth character outside keeps the fullwidth background.
 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
     NSApp.appearance = NSAppearance(named: appearance)
     controller.profile[HighlightContentKey] = true
@@ -252,7 +252,7 @@ for appearance in [NSAppearance.Name.aqua, .darkAqua] {
 NSApp.appearance = nil
 
 // 4. The background flash for a brace without a partner is seen, and a flash that a later one started is not ended
-// by the earlier timer (the 2nd audit of the TeX2eps port, F3, which TeX2img shares).
+// by the earlier timer.
 controller.profile[FlashBackgroundKey] = true
 let flashColor = UtilityG.flashingBackgroundColor(inProfile: controller.profile)
 func flashing() -> Bool { textView.backgroundColor == flashColor }

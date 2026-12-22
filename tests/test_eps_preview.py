@@ -2,8 +2,8 @@
 """Converts a PDF to EPS with "preview" on, through the real Converter with a controller that records what would
 be previewed (nothing is opened). Needs gs on PATH.
 
-- The preview PDF is not written next to the input (K6), nor over a file in the temporary folder that has the
-  output's name, such as the input itself (F1 of the 1st audit): it goes to a new folder of its own.
+- The preview PDF is not written next to the input, nor over a file in the temporary folder that has the
+  output's name, such as the input itself: it goes to a new folder of its own.
 - A preview PDF that epstopdf does not make is not previewed (an older file could be opened), and the failure is
   reported.
 

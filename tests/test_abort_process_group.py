@@ -2,10 +2,10 @@
 """Runs the real abortCompilation(_:) and the quit handler (applicationWillTerminate) of the GUI (ControllerG) on a
 stub, against commands shaped like a TeX run: a shell that runs a program which runs another program.
 
-- Abort stops all of them, not only the shell (K5 of the 2026-11-17 audit; Process.terminate() reaches the group).
+- Abort stops all of them, not only the shell (Process.terminate() reaches the group).
 - Abort also stops programs that ignore SIGTERM (TeXShop 1c7c4a81: SIGTERM to the group, then SIGKILL).
-- Quitting during a generation stops its commands in the same way, within a second (decision D3 of 11-18), also when
-  Abort has just begun to stop them (F1 of the 1st audit of the port).
+- Quitting during a generation stops its commands in the same way, within a second, also when
+  Abort has just begun to stop them.
 No window is opened; the settings are not saved (the stub records the call). The commands run a waiting program that
 the test compiles under a name of its own, in its own folder: only its processes are looked for and stopped.
 """

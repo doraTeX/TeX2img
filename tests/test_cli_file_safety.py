@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix='tex2img-file-safety-') as tmp:
               f'output {output} is a link to the input source.pdf: replaced, the input kept', result)
 
     # A relative link to the input in another folder: the input is read, not a file of the same name in the
-    # working folder (F2 of the 1st audit). The link is copied as its target's contents.
+    # working folder. The link is copied as its target's contents.
     relative = root / 'relative'
     (relative / 'input').mkdir(parents=True)
     (relative / 'work').mkdir()

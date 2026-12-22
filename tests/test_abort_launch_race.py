@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Runs the real ControllerG.execCommand with the real Abort (abortCompilation, takeRunningCommand,
 exitCurrentThreadIfTaskKilled, stopTracking) on a stub, and aborts while the command is being prepared: when the command
-line is written to the output, and when the profile is read for the output's encoding (F1 of the 2nd audit of the
-TeXShop port). An Abort before the launch must keep the command from running; without an Abort, it runs.
+line is written to the output, and when the profile is read for the output's encoding.
+An Abort before the launch must keep the command from running; without an Abort, it runs.
 The command only creates a file in the test's own folder. No window is shown.
 """
 from pathlib import Path

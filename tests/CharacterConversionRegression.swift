@@ -1,7 +1,7 @@
 import AppKit
 
-// Checks the Unicode/\UTF/\CID and ajmacros conversions (TeXShop 5.60 beta-5 audit M-1–M-4, and TeX2img's own
-// crashes). Run through tests/test_character_conversion.py.
+// Checks the Unicode/\UTF/\CID and ajmacros conversions, and the inputs that
+// crashed them. Run through tests/test_character_conversion.py.
 
 func check(_ condition: Bool, _ message: String) {
     if !condition {
@@ -49,7 +49,7 @@ for separator in ["\u{2028}", "\u{2029}", "\u{0085}"] {
     check(output == "\\UTF{9AD9}" + "\(separator)x".stringByReplacingUnicodeCharactersWithUTF(), "no % before \(separator.unicodeScalars.first!.value): \(output)")
 }
 check("髙\r\nx".stringByReplacingUnicodeCharactersWithUTF() == "\\UTF{9AD9}%\r\nx", "% before CRLF")
-// ajmacros to Unicode: what TeX skips after a command word, no more (N4 of the 2026-11-17 audit).
+// ajmacros to Unicode: what TeX skips after a command word, no more.
 for (source, expected) in [("\\ajMasu\n\nNext", "〼\n\nNext"), ("\\ajMasu　です", "〼　です"), ("\\ajSunday", "\\ajSunday"),
                            ("\\ajMasu \n  です", "〼です"), ("\\ajMasu  x", "〼x"), ("\\ajMasu\r\n\r\nx", "〼\r\n\r\nx"),
                            ("\\ajMasu \n \nx", "〼\n \nx"), ("\\ajSun\\ajMasu", "☀〼")] {

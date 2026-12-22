@@ -335,7 +335,7 @@ do {
     NSApp.appearance = nil
 }
 
-// 7. Text being composed (marked text) when the switch or the theme changes (1st audit of the switch, F1): the coloring
+// 7. Text being composed (marked text) when the switch or the theme changes: the coloring
 // waits, and once the composed text is committed or cancelled the whole text is colored, lines out of view too.
 // Both views, on to off and off to on.
 do {

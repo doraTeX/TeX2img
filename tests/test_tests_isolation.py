@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that the tests touch only what they make themselves (F3 of the 1st audit of the TeXShop port):
+"""Checks that the tests touch only what they make themselves:
 
 - no test removes or changes a user defaults domain (`defaults delete|write|import`, `removePersistentDomain`), or
   uses a suite with a fixed name: settings are in memory (tests/MemoryDefaults.swift);
