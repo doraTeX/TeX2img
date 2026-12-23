@@ -328,6 +328,17 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Error] \(message): \(permission.settingsURL.absoluteString)\n")
     }
 
+    func showPasteError(_ failure: PasteFailure, appName: String) {
+        let reason: String
+        switch failure {
+        case .noDocument: reason = "No document is open in \(appName)."
+        case .notFrontmost: reason = "\(appName) did not come to the front."
+        case .notResponding: reason = "\(appName) is not responding."
+        case .other(let message): reason = message
+        }
+        UtilityC.printStdErr("tex2img: [Error] Could not paste the generated files into \(appName).\n\(reason)\n")
+    }
+
     func showIllustratorPlacementError(_ detail: String) {
         UtilityC.printStdErr("tex2img: [Error] Could not place the generated files in Adobe Illustrator.\n\(detail)\n")
     }

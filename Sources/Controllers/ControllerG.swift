@@ -175,6 +175,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
+    var automationRequestButtons: [NSButton] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var automationStatusReader: AutomationStatusReader?
@@ -843,6 +844,20 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
             }
             UtilityG.runPermissionPanel(message: message, information: information, settingsURL: permission.settingsURL)
+        }
+    }
+
+    func showPasteError(_ failure: PasteFailure, appName: String) {
+        performOnMainThread(waitUntilDone: false) {
+            let reason: String
+            switch failure {
+            case .noDocument: reason = String(format: NSLocalizedString("pasteErrorNoDocument", comment: ""), appName)
+            case .notFrontmost: reason = String(format: NSLocalizedString("pasteErrorNotFrontmost", comment: ""), appName)
+            case .notResponding: reason = String(format: NSLocalizedString("pasteErrorNotResponding", comment: ""), appName)
+            case .other(let message): reason = message
+            }
+            let message = String(format: NSLocalizedString("pasteErrorMsg", comment: ""), appName)
+            UtilityG.runErrorPanel(message: reason.isEmpty ? message : message + "\n\n" + reason)
         }
     }
 

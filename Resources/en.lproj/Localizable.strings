@@ -27,6 +27,10 @@
 "accessibilityPermissionErrorMsg" = "TeX2img is not allowed to send keystrokes to paste.";
 "accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility.";
 "illustratorPlacementErrorMsg" = "Could not place the generated files in Adobe Illustrator. Check that a document is open in Illustrator and that its current layer is not locked or hidden.";
+"pasteErrorMsg" = "Could not paste the generated files into %@.";
+"pasteErrorNoDocument" = "No document is open in %@.";
+"pasteErrorNotFrontmost" = "%@ did not come to the front.";
+"pasteErrorNotResponding" = "%@ is not responding.";
 "Open System Settings" = "Open System Settings";
 "notificationPermissionErrorMsg" = "TeX2img is not allowed to send notifications.";
 "notificationPermissionErrorInfo" = "Allow notifications from TeX2img in Notifications, or turn off “Send a notification” in the settings of TeX2img.";
@@ -106,6 +110,8 @@
 "Not Installed" = "Not installed";
 "Permission Allowed" = "Allowed";
 "Permission Not Allowed" = "Not allowed";
+"Permission Not Requested" = "Not set";
+"Request Permission…" = "Request Permission…";
 "Permission Not Checked" = "Not checked";
 "Permission Not Running" = "Not running";
 "Install CUI Confirmation" = "%@ will be installed. OK?";

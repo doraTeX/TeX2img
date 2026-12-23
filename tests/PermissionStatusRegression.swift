@@ -16,12 +16,13 @@ struct PermissionStatusRegression {
         check(PrivacyPermission.alternativesResult([-600, -600]) == -600, "none runs")
         check(PrivacyPermission.alternativesResult([0, -1743]) == -1743, "both run, one refused")
         check(PrivacyPermission.alternativesResult([-1744, -600]) == -1744, "not asked yet")
+        check(PrivacyPermission.alternativesResult([-1744, -1743]) == -1743, "one version refused, the other not asked yet")
         check(PrivacyPermission.alternativesResult([-50, -1743]) == -1743, "refused after an unknown answer")
         check(PrivacyPermission.alternativesResult([-50, -1744]) == -1744, "not asked after an unknown answer")
         check(PrivacyPermission.alternativesResult([0, -50]) == -50, "an unknown answer is not allowed")
         check(PrivacyPermission.automationStatus(0) == .allowed, "allowed")
         check(PrivacyPermission.automationStatus(-1743) == .notAllowed, "refused")
-        check(PrivacyPermission.automationStatus(-1744) == .notAllowed, "not asked yet")
+        check(PrivacyPermission.automationStatus(-1744) == .notRequested, "not asked yet")
         check(PrivacyPermission.automationStatus(-600) == .notRunning, "not running")
         check(PrivacyPermission.automationStatus(-50) == .unknown && PrivacyPermission.automationStatus(-1712) == .unknown, "another answer")
         check(PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult([-600, -600])) == .notRunning, "no version runs")
@@ -49,8 +50,8 @@ struct PermissionStatusRegression {
         })
         block(true); reader.read()
         check(shown == [0: .unknown, 1: .unknown, 2: .notRunning, 3: .unknown], "before the answers: \(shown)")
-        spin { shown[0] == .allowed && shown[3] == .notAllowed }
-        check(shown == [0: .allowed, 1: .unknown, 2: .notRunning, 3: .notAllowed], "one that does not answer holds the others: \(shown)")
+        spin { shown[0] == .allowed && shown[3] == .notRequested }
+        check(shown == [0: .allowed, 1: .unknown, 2: .notRunning, 3: .notRequested], "one that does not answer holds the others: \(shown)")
         check(count("c") == 0 && count("d1") == 0, "one that is not running is asked")
         set("a", -1743)
         for _ in 0..<3 { reader.read() }

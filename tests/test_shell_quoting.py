@@ -14,8 +14,7 @@ import Foundation
 let text = CommandLine.arguments[1]
 print(text.quotingWithDoubleQuotations())
 print(text.quotingForShell())
-print(AutoPasteScript.word([text]).components(separatedBy: "\n").first { $0.contains("POSIX file") }!)
-print(AutoPasteScript.powerPoint([text]).components(separatedBy: "\n").first { $0.contains("POSIX file") }!)
+print(AutoPasteScript.illustrator([text], ungroup: false).components(separatedBy: "\n").first { $0.hasPrefix("set placedFile to POSIX file ") }!)
 print("\u{00A5}\u{0301}".replacingYenWithBackslash() == "\\\u{0301}")
 '''
 
@@ -29,16 +28,15 @@ with tempfile.TemporaryDirectory(prefix='tex2img-quoting-') as tmp:
     subprocess.run(['xcrun', 'swiftc', *[str(ROOT / s) for s in sources], str(work / 'main.swift'), '-o', str(work / 'quote')],
                    check=True)
     lines = subprocess.run([str(work / 'quote'), ODD], capture_output=True, text=True, check=True).stdout.split('\n')
-    double, single, word, powerpoint, yen = lines[:5]
+    double, single, illustrator, yen = lines[:4]
     for name, word_text in (('double quotes', double), ('single quotes', single)):
         result = subprocess.run(['/bin/sh', '-c', 'printf %s ' + word_text], capture_output=True, text=True)
         if result.stdout != ODD:
             failures.append(f'{name}: the shell read {result.stdout!r}{result.stderr}')
-    for name, line in (('Word', word), ('PowerPoint', powerpoint)):
-        literal = re.search(r'\(POSIX file (.*)\) as Unicode text', line).group(1)
-        result = subprocess.run(['osascript', '-e', 'return ' + literal], capture_output=True, text=True)
-        if result.stdout[:-1] != ODD:
-            failures.append(f'{name} auto-paste: AppleScript read {result.stdout!r}{result.stderr}')
+    literal = re.search(r'POSIX file (.*)$', illustrator).group(1)
+    result = subprocess.run(['osascript', '-e', 'return ' + literal], capture_output=True, text=True)
+    if result.stdout[:-1] != ODD:
+        failures.append(f'placing in Illustrator: AppleScript read {result.stdout!r}{result.stderr}')
     if yen != 'true':
         failures.append('a yen sign that a combining mark follows is not replaced')
 
