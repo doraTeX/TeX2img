@@ -85,10 +85,10 @@ enum PrivacyPermission: Equatable {
     }
 }
 
-/// Reads the permission to control each application for the lamps of Settings. An application may never answer (Word that
-/// was not running, on macOS 27), so one that is not running is not asked, each of the others is asked on a thread of its
-/// own, and one that does not answer in time is not checked. The same process is not asked again until it answers; one
-/// opened anew is, and the answer to the older question is not used. Used on the main thread.
+/// Reads the permission to control each application for the lamps of Settings. An application may never answer, so one that
+/// is not running is not asked, each of the others is asked on a thread of its own, and one that does not answer in time is
+/// not checked. The same process is not asked again until it answers; one opened anew is, and the answer to the older
+/// question is not used. Used on the main thread.
 final class AutomationStatusReader {
     private struct Question: Equatable {
         let number: Int

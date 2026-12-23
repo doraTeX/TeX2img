@@ -376,13 +376,13 @@ check(!controller.accessibilityStatusView.isHidden && controller.accessibilitySt
 let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
 check(controller.automationStatusLamps.allSatisfy { $0.view.image != nil && !$0.text.stringValue.isEmpty }, "a lamp before the first answer")
 func answer(_ bundleID: String) -> Int32 {
-    // One that is not running may never answer.
-    guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else { return -600 }
-    var target = AEAddressDesc()
-    let data = Array(bundleID.utf8)
-    guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
-    defer { AEDisposeDesc(&target) }
-    return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+    PrivacyPermission.alternativesResult(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { application in
+        var target = AEAddressDesc()
+        var process = application.processIdentifier
+        guard AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &target) == noErr else { return -600 }
+        defer { AEDisposeDesc(&target) }
+        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+    })
 }
 let expectedLamps = PrivacyPermission.automationApplications.map { application -> String in
     switch PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(application.bundleIDs.map(answer))) {

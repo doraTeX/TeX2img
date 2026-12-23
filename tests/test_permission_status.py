@@ -44,6 +44,8 @@ def static_failures():
         ("show(AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
         ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)",
          "the permission is not read without asking"),
+        ("processes(bundleID: bundleID).map { automationPermission(process: $0, asksUser: asksUser) }", "the processes are not asked"),
+        ("AECreateDesc(DescType(typeKernelProcessID), &process,", "an application is asked by its bundle identifier, which Word never answers"),
         ("NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in\n"
          "            DispatchQueue.main.async { self?.updatePermissionStatus() }", "System Events is not asked when it has opened"),
         ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),

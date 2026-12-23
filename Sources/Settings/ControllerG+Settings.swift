@@ -515,11 +515,16 @@ extension ControllerG {
         }
     }
 
-    /// Whether TeX2img may control the application; only with asksUser may macOS ask the user.
+    /// Whether TeX2img may control the application; only with asksUser may macOS ask the user. Its processes are asked, not
+    /// its bundle identifier: asked by that, Word never answers on macOS 27 even while it runs.
     private static func automationPermission(bundleID: String, asksUser: Bool = false) -> Int32 {
+        PrivacyPermission.alternativesResult(processes(bundleID: bundleID).map { automationPermission(process: $0, asksUser: asksUser) })
+    }
+
+    private static func automationPermission(process: Int32, asksUser: Bool) -> Int32 {
         var target = AEAddressDesc()
-        let data = Array(bundleID.utf8)
-        guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
+        var process = process
+        guard AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &target) == noErr else { return -600 }
         defer { AEDisposeDesc(&target) }
         return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)
     }
