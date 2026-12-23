@@ -95,7 +95,8 @@ def static_failures():
     if ("keystrokesAllowed: { Self.keystrokesAllowed(to: appName) }" not in converter
             or "guard #available(macOS 27.3, *) else { return true }" not in converter
             or "return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary)" not in converter
-            or "NSAppleScript(source: AutoPasteScript.bundleIDScript(of: appName))" not in converter):
+            or "NSAppleScript(source: AutoPasteScript.bundleIDScript(of: appName))" not in converter
+            or "guard let bundleID = result?.stringValue else { return true }" not in converter):
         failures.append("pasting does not read whether keystrokes to the application are allowed")
     return failures
 
