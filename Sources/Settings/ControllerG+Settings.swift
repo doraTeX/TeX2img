@@ -504,7 +504,8 @@ extension ControllerG {
         // It answers when the user has.
         Thread.detachNewThread { [weak self] in
             // One that has quit while the user answered for another may never answer.
-            for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty {
+            for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty
+                && PrivacyPermission.automationStatus(Self.automationPermission(bundleID: bundleID)) == .notRequested {
                 _ = Self.automationPermission(bundleID: bundleID, asksUser: true)
             }
             DispatchQueue.main.async {

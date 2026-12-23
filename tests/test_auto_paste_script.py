@@ -22,13 +22,14 @@ default: AutoPasteScript.Step.allCases.forEach { print(AutoPasteScript.script(of
 '''
 
 def expected_paste(app):
-    """The scripts of the three steps: the document and the application in front are checked again just before the key."""
+    """The scripts of the steps: the document is checked again, then the application in front just before the key."""
     count = "if (count %s) is 0 then error number 9997" % ("presentations" if app == "Microsoft PowerPoint" else "documents")
     front = 'if not (frontmost of application "%s") then error number 9998' % app
     steps = [['tell application "System Events" to count processes'],
              ['tell application "%s"' % app, "activate", count, "end tell", "repeat 50 times",
               'if frontmost of application "%s" then exit repeat' % app, "delay 0.1", "end repeat", front],
-             ['tell application "%s"' % app, count, "end tell", front, 'tell application "System Events" to keystroke "v" using command down']]
+             ['tell application "%s"' % app, count, "end tell"],
+             [front, 'tell application "System Events" to keystroke "v" using command down']]
     return "".join(line + "\n" for lines in steps for line in ["with timeout of 7 seconds"] + lines + ["end timeout"])
 
 
@@ -45,20 +46,22 @@ func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Boo
 '''
 SEQUENCE_CASES = r'''
     sequence("ok") { _ in nil }
-    sequence("clipboard", ours: { $0 < 2 }) { _ in nil }
+    sequence("clipboard", ours: { $0 < 3 }) { _ in nil }
     sequence("expired", seconds: 0) { _ in nil }
-    sequence("slow", seconds: 2.2, slow: 0.7) { _ in nil }
+    sequence("slow", seconds: 2.9, slow: 0.7) { _ in nil }
     sequence("System Events") { $0 == 1 ? -1712 : nil }
     sequence("application") { $0 == 2 ? -1712 : nil }
+    sequence("System Events at the key") { $0 == 4 ? -1712 : nil }
     sequence("document closed") { $0 == 3 ? 9997 : nil }
     sequence("permission") { $0 == 1 ? -1743 : nil }
 '''
-SEQUENCE_EXPECTED = """ok: pasted 3 -
-clipboard: clipboardChanged 2 -
+SEQUENCE_EXPECTED = """ok: pasted 4 -
+clipboard: clipboardChanged 3 -
 expired: timedOut 0 -
-slow: timedOut 2 -
+slow: timedOut 3 -
 System Events: systemEventsNotResponding 1 info
 application: notResponding 2 info
+System Events at the key: systemEventsNotResponding 4 info
 document closed: noDocument 3 info
 permission: other("m") 1 info
 """

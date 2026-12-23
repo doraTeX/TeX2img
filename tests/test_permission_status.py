@@ -36,7 +36,8 @@ def static_failures():
          "                                                                    automationRequestButtons[index]], spacing: 6), indent: 1)",
          "no row with a lamp and a button for each application"),
         ("self.automationRequestButtons[index].isHidden = status != .notRequested", "the button does not follow the status"),
-        ("for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty {\n                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)",
+        ("for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty\n"
+         "                && PrivacyPermission.automationStatus(Self.automationPermission(bundleID: bundleID)) == .notRequested {\n                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)",
          "the button does not have macOS ask, or asks one that has quit"),
         ("private static func automationPermission(bundleID: String, asksUser: Bool = false) -> Int32 {", "reading the lamps may ask the user"),
         ("SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,", "no lamp on the row of sending keystrokes"),

@@ -44,13 +44,13 @@ enum AutoPasteScript {
             guard let errorInfo = execute(script(of: step, appName: appName, seconds: seconds)) else { continue }
             let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
                                        message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
-            return (failure == .notResponding && step == .askSystemEvents ? .systemEventsNotResponding : failure, errorInfo)
+            return (failure == .notResponding && (step == .askSystemEvents || step == .send) ? .systemEventsNotResponding : failure, errorInfo)
         }
         return nil
     }
 
     enum Step: CaseIterable {
-        case askSystemEvents, prepare, send
+        case askSystemEvents, prepare, checkDocument, send
     }
 
     /// Each command of the script waits for its answer for the seconds at the most.
@@ -65,9 +65,11 @@ enum AutoPasteScript {
         case .prepare:
             lines = ["tell \(application)", "activate", checkDocument, "end tell",
                      "repeat 50 times", "if frontmost of \(application) then exit repeat", "delay 0.1", "end repeat", checkFrontmost]
+        case .checkDocument:
+            lines = ["tell \(application)", checkDocument, "end tell"]
         case .send:
-            lines = ["tell \(application)", checkDocument, "end tell", checkFrontmost,
-                     "tell application \"System Events\" to keystroke \"v\" using command down"]
+            // Nothing here waits for the application: what paste checked before this step still holds.
+            lines = [checkFrontmost, "tell application \"System Events\" to keystroke \"v\" using command down"]
         }
         return script(["with timeout of \(seconds) seconds"] + lines + ["end timeout"])
     }
