@@ -33,7 +33,7 @@ def expected_paste(app):
     return "".join(line + "\n" for lines in steps for line in ["with timeout of 7 seconds"] + lines + ["end timeout"])
 
 
-# How paste ends: the failure, and how many scripts ran. Each case fails at one step.
+# How paste ends: the failure, how many scripts were compiled, and how many ran. Each case fails at one step.
 SEQUENCE = r'''
 func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Bool = { _ in true }, slow: Double = 0, compiling: Double = 0, _ error: @escaping (Int) -> Int?) {
     var ran = 0, compiled = 0
@@ -44,7 +44,7 @@ func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Boo
         return error(ran).map { [NSAppleScript.errorNumber: $0, NSAppleScript.errorMessage: "m"] as NSDictionary }
       }
     })
-    print("\(name): \(end.map { "\($0.failure)" } ?? "pasted") \(ran) \(end?.errorInfo == nil ? "-" : "info")")
+    print("\(name): \(end.map { "\($0.failure)" } ?? "pasted") \(compiled) \(ran) \(end?.errorInfo == nil ? "-" : "info")")
 }
 '''
 SEQUENCE_CASES = r'''
@@ -52,23 +52,23 @@ SEQUENCE_CASES = r'''
     sequence("clipboard", ours: { $0 < 4 }) { _ in nil }
     sequence("expired", seconds: 0) { _ in nil }
     sequence("slow", seconds: 2.9, slow: 0.7) { _ in nil }
-    sequence("slow compiling", seconds: 1.1, compiling: 1.2) { _ in nil }
+    sequence("slow compiling", seconds: 1.9, compiling: 2) { _ in nil }
     sequence("System Events") { $0 == 1 ? -1712 : nil }
     sequence("application") { $0 == 2 ? -1712 : nil }
     sequence("System Events at the key") { $0 == 4 ? -1712 : nil }
     sequence("document closed") { $0 == 3 ? 9997 : nil }
     sequence("permission") { $0 == 1 ? -1743 : nil }
 '''
-SEQUENCE_EXPECTED = """ok: pasted 4 -
-clipboard: clipboardChanged 3 -
-expired: timedOut 0 -
-slow: timedOut 3 -
-slow compiling: timedOut 0 -
-System Events: systemEventsNotResponding 1 info
-application: notResponding 2 info
-System Events at the key: systemEventsNotResponding 4 info
-document closed: noDocument 3 info
-permission: other("m") 1 info
+SEQUENCE_EXPECTED = """ok: pasted 4 4 -
+clipboard: clipboardChanged 4 3 -
+expired: timedOut 0 0 -
+slow: timedOut 3 3 -
+slow compiling: timedOut 1 0 -
+System Events: systemEventsNotResponding 1 1 info
+application: notResponding 2 2 info
+System Events at the key: systemEventsNotResponding 4 4 info
+document closed: noDocument 3 3 info
+permission: other("m") 1 1 info
 """
 
 
