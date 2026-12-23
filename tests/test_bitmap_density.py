@@ -117,6 +117,10 @@ with tempfile.TemporaryDirectory(prefix='tex2img-density-') as tmp:
             with Image.open(root / f'{factor}-{"".join(edge)}.{extension}') as image:
                 alpha = image.convert('RGBA').getchannel('A').getextrema()
             check(alpha == (255, 255), f'scale factor {factor}: {extension} {" ".join(edge)} is opaque', alpha)
+        # With a part of a pixel at the edge, the colors are converted to sRGB, on every screen.
+        for background in ('--transparent', '--no-transparent'):
+            with Image.open(root / f'{factor}---resolution6--margins1--unitbp{background}.png') as image:
+                check('srgb' in image.info, f'scale factor {factor}: a size that is not whole pixels is in sRGB ({background})', sorted(image.info))
 
 print(f'{failures} failures' if failures else 'All bitmap density checks passed.')
 sys.exit(1 if failures else 0)
