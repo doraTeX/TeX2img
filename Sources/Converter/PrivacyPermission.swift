@@ -63,11 +63,27 @@ enum PrivacyPermission: Equatable {
         ("System Events", [systemEventsBundleID]),
     ]
 
-    /// The result of AEDeterminePermissionToAutomateTarget for an application that has several identifiers: that of the
+    /// The versions of the application that its name in a script may open: those that run, or else those installed. All of
+    /// them when none is installed, so that the permission for another application is not taken for one for this.
+    static func bundleIDs(of appName: String, isRunning: (String) -> Bool, isInstalled: (String) -> Bool) -> [String] {
+        let all = automationApplications.first { $0.name == appName }?.bundleIDs ?? []
+        let running = all.filter(isRunning)
+        let candidates = running.isEmpty ? all.filter(isInstalled) : running
+        return candidates.isEmpty ? all : candidates
+    }
+
+    /// The result of AEDeterminePermissionToAutomateTarget for an application of which several may run: that of the
     /// ones running (procNotFound when none runs); one that macOS can still ask the user about wins, then one refused, then one that is not known.
     static func alternativesResult(_ results: [Int32]) -> Int32 {
         let running = results.filter { $0 != -600 }
         return running.first { $0 == -1744 } ?? running.first { $0 == -1743 } ?? running.first { $0 != 0 } ?? running.first ?? -600
+    }
+
+    /// The process as the target of AEDeterminePermissionToAutomateTarget, to be disposed of.
+    static func address(of process: Int32) -> AEAddressDesc? {
+        var address = AEAddressDesc()
+        var process = process
+        return AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &address) == noErr ? address : nil
     }
 
     /// The status of Automation for the result of AEDeterminePermissionToAutomateTarget for an application.
@@ -85,35 +101,31 @@ enum PrivacyPermission: Equatable {
     }
 }
 
-/// Reads the permission to control each application for the lamps of Settings. An application may never answer (Word that
-/// was not running, on macOS 27), so one that is not running is not asked, each of the others is asked on a thread of its
-/// own, and one that does not answer in time is not checked. The same process is not asked again until it answers; one
-/// opened anew is, and the answer to the older question is not used. Used on the main thread.
+/// Reads the permission to control each application for the lamps of Settings. A process may never answer, so each is asked
+/// on a thread of its own, and one that does not answer in time is not known; the others show theirs. A process is not
+/// asked again until it answers. Used on the main thread.
 final class AutomationStatusReader {
-    private struct Question: Equatable {
-        let number: Int
-        let processes: Set<Int32>
-    }
-
-    /// The result of an application that has not answered.
+    /// The result of a process that has not answered.
     private static let notAnswered: Int32 = 1
 
     private let applications: [[String]]
     private let processes: (String) -> [Int32]
-    private let ask: (String) -> Int32
+    private let ask: (Int32) -> Int32
     private let patience: TimeInterval
     private let show: (Int, PermissionStatus) -> Void
     // By bundle identifier.
-    private var results: [String: Int32] = [:]
-    private var questions: [String: Question] = [:]
-    private var askAgain: Set<String> = []
+    private var running: [String: [Int32]] = [:]
+    // By process.
+    private var results: [Int32: Int32] = [:]
+    private var questions: [Int32: Int] = [:]
+    private var askAgain: Set<Int32> = []
     private var lastNumber = 0
     private var shown: [Int: PermissionStatus] = [:]
 
     /// applications: the bundle identifiers of each lamp; processes: the process identifiers of those that run; ask: the
     /// result of AEDeterminePermissionToAutomateTarget, called on other threads; patience: how long a lamp keeps its last
     /// status without an answer; show: the lamp of the application at an index, called on the main thread.
-    init(applications: [[String]], processes: @escaping (String) -> [Int32], ask: @escaping (String) -> Int32,
+    init(applications: [[String]], processes: @escaping (String) -> [Int32], ask: @escaping (Int32) -> Int32,
          patience: TimeInterval = 3, show: @escaping (Int, PermissionStatus) -> Void) {
         self.applications = applications
         self.processes = processes
@@ -127,60 +139,70 @@ final class AutomationStatusReader {
         showChanges()
     }
 
+    /// The processes of the application at the index that macOS has not asked the user about yet.
+    func notRequestedProcesses(at index: Int) -> [Int32] {
+        applications[index].flatMap { bundleID in processes(bundleID).filter { running[bundleID]?.contains($0) == true && results[$0] == -1744 } }
+    }
+
     private func read(_ bundleID: String) {
-        let running = Set(processes(bundleID))
-        if let question = questions[bundleID] {
-            // The list of the running applications may be empty for a moment: the question is kept for the same process.
-            if running.isEmpty {
-                results[bundleID] = -600
-                return
+        update(bundleID)
+        for process in running[bundleID] ?? [] {
+            if questions[process] == nil {
+                question(process, of: bundleID)
+            } else {
+                askAgain.insert(process)
             }
-            if question.processes == running {
-                askAgain.insert(bundleID)
-                if results[bundleID] == -600 { results[bundleID] = Self.notAnswered }
-                return
-            }
-            questions[bundleID] = nil
-            askAgain.remove(bundleID)
-            results[bundleID] = Self.notAnswered
         }
-        guard !running.isEmpty else {
-            results[bundleID] = -600
-            return
+    }
+
+    /// Takes the processes that run now, and forgets the results of those that quit. Returns the ones that are new.
+    @discardableResult
+    private func update(_ bundleID: String) -> [Int32] {
+        let before = running[bundleID] ?? [], now = processes(bundleID)
+        for process in before where !now.contains(process) {
+            results[process] = nil
         }
-        if results[bundleID] == nil || results[bundleID] == -600 {
-            results[bundleID] = Self.notAnswered
-        }
+        running[bundleID] = now
+        return now.filter { !before.contains($0) }
+    }
+
+    private func question(_ process: Int32, of bundleID: String) {
         lastNumber += 1
-        let question = Question(number: lastNumber, processes: running)
-        questions[bundleID] = question
+        let number = lastNumber
+        questions[process] = number
         let ask = ask
         Thread.detachNewThread { [weak self] in
-            let result = ask(bundleID)
-            DispatchQueue.main.async { self?.answered(bundleID, question, result) }
+            let result = ask(process)
+            DispatchQueue.main.async { self?.answered(process, of: bundleID, result) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in
-            guard let self, self.questions[bundleID] == question, self.results[bundleID] != -600 else { return }
-            self.results[bundleID] = Self.notAnswered
+            guard let self, self.questions[process] == number else { return }
+            self.results[process] = nil
             self.showChanges()
         }
     }
 
-    private func answered(_ bundleID: String, _ question: Question, _ result: Int32) {
-        guard questions[bundleID] == question else { return }
-        questions[bundleID] = nil
+    private func answered(_ process: Int32, of bundleID: String, _ result: Int32) {
+        questions[process] = nil
+        for new in update(bundleID) where new != process && questions[new] == nil {
+            question(new, of: bundleID)
+        }
         // What changed meanwhile may have changed the answer.
-        if askAgain.remove(bundleID) != nil || Set(processes(bundleID)) != question.processes {
-            read(bundleID)
-        } else {
-            results[bundleID] = result
+        let again = askAgain.remove(process) != nil
+        if running[bundleID]?.contains(process) == true {
+            if again {
+                question(process, of: bundleID)
+            } else {
+                results[process] = result
+            }
         }
         showChanges()
     }
 
     private func showChanges() {
         for (index, bundleIDs) in applications.enumerated() {
-            let status = PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(bundleIDs.map { results[$0] ?? Self.notAnswered }))
+            let answers = bundleIDs.flatMap { running[$0] ?? [] }.map { results[$0] ?? Self.notAnswered }
+            let status = PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(answers))
             if shown[index] != status {
                 shown[index] = status
                 show(index, status)

@@ -95,8 +95,10 @@ final class ControllerG: NSObject {
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
     var automationRequestButtons: [NSButton] = []
+    var automationRequests: Set<Int32> = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
+    var accessibilityRequestButton: NSButton!
     var automationStatusReader: AutomationStatusReader?
     var themeChanges = 0
 
@@ -109,6 +111,7 @@ final class ControllerG: NSObject {
     @objc func openTempDir(_ sender: Any) {}
     @objc func openSystemPreferencePane(_ sender: Any) {}
     @objc func openAccessibilityPreferencePane(_ sender: Any) {}
+    func showPermissionError(_ permission: PrivacyPermission, appName: String?) {}
     @objc func showFontPanelOfSource(_ sender: Any) {}
     @objc func restoreDefaultSourceFont(_ sender: Any) {}
     @objc func tabWidthStepperPressed(_ sender: Any) {}
@@ -371,18 +374,28 @@ func spinUntil(seconds: TimeInterval = 5, _ done: () -> Bool) {
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
 check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
       && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
+check(controller.accessibilityRequestButton.isHidden == (controller.accessibilityStatusTextField.stringValue == NSLocalizedString("Permission Allowed", comment: "")),
+      "the button that requests sending keystrokes is shown only without the permission")
 // Each lamp says it is not checked until the first answer, then what the application answered: what the test is told
 // when it asks macOS the same, without asking the user.
 let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
 check(controller.automationStatusLamps.allSatisfy { $0.view.image != nil && !$0.text.stringValue.isEmpty }, "a lamp before the first answer")
 func answer(_ bundleID: String) -> Int32 {
-    // One that is not running may never answer.
-    guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else { return -600 }
-    var target = AEAddressDesc()
-    let data = Array(bundleID.utf8)
-    guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
-    defer { AEDisposeDesc(&target) }
-    return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+    PrivacyPermission.alternativesResult(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { application in
+        // One that does not answer in time is not known, as in the lamps.
+        let answered = DispatchSemaphore(value: 0)
+        var result: Int32 = -50
+        let process = application.processIdentifier
+        Thread.detachNewThread {
+            if var target = PrivacyPermission.address(of: process) {
+                let answer = AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+                result = answer
+                AEDisposeDesc(&target)
+            }
+            answered.signal()
+        }
+        return answered.wait(timeout: .now() + 3) == .success ? result : -50
+    })
 }
 let expectedLamps = PrivacyPermission.automationApplications.map { application -> String in
     switch PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(application.bundleIDs.map(answer))) {

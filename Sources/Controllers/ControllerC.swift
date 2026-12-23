@@ -323,7 +323,11 @@ class ControllerC: NSObject, OutputController {
         case .automation:
             message = "tex2img is not allowed to control \(appName ?? "other applications").\nAllow it in Automation"
         case .accessibility:
-            message = "tex2img is not allowed to send keystrokes.\nAllow it in Accessibility"
+            if #available(macOS 27.3, *) {
+                message = "tex2img is not allowed to send keystrokes.\nAllow it in System & App Protection Override"
+            } else {
+                message = "tex2img is not allowed to send keystrokes.\nAllow it in Accessibility"
+            }
         }
         UtilityC.printStdErr("tex2img: [Error] \(message): \(permission.settingsURL.absoluteString)\n")
     }

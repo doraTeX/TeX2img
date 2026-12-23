@@ -29,12 +29,16 @@ enum AutoPasteScript {
     /// The error numbers of the script of pasting: no document is open; the application did not come to the front.
     static let noDocumentErrorNumber = 9997
     static let notFrontmostErrorNumber = 9998
+    /// The error number of System Events when keystrokes are not allowed.
+    static let keystrokesNotAllowedErrorNumber = 1002
 
     /// Pastes the clipboard into the document of the application, and returns why it failed, with the error of the script
     /// if there is one. The keystroke goes to whichever application is in front, so everything that may wait (macOS asking
     /// the user to allow System Events, the application opening and coming to the front) is done before, and the document,
     /// the application in front and the clipboard are checked again just before it. Nothing is sent after the deadline.
-    static func paste(into appName: String, until deadline: Date, clipboardIsOurs: () -> Bool,
+    /// keystrokesAllowed is asked when the application is in front: a keystroke that macOS asks the user about is lost
+    /// without an error, even when the user allows it.
+    static func paste(into appName: String, until deadline: Date, clipboardIsOurs: () -> Bool, keystrokesAllowed: () -> Bool,
                       compile: (String) -> () -> NSDictionary?) -> (failure: PasteFailure, errorInfo: NSDictionary?)? {
         for step in Step.allCases {
             // with timeout takes whole seconds.
@@ -42,14 +46,21 @@ enum AutoPasteScript {
             guard seconds > 0 else { return (.timedOut, nil) }
             // Compiled before the checks, as that takes time too.
             let run = compile(script(of: step, appName: appName, seconds: seconds))
+            let allowed = step != .send || keystrokesAllowed()
             guard deadline.timeIntervalSinceNow > 0 else { return (.timedOut, nil) }
             guard clipboardIsOurs() else { return (.clipboardChanged, nil) }
+            guard allowed else { return (.other(""), [NSAppleScript.errorNumber: keystrokesNotAllowedErrorNumber]) }
             guard let errorInfo = run() else { continue }
             let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
                                        message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
             return (failure == .notResponding && (step == .askSystemEvents || step == .send) ? .systemEventsNotResponding : failure, errorInfo)
         }
         return nil
+    }
+
+    /// The bundle identifier of the application that the name in the scripts opens, of which several versions may be installed.
+    static func bundleIDScript(of appName: String) -> String {
+        "id of application \(appName.quotingForAppleScript())"
     }
 
     enum Step: CaseIterable {
