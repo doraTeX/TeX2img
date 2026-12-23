@@ -60,6 +60,10 @@ SEQUENCE_CASES = r'''
     sequence("permission") { $0 == 1 ? -1743 : nil }
     sequence("keystrokes", allowed: { _ in false }) { _ in nil }
     sequence("keystrokes allowed once in front", allowed: { $0 == 3 }) { _ in nil }
+    sequence("deadline passed while asking", seconds: 1.9, allowed: { _ in Thread.sleep(forTimeInterval: 2); return true }) { _ in nil }
+    sequence("refused after the deadline", seconds: 1.9, allowed: { _ in Thread.sleep(forTimeInterval: 2); return false }) { _ in nil }
+    sequence("refused with another clipboard", ours: { $0 < 4 }, allowed: { _ in false }) { _ in nil }
+    print(AutoPasteScript.bundleIDScript(of: "Pages"))
     print(PrivacyPermission(appleScriptErrorNumber: AutoPasteScript.keystrokesNotAllowedErrorNumber) == .accessibility)
 '''
 SEQUENCE_EXPECTED = """ok: pasted 4 4 -
@@ -74,6 +78,10 @@ document closed: noDocument 3 3 info
 permission: other("m") 1 1 info
 keystrokes: other("") 4 3 info
 keystrokes allowed once in front: pasted 4 4 -
+deadline passed while asking: timedOut 4 3 -
+refused after the deadline: timedOut 4 3 -
+refused with another clipboard: clipboardChanged 4 3 -
+id of application "Pages"
 true
 """
 

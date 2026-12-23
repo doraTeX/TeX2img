@@ -2296,11 +2296,11 @@ class Converter: NSObject {
     /// application; earlier versions fail with an error when it is not allowed.
     private static func keystrokesAllowed(to appName: String) -> Bool {
         guard #available(macOS 27.3, *) else { return true }
-        let targets = PrivacyPermission.keystrokeTargets(
-            of: appName, frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-            isRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty },
-            isInstalled: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
-        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: targets] as CFDictionary)
+        var errorInfo: NSDictionary?
+        let result: NSAppleEventDescriptor? = NSAppleScript(source: AutoPasteScript.bundleIDScript(of: appName))?.executeAndReturnError(&errorInfo)
+        // Without it, the script of pasting fails by itself.
+        guard let bundleID = result?.stringValue else { return true }
+        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary)
     }
 
     /// Pastes the files that this conversion copied to the clipboard.

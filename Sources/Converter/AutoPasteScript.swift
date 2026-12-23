@@ -46,17 +46,21 @@ enum AutoPasteScript {
             guard seconds > 0 else { return (.timedOut, nil) }
             // Compiled before the checks, as that takes time too.
             let run = compile(script(of: step, appName: appName, seconds: seconds))
+            let allowed = step != .send || keystrokesAllowed()
             guard deadline.timeIntervalSinceNow > 0 else { return (.timedOut, nil) }
-            if step == .send && !keystrokesAllowed() {
-                return (.other(""), [NSAppleScript.errorNumber: keystrokesNotAllowedErrorNumber])
-            }
             guard clipboardIsOurs() else { return (.clipboardChanged, nil) }
+            guard allowed else { return (.other(""), [NSAppleScript.errorNumber: keystrokesNotAllowedErrorNumber]) }
             guard let errorInfo = run() else { continue }
             let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
                                        message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
             return (failure == .notResponding && (step == .askSystemEvents || step == .send) ? .systemEventsNotResponding : failure, errorInfo)
         }
         return nil
+    }
+
+    /// The bundle identifier of the application that the name in the scripts opens, of which several versions may be installed.
+    static func bundleIDScript(of appName: String) -> String {
+        "id of application \(appName.quotingForAppleScript())"
     }
 
     enum Step: CaseIterable {

@@ -84,12 +84,18 @@ def static_failures():
         for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Requested", "Permission Not Checked", "Permission Not Running"), words):
             if f'"{key}" = "{word}";' not in strings:
                 failures.append(f"{lang}: {key}")
+    for lang, words in [("en", ("System & App Protection Override", "click +", "Recently Requested", "Always")),
+                        ("ja", ("「システムとアプリの保護の上書き」", "「＋」", "「最近の要求」", "「常に許可」"))]:
+        strings = (ROOT / f"Resources/{lang}.lproj/Localizable.strings").read_text()
+        line = next(line for line in strings.splitlines() if line.startswith('"accessibilityPermissionErrorInfoAdd"'))
+        failures += [f"{lang}: the panel does not name {word}" for word in words if word not in line]
     converter = (ROOT / "Sources/Converter/Converter.swift").read_text()
     if "missing.permission == .accessibility ? destination : missing.appName" not in converter or "Self.showsPermissionError(errorInfo, controller, pastingInto: appName)" not in converter:
         failures.append("the failure of pasting does not name the application pasted into")
     if ("keystrokesAllowed: { Self.keystrokesAllowed(to: appName) }" not in converter
             or "guard #available(macOS 27.3, *) else { return true }" not in converter
-            or "return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: targets] as CFDictionary)" not in converter):
+            or "return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary)" not in converter
+            or "NSAppleScript(source: AutoPasteScript.bundleIDScript(of: appName))" not in converter):
         failures.append("pasting does not read whether keystrokes to the application are allowed")
     return failures
 
@@ -124,8 +130,6 @@ def main():
             "one that opened meanwhile is not asked": (" where new != process && questions[new] == nil {", " where new != process && questions[new] == nil && false {"),
             "the request is for one that quit": ("bundleID in processes(bundleID).filter", "bundleID in (running[bundleID] ?? []).filter"),
             "another application allowed decides": ("return candidates.isEmpty ? all : candidates", "return candidates"),
-            "the version in front does not decide": ("$0.bundleIDs.contains(frontmost) }) { return [frontmost] }", "$0.bundleIDs.contains(frontmost) }) {}"),
-            "any application in front decides": ("contains(where: { $0.name == appName && $0", "contains(where: { $0"),
             "the target is not whole": ("MemoryLayout.size(ofValue: process), &address)", "MemoryLayout.size(ofValue: process) - 1, &address)"),
             "the last status is left without an answer": ("            self.results[process] = nil\n", ""),
             "one that has not answered is left out": (".map { results[$0] ?? Self.notAnswered }", ".compactMap { results[$0] }"),
