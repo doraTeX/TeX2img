@@ -1435,20 +1435,25 @@ class Converter: NSObject {
         return true
     }
 
-    private func embedTeXSource(_ texFilePath: String, intoFile filePath: String) {
+    /// Keeps the source in the output: in an annotation of the first page of a PDF, and in an extended attribute of
+    /// any file. False when the PDF cannot be written with the annotation (the error has been shown).
+    private func embedTeXSource(_ texFilePath: String, intoFile filePath: String) -> Bool {
         guard embedSource,
-              fileManager.isRegularFile(atPath: texFilePath) else { return }
+              fileManager.isRegularFile(atPath: texFilePath) else { return true }
 
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: texFilePath)) else { return }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: texFilePath)) else { return true }
 
         var detectedEncoding: UInt = 0
         guard let contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding,
-            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: sourceEncoding)) else { return }
+            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: sourceEncoding)) else { return true }
 
         let extension_ = filePath.pathExtension.lowercased()
         if extension_ == "pdf" {
             guard let doc = PDFDocument(filePath: filePath),
-                  let page = doc.page(at: 0) else { return }
+                  let page = doc.page(at: 0) else {
+                controller?.showFileGenerationError(filePath)
+                return false
+            }
 
             let annotation = PDFAnnotation(bounds: .zero, forType: .text, withProperties: nil)
             annotation.shouldDisplay = false
@@ -1456,7 +1461,13 @@ class Converter: NSObject {
             annotation.contents = AnnotationHeader + contents
 
             page.addAnnotation(annotation)
-            doc.write(to: URL(fileURLWithPath: filePath))
+            // PDFDocument.write(to:) goes through a file named after the output in the temporary folder that all
+            // processes share: two conversions to files of the same name lost the annotation, or got the other's source.
+            guard let pdfData = doc.dataRepresentation(),
+                  (try? pdfData.write(to: URL(fileURLWithPath: filePath), options: .atomic)) != nil else {
+                controller?.showFileGenerationError(filePath)
+                return false
+            }
         }
 
         // withCStringの外へポインタを持ち出すと、原稿の拡張属性保存に失敗する。
@@ -1465,6 +1476,7 @@ class Converter: NSObject {
                 setxattr(target, eaKey, val, strlen(val), 0, 0)
             }
         }
+        return true
     }
 
     private func fileModificationDate(atPath filePath: String) -> Date? {
@@ -2179,9 +2191,7 @@ class Converter: NSObject {
                     if !success { return false }
                 }
 
-                if success {
-                    embedTeXSource(texFilePath, intoFile: outputFilePath)
-                }
+                if success && !embedTeXSource(texFilePath, intoFile: outputFilePath) { return false }
 
                 if copyToClipboard {
                     copyFilePathsToPasteboard([outputFilePath])
@@ -2202,11 +2212,7 @@ class Converter: NSObject {
                         success = copyTarget(from: origPath, toPath: destPath)
                     }
 
-                    if success {
-                        embedTeXSource(texFilePath, intoFile: destPath)
-                    } else {
-                        return false
-                    }
+                    if !success || !embedTeXSource(texFilePath, intoFile: destPath) { return false }
                 }
             }
 
