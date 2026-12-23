@@ -95,6 +95,7 @@ final class ControllerG: NSObject {
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
     var automationRequestButtons: [NSButton] = []
+    var automationRequests: Set<Int32> = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var accessibilityRequestButton: NSButton!
@@ -381,11 +382,19 @@ let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
 check(controller.automationStatusLamps.allSatisfy { $0.view.image != nil && !$0.text.stringValue.isEmpty }, "a lamp before the first answer")
 func answer(_ bundleID: String) -> Int32 {
     PrivacyPermission.alternativesResult(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { application in
-        var target = AEAddressDesc()
-        var process = application.processIdentifier
-        guard AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &target) == noErr else { return -600 }
-        defer { AEDisposeDesc(&target) }
-        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+        // One that does not answer in time is not known, as in the lamps.
+        let answered = DispatchSemaphore(value: 0)
+        var result: Int32 = -50
+        let process = application.processIdentifier
+        Thread.detachNewThread {
+            if var target = PrivacyPermission.address(of: process) {
+                let answer = AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+                result = answer
+                AEDisposeDesc(&target)
+            }
+            answered.signal()
+        }
+        return answered.wait(timeout: .now() + 3) == .success ? result : -50
     })
 }
 let expectedLamps = PrivacyPermission.automationApplications.map { application -> String in

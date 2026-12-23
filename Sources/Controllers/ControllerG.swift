@@ -176,6 +176,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
     var automationRequestButtons: [NSButton] = []
+    /// The processes that macOS is asking the user about.
+    var automationRequests: Set<Int32> = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var accessibilityRequestButton: NSButton!
@@ -832,17 +834,17 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 information = NSLocalizedString("automationPermissionErrorInfo", comment: "")
             case .accessibility:
                 message = NSLocalizedString("accessibilityPermissionErrorMsg", comment: "")
-                // macOS lists TeX2img on the page only after it has asked for the permission.
+                // macOS 27.3 names TeX2img in the menu of + only after it has asked for the permission.
                 if #available(macOS 27.3, *) {
                     information = NSLocalizedString("accessibilityPermissionErrorInfoAdd", comment: "")
                     UtilityG.runPermissionPanel(message: message, information: information) {
-                        Self.requestAccessibility()
+                        self.requestAccessibility()
                         NSWorkspace.shared.open(permission.settingsURL)
                     }
                 } else {
                     information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
                     UtilityG.runPermissionPanel(message: message, information: information, button: NSLocalizedString("Request Permission…", comment: "")) {
-                        Self.requestAccessibility()
+                        self.requestAccessibility()
                     }
                 }
                 return

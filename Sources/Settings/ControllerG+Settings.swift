@@ -504,24 +504,19 @@ extension ControllerG {
 
     /// Has macOS ask the user to allow TeX2img to control the application of the row.
     @objc func requestAutomationPermission(_ sender: NSButton) {
-        guard let processes = automationStatusReader?.notRequestedProcesses(at: sender.tag), !processes.isEmpty else {
-            updatePermissionStatus()
-            return
-        }
-        sender.isEnabled = false
-        let answers = DispatchGroup()
-        for process in processes {
-            answers.enter()
-            // It answers when the user has.
-            Thread.detachNewThread {
-                _ = Self.automationPermission(process: process, asksUser: true)
-                answers.leave()
+        for process in automationStatusReader?.notRequestedProcesses(at: sender.tag) ?? [] where automationRequests.insert(process).inserted {
+            // It answers when the user has. Asked first without the user, as the permission may have changed since it was read.
+            Thread.detachNewThread { [weak self] in
+                if Self.automationPermission(process: process, asksUser: false) == -1744 {
+                    _ = Self.automationPermission(process: process, asksUser: true)
+                }
+                DispatchQueue.main.async {
+                    self?.automationRequests.remove(process)
+                    self?.updatePermissionStatus()
+                }
             }
         }
-        answers.notify(queue: .main) { [weak self] in
-            sender.isEnabled = true
-            self?.updatePermissionStatus()
-        }
+        updatePermissionStatus()
     }
 
     /// Has macOS ask the user to allow TeX2img to send keystrokes. macOS 27.3 and later show nothing, and list TeX2img in
@@ -530,22 +525,34 @@ extension ControllerG {
         if #available(macOS 27.3, *) {
             showPermissionError(.accessibility, appName: nil)
         } else {
-            Self.requestAccessibility()
+            requestAccessibility()
         }
     }
 
-    static func requestAccessibility() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    func requestAccessibility() {
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        if #available(macOS 27.3, *), !pasteDestinationBundleIDs.isEmpty {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = pasteDestinationBundleIDs
+        }
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    /// The application that TeX2img pastes into: the versions that run, or else those installed, as its name may open any.
+    private var pasteDestinationBundleIDs: [String] {
+        guard let destination = autoPasteDestinationPopUpButton?.selectedTag(),
+              PrivacyPermission.automationApplications.indices.contains(destination - 1) else { return [] }
+        let bundleIDs = PrivacyPermission.automationApplications[destination - 1].bundleIDs
+        let running = bundleIDs.filter { !Self.processes(bundleID: $0).isEmpty }
+        return running.isEmpty ? bundleIDs.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil } : running
     }
 
     /// Whether TeX2img may send keystrokes to the application that it pastes into: macOS 27.3 and later allow it for each.
     private var accessibilityStatus: PermissionStatus {
-        if #available(macOS 27.3, *), let destination = autoPasteDestinationPopUpButton?.selectedTag(),
-           PrivacyPermission.automationApplications.indices.contains(destination - 1) {
-            let allowed = PrivacyPermission.automationApplications[destination - 1].bundleIDs.contains {
+        let bundleIDs = pasteDestinationBundleIDs
+        if #available(macOS 27.3, *), !bundleIDs.isEmpty {
+            return bundleIDs.allSatisfy {
                 AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: $0] as CFDictionary)
-            }
-            return allowed ? .allowed : .notAllowed
+            } ? .allowed : .notAllowed
         }
         return AXIsProcessTrusted() ? .allowed : .notAllowed
     }
@@ -553,9 +560,7 @@ extension ControllerG {
     /// Whether TeX2img may control the application; only with asksUser may macOS ask the user. The process is asked, not
     /// the bundle identifier: asked by that, Word never answers on macOS 27 even while it runs.
     private static func automationPermission(process: Int32, asksUser: Bool) -> Int32 {
-        var target = AEAddressDesc()
-        var process = process
-        guard AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &target) == noErr else { return -600 }
+        guard var target = PrivacyPermission.address(of: process) else { return -600 }
         defer { AEDisposeDesc(&target) }
         return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)
     }

@@ -5,6 +5,7 @@ control, gray while it is not running (macOS cannot tell then); System Events, w
 background to be asked while Settings is shown, and the others are not opened. Runs
 tests/PermissionStatusRegression.swift with the product's PrivacyPermission.swift and reads how Settings uses it.
 --mutations changes key parts and the test must fail."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
@@ -23,7 +24,7 @@ def run(source):
         build = subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(ROOT / "tests/PermissionStatusRegression.swift"),
                                 str(path / "PrivacyPermission.swift"), "-o", str(path / "test")], capture_output=True, text=True)
         if build.returncode:
-            return subprocess.CompletedProcess(build.args, 1, build.stdout, build.stderr)
+            raise RuntimeError(build.stderr)
         return subprocess.run([str(path / "test")], capture_output=True, text=True, timeout=60, cwd=directory,
                               env={"TMPDIR": directory, "PATH": "/usr/bin:/bin"})
 
@@ -36,17 +37,19 @@ def static_failures():
          "                                                                    automationRequestButtons[index]], spacing: 6), indent: 1)",
          "no row with a lamp and a button for each application"),
         ("self.automationRequestButtons[index].isHidden = status != .notRequested", "the button does not follow the status"),
-        ("let processes = automationStatusReader?.notRequestedProcesses(at: sender.tag), !processes.isEmpty", "the button asks for others than those macOS has not asked about"),
-        ("_ = Self.automationPermission(process: process, asksUser: true)", "the button does not have macOS ask"),
+        ("for process in automationStatusReader?.notRequestedProcesses(at: sender.tag) ?? [] where automationRequests.insert(process).inserted {", "the button asks for others than those macOS has not asked about, or twice"),
+        ("if Self.automationPermission(process: process, asksUser: false) == -1744 {\n                    _ = Self.automationPermission(process: process, asksUser: true)", "the button does not have macOS ask"),
+        ("if #available(macOS 27.3, *) {\n            showPermissionError(.accessibility, appName: nil)\n        } else {\n            requestAccessibility()", "the button of sending keystrokes does not follow the version of macOS"),
+        ("return bundleIDs.allSatisfy {", "one version allowed decides for the others"),
         ("private static func automationPermission(process: Int32, asksUser: Bool) -> Int32 {", "reading the lamps may ask the user"),
         ("accessibilityRequestButton?.isHidden = accessibility == .allowed", "the button of sending keystrokes does not follow the status"),
-        ("AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)", "macOS is not asked to allow sending keystrokes"),
+        ("var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]", "macOS is not asked to allow sending keystrokes"),
         ("kAXTrustedCheckOptionTargetBundleIdentifier as String: $0", "sending keystrokes to the application pasted into is not read"),
         ("SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField, accessibilityRequestButton,", "no lamp on the row of sending keystrokes"),
         ("return AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
         ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)",
          "the permission is not read without asking"),
-        ("AECreateDesc(DescType(typeKernelProcessID), &process,", "an application is asked by its bundle identifier, which Word never answers"),
+        ("guard var target = PrivacyPermission.address(of: process) else { return -600 }", "an application is asked by its bundle identifier, which Word never answers"),
         ("NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in\n"
          "            DispatchQueue.main.async { self?.updatePermissionStatus() }", "System Events is not asked when it has opened"),
         ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),
@@ -67,7 +70,7 @@ def static_failures():
         ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
          "the lamps do not follow the applications that start and quit, System Events included"),
         ("guard processes(change.oldValue) != processes(change.newValue) else { return }", "an application that quits is not followed, or the others ask again"),
-        ("Self.requestAccessibility()\n                        NSWorkspace.shared.open(permission.settingsURL)", "macOS does not list TeX2img on the page that opens"),
+        ("self.requestAccessibility()\n                        NSWorkspace.shared.open(permission.settingsURL)", "macOS does not list TeX2img on the page that opens"),
         ("for delay in [0.0, 1.0, 3.0] {\n                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }\n            }",
          "an application that starts or quits opens System Events, or its lamp is not read again"),
         ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
@@ -103,22 +106,29 @@ def main():
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "the first answer decides": ("return running.first { $0 == -1744 } ?? running.first { $0 == -1743 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
             "a refused version hides one not asked yet": ("running.first { $0 == -1744 } ?? running.first { $0 == -1743 }", "running.first { $0 == -1743 || $0 == -1744 }"),
-            "one that quit keeps its answer": ("            results[process] = nil\n        }\n        running[bundleID] = now", "            _ = process\n        }\n        running[bundleID] = now"),
+            "one that quit keeps its answer": ("            results[process] = nil\n        }\n        running", "            _ = process\n        }\n        running"),
             "asked again before the answer": ("if questions[process] == nil {", "if true {"),
             "not asked again": ("                askAgain.insert(process)\n", "                _ = process\n"),
-            "the late answer is kept": ("} else if again && now.contains(process) {", "} else if false {"),
-            "one that quit shows its answer": ("        if now != running[bundleID] {", "        if false {"),
-            "one process has the others asked again": ("            question(process, of: bundleID)\n        } else if now", "            read(bundleID)\n        } else if now"),
+            "the late answer is kept": ("            if again {", "            if false {"),
+            "one that quit shows its answer": ("        if running[bundleID]?.contains(process) == true {\n            if again", "        if true {\n            if again"),
+            "another order asks again": ("return now.filter { !before.contains($0) }", "return now == before ? [] : now"),
+            "one that opened meanwhile is not asked": (" where new != process && questions[new] == nil {", " where new != process && questions[new] == nil && false {"),
+            "the request is for one that quit": ("bundleID in processes(bundleID).filter", "bundleID in (running[bundleID] ?? []).filter"),
+            "the target is not whole": ("MemoryLayout.size(ofValue: process), &address)", "MemoryLayout.size(ofValue: process) - 1, &address)"),
             "the last status is left without an answer": ("            self.results[process] = nil\n", ""),
             "one that has not answered is left out": (".map { results[$0] ?? Self.notAnswered }", ".compactMap { results[$0] }"),
-            "the request is for all processes": (".filter { results[$0] == -1744 }", ""),
+            "the request is for all processes": (" && results[$0] == -1744 }", " }"),
         }
-        for name, (old, new) in mutations.items():
+        for name, (old, _) in mutations.items():
             assert source.count(old) == 1, name
-            if run(source.replace(old, new)).returncode == 0:
-                print(f"FAIL: the mutation went unnoticed: {name}", file=sys.stderr)
-                return 1
-            print("DETECTED", name)
+        # A few at a time: more of them would slow each other down, and the test watches the time.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda mutation: run(source.replace(*mutation)), mutations.values()))
+        unnoticed = [name for name, result in zip(mutations, results) if result.returncode == 0]
+        for name in mutations:
+            print("FAIL: the mutation went unnoticed:" if name in unnoticed else "DETECTED", name)
+        if unnoticed:
+            return 1
     return 0
 
 

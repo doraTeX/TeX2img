@@ -70,6 +70,13 @@ enum PrivacyPermission: Equatable {
         return running.first { $0 == -1744 } ?? running.first { $0 == -1743 } ?? running.first { $0 != 0 } ?? running.first ?? -600
     }
 
+    /// The process as the target of AEDeterminePermissionToAutomateTarget, to be disposed of.
+    static func address(of process: Int32) -> AEAddressDesc? {
+        var address = AEAddressDesc()
+        var process = process
+        return AECreateDesc(DescType(typeKernelProcessID), &process, MemoryLayout.size(ofValue: process), &address) == noErr ? address : nil
+    }
+
     /// The status of Automation for the result of AEDeterminePermissionToAutomateTarget for an application.
     static func automationStatus(_ result: Int32) -> PermissionStatus {
         switch result {
@@ -125,22 +132,29 @@ final class AutomationStatusReader {
 
     /// The processes of the application at the index that macOS has not asked the user about yet.
     func notRequestedProcesses(at index: Int) -> [Int32] {
-        applications[index].flatMap { running[$0] ?? [] }.filter { results[$0] == -1744 }
+        applications[index].flatMap { bundleID in processes(bundleID).filter { running[bundleID]?.contains($0) == true && results[$0] == -1744 } }
     }
 
     private func read(_ bundleID: String) {
-        let now = processes(bundleID)
-        for process in running[bundleID] ?? [] where !now.contains(process) {
-            results[process] = nil
-        }
-        running[bundleID] = now
-        for process in now {
+        update(bundleID)
+        for process in running[bundleID] ?? [] {
             if questions[process] == nil {
                 question(process, of: bundleID)
             } else {
                 askAgain.insert(process)
             }
         }
+    }
+
+    /// Takes the processes that run now, and forgets the results of those that quit. Returns the ones that are new.
+    @discardableResult
+    private func update(_ bundleID: String) -> [Int32] {
+        let before = running[bundleID] ?? [], now = processes(bundleID)
+        for process in before where !now.contains(process) {
+            results[process] = nil
+        }
+        running[bundleID] = now
+        return now.filter { !before.contains($0) }
     }
 
     private func question(_ process: Int32, of bundleID: String) {
@@ -161,15 +175,17 @@ final class AutomationStatusReader {
 
     private func answered(_ process: Int32, of bundleID: String, _ result: Int32) {
         questions[process] = nil
+        for new in update(bundleID) where new != process && questions[new] == nil {
+            question(new, of: bundleID)
+        }
         // What changed meanwhile may have changed the answer.
         let again = askAgain.remove(process) != nil
-        let now = processes(bundleID)
-        if now != running[bundleID] {
-            read(bundleID)
-        } else if again && now.contains(process) {
-            question(process, of: bundleID)
-        } else if now.contains(process) {
-            results[process] = result
+        if running[bundleID]?.contains(process) == true {
+            if again {
+                question(process, of: bundleID)
+            } else {
+                results[process] = result
+            }
         }
         showChanges()
     }

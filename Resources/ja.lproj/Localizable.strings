@@ -26,7 +26,7 @@
 "automationPermissionErrorInfo" = "「オートメーション」でTeX2imgによる操作を許可してください。";
 "accessibilityPermissionErrorMsg" = "TeX2imgには貼り付けのキー入力を送る許可がありません。";
 "accessibilityPermissionErrorInfo" = "「アクセシビリティ」でTeX2imgを許可してください。";
-"accessibilityPermissionErrorInfoAdd" = "「システムとアプリの保護の上書き」の「＋」をクリックし，「最近の要求」からTeX2imgを追加してください。";
+"accessibilityPermissionErrorInfoAdd" = "「システムとアプリの保護の上書き」でTeX2imgを許可してください。一覧にない場合は，「＋」の「最近の要求」から追加してください。";
 "illustratorPlacementErrorMsg" = "生成ファイルをAdobe Illustratorに配置できませんでした。Illustratorで書類が開いていて，現在のレイヤーがロック・非表示になっていないか確認してください。";
 "pasteErrorMsg" = "生成ファイルを%@にペーストできませんでした。";
 "pasteErrorNoDocument" = "%@で書類が開かれていません。";

@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 @main
@@ -132,6 +133,12 @@ struct PermissionStatusRegression {
         block(true); listed = []; single.read(); listed = [42]; single.read()
         check(one == .unknown, "an earlier answer is shown for one that is back: \(String(describing: one))")
         block(false); release.signal(); spin { one == .allowed }
+        // It answers while it is gone from the list: that answer is not shown when it is back.
+        block(true); let asks = count("b"); single.read(); spin { count("b") == asks + 1 }
+        listed = []; single.read(); block(false); release.signal(); spin(0.1)
+        block(true); listed = [42]; single.read()
+        check(one == .unknown, "the answer of one that was gone is shown: \(String(describing: one))")
+        block(false); release.signal(); spin { one == .allowed }
         // Two processes of one application: one that does not answer holds neither the lamp nor the request of the other.
         block(true)
         var twoAnswers: [Int32: Int32] = [7: 0, 8: -1744], twoAsked: [Int32] = [], two: PermissionStatus?
@@ -150,6 +157,41 @@ struct PermissionStatusRegression {
         twins.read(); twins.read(); spin(0.3)
         lock.lock(); let askedAfter = twoAsked.count; lock.unlock()
         check(two == .allowed && askedAfter - askedBefore == 4, "asked without end, or not again: \(askedAfter - askedBefore)")
+        // Two processes in another order each time they are listed: neither is asked again for that.
+        var order: [Int32] = [7, 8], listings = 0
+        let shuffled = AutomationStatusReader(applications: [["b"]], processes: { _ in
+            listings += 1
+            order.reverse()
+            return listings < 60 ? order : [7, 8]
+        }, ask: { process in lock.lock(); twoAsked.append(process); lock.unlock(); return 0 }, patience: 1, show: { two = $1 })
+        lock.lock(); twoAsked = []; lock.unlock(); two = nil
+        shuffled.read(); spin { two == .allowed }; spin(0.2)
+        lock.lock(); let asksForTwo = twoAsked.count; lock.unlock()
+        check(two == .allowed && asksForTwo == 2, "asked again for another order: \(asksForTwo)")
+        // One that quit before the button was pressed is not asked about.
+        var pressed: [Int32] = [7, 8]
+        let quitting = AutomationStatusReader(applications: [["b"]], processes: { _ in pressed }, ask: { _ in -1744 }, patience: 1, show: { two = $1 })
+        quitting.read(); spin { quitting.notRequestedProcesses(at: 0) == [7, 8] }
+        pressed = [8, 9]
+        check(quitting.notRequestedProcesses(at: 0) == [8], "one that quit, or one not read yet, is asked about: \(quitting.notRequestedProcesses(at: 0))")
+        // One that opened while another was asked is asked when that one answers.
+        pressed = [7]; block(true); two = nil
+        let growing = AutomationStatusReader(applications: [["b"]], processes: { _ in pressed }, ask: { process in
+            lock.lock(); let waits = blocked; lock.unlock()
+            if process == 7 && waits { release.wait() }
+            return process == 7 ? 0 : -1743
+        }, patience: 1, show: { two = $1 })
+        growing.read(); pressed = [7, 8]; block(false); release.signal(); spin { two == .notAllowed }
+        check(two == .notAllowed, "one that opened meanwhile is not asked: \(String(describing: two))")
+        // The target that macOS is asked about is the process.
+        if var address = PrivacyPermission.address(of: 123_456) {
+            var process: Int32 = 0
+            check(address.descriptorType == DescType(typeKernelProcessID) && AEGetDescDataSize(&address) == MemoryLayout<Int32>.size
+                  && AEGetDescData(&address, &process, MemoryLayout<Int32>.size) == noErr && process == 123_456, "the target is not the process: \(process)")
+            AEDisposeDesc(&address)
+        } else {
+            check(false, "no target for a process")
+        }
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }
             exit(1)
