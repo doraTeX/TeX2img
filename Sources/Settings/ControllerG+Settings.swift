@@ -523,34 +523,37 @@ extension ControllerG {
     /// the menu of + of the page of System Settings: a panel says so, with a button that opens the page.
     @objc func requestAccessibilityPermission(_ sender: Any) {
         if #available(macOS 27.3, *) {
-            showPermissionError(.accessibility, appName: nil)
+            showPermissionError(.accessibility, appName: pasteDestinationName)
         } else {
-            requestAccessibility()
+            requestAccessibility(appName: nil)
         }
     }
 
-    func requestAccessibility() {
+    /// appName: the application to paste into.
+    func requestAccessibility(appName: String?) {
         var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        if #available(macOS 27.3, *), !pasteDestinationBundleIDs.isEmpty {
-            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = pasteDestinationBundleIDs
+        if #available(macOS 27.3, *), let appName {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = Self.bundleIDs(of: appName)
         }
         _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
-    /// The application that TeX2img pastes into: the versions that run, or else those installed, as its name may open any.
-    private var pasteDestinationBundleIDs: [String] {
+    /// The application that TeX2img pastes into with the current settings.
+    private var pasteDestinationName: String? {
         guard let destination = autoPasteDestinationPopUpButton?.selectedTag(),
-              PrivacyPermission.automationApplications.indices.contains(destination - 1) else { return [] }
-        let bundleIDs = PrivacyPermission.automationApplications[destination - 1].bundleIDs
-        let running = bundleIDs.filter { !Self.processes(bundleID: $0).isEmpty }
-        return running.isEmpty ? bundleIDs.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil } : running
+              PrivacyPermission.automationApplications.indices.contains(destination - 1) else { return nil }
+        return PrivacyPermission.automationApplications[destination - 1].name
+    }
+
+    private static func bundleIDs(of appName: String) -> [String] {
+        PrivacyPermission.bundleIDs(of: appName, isRunning: { !processes(bundleID: $0).isEmpty },
+                                    isInstalled: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
     }
 
     /// Whether TeX2img may send keystrokes to the application that it pastes into: macOS 27.3 and later allow it for each.
     private var accessibilityStatus: PermissionStatus {
-        let bundleIDs = pasteDestinationBundleIDs
-        if #available(macOS 27.3, *), !bundleIDs.isEmpty {
-            return bundleIDs.allSatisfy {
+        if #available(macOS 27.3, *), let pasteDestinationName {
+            return Self.bundleIDs(of: pasteDestinationName).allSatisfy {
                 AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: $0] as CFDictionary)
             } ? .allowed : .notAllowed
         }

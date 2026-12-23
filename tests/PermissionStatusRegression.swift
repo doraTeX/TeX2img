@@ -183,6 +183,13 @@ struct PermissionStatusRegression {
         }, patience: 1, show: { two = $1 })
         growing.read(); pressed = [7, 8]; block(false); release.signal(); spin { two == .notAllowed }
         check(two == .notAllowed, "one that opened meanwhile is not asked: \(String(describing: two))")
+        // The versions of the application pasted into.
+        func pastedInto(_ name: String, running: [String] = [], installed: [String] = []) -> [String] {
+            PrivacyPermission.bundleIDs(of: name, isRunning: running.contains, isInstalled: installed.contains)
+        }
+        check(pastedInto("Pages", running: ["com.apple.iWork.Pages"], installed: ["com.apple.Pages", "com.apple.iWork.Pages"]) == ["com.apple.iWork.Pages"], "the version that runs")
+        check(pastedInto("Pages", installed: ["com.apple.Pages"]) == ["com.apple.Pages"], "the version installed")
+        check(pastedInto("Microsoft Word") == ["com.microsoft.Word"], "an application that is not installed is not named")
         // The target that macOS is asked about is the process.
         if var address = PrivacyPermission.address(of: 123_456) {
             var process: Int32 = 0

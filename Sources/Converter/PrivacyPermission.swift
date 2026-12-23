@@ -63,6 +63,15 @@ enum PrivacyPermission: Equatable {
         ("System Events", [systemEventsBundleID]),
     ]
 
+    /// The versions of the application that its name in a script may open: those that run, or else those installed. All of
+    /// them when none is installed, so that the permission for another application is not taken for one for this.
+    static func bundleIDs(of appName: String, isRunning: (String) -> Bool, isInstalled: (String) -> Bool) -> [String] {
+        let all = automationApplications.first { $0.name == appName }?.bundleIDs ?? []
+        let running = all.filter(isRunning)
+        let candidates = running.isEmpty ? all.filter(isInstalled) : running
+        return candidates.isEmpty ? all : candidates
+    }
+
     /// The result of AEDeterminePermissionToAutomateTarget for an application of which several may run: that of the
     /// ones running (procNotFound when none runs); one that macOS can still ask the user about wins, then one refused, then one that is not known.
     static func alternativesResult(_ results: [Int32]) -> Int32 {

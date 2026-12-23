@@ -838,13 +838,13 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 if #available(macOS 27.3, *) {
                     information = NSLocalizedString("accessibilityPermissionErrorInfoAdd", comment: "")
                     UtilityG.runPermissionPanel(message: message, information: information) {
-                        self.requestAccessibility()
+                        self.requestAccessibility(appName: appName)
                         NSWorkspace.shared.open(permission.settingsURL)
                     }
                 } else {
                     information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
                     UtilityG.runPermissionPanel(message: message, information: information, button: NSLocalizedString("Request Permission…", comment: "")) {
-                        self.requestAccessibility()
+                        self.requestAccessibility(appName: appName)
                     }
                 }
                 return

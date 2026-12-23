@@ -39,8 +39,10 @@ def static_failures():
         ("self.automationRequestButtons[index].isHidden = status != .notRequested", "the button does not follow the status"),
         ("for process in automationStatusReader?.notRequestedProcesses(at: sender.tag) ?? [] where automationRequests.insert(process).inserted {", "the button asks for others than those macOS has not asked about, or twice"),
         ("if Self.automationPermission(process: process, asksUser: false) == -1744 {\n                    _ = Self.automationPermission(process: process, asksUser: true)", "the button does not have macOS ask"),
-        ("if #available(macOS 27.3, *) {\n            showPermissionError(.accessibility, appName: nil)\n        } else {\n            requestAccessibility()", "the button of sending keystrokes does not follow the version of macOS"),
-        ("return bundleIDs.allSatisfy {", "one version allowed decides for the others"),
+        ("if #available(macOS 27.3, *) {\n            showPermissionError(.accessibility, appName: pasteDestinationName)\n        } else {\n            requestAccessibility(appName: nil)", "the button of sending keystrokes does not follow the version of macOS"),
+        ("return Self.bundleIDs(of: pasteDestinationName).allSatisfy {", "one version allowed decides for the others"),
+        ("options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = Self.bundleIDs(of: appName)", "macOS is not told the application to send keystrokes to"),
+        ("self?.automationRequests.remove(process)", "a process that answered cannot be asked about again"),
         ("private static func automationPermission(process: Int32, asksUser: Bool) -> Int32 {", "reading the lamps may ask the user"),
         ("accessibilityRequestButton?.isHidden = accessibility == .allowed", "the button of sending keystrokes does not follow the status"),
         ("var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]", "macOS is not asked to allow sending keystrokes"),
@@ -70,7 +72,7 @@ def static_failures():
         ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
          "the lamps do not follow the applications that start and quit, System Events included"),
         ("guard processes(change.oldValue) != processes(change.newValue) else { return }", "an application that quits is not followed, or the others ask again"),
-        ("self.requestAccessibility()\n                        NSWorkspace.shared.open(permission.settingsURL)", "macOS does not list TeX2img on the page that opens"),
+        ("self.requestAccessibility(appName: appName)\n                        NSWorkspace.shared.open(permission.settingsURL)", "macOS does not list TeX2img on the page that opens"),
         ("for delay in [0.0, 1.0, 3.0] {\n                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }\n            }",
          "an application that starts or quits opens System Events, or its lamp is not read again"),
         ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
@@ -82,6 +84,9 @@ def static_failures():
         for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Requested", "Permission Not Checked", "Permission Not Running"), words):
             if f'"{key}" = "{word}";' not in strings:
                 failures.append(f"{lang}: {key}")
+    converter = (ROOT / "Sources/Converter/Converter.swift").read_text()
+    if "missing.permission == .accessibility ? destination : missing.appName" not in converter or "Self.showsPermissionError(errorInfo, controller, pastingInto: appName)" not in converter:
+        failures.append("the failure of pasting does not name the application pasted into")
     return failures
 
 
@@ -114,6 +119,7 @@ def main():
             "another order asks again": ("return now.filter { !before.contains($0) }", "return now == before ? [] : now"),
             "one that opened meanwhile is not asked": (" where new != process && questions[new] == nil {", " where new != process && questions[new] == nil && false {"),
             "the request is for one that quit": ("bundleID in processes(bundleID).filter", "bundleID in (running[bundleID] ?? []).filter"),
+            "another application allowed decides": ("return candidates.isEmpty ? all : candidates", "return candidates"),
             "the target is not whole": ("MemoryLayout.size(ofValue: process), &address)", "MemoryLayout.size(ofValue: process) - 1, &address)"),
             "the last status is left without an answer": ("            self.results[process] = nil\n", ""),
             "one that has not answered is left out": (".map { results[$0] ?? Self.notAnswered }", ".compactMap { results[$0] }"),

@@ -2283,9 +2283,10 @@ class Converter: NSObject {
     }
 
     /// Shows the permission that the script failed for lack of; false for any other error. Cancelling shows nothing.
-    private static func showsPermissionError(_ errorInfo: NSDictionary?, _ controller: OutputController?) -> Bool {
+    /// Without the permission to send keystrokes, the application is the one pasted into, not System Events that sends them.
+    private static func showsPermissionError(_ errorInfo: NSDictionary?, _ controller: OutputController?, pastingInto destination: String? = nil) -> Bool {
         if let missing = PrivacyPermission.from(appleScriptError: errorInfo) {
-            controller?.showPermissionError(missing.permission, appName: missing.appName)
+            controller?.showPermissionError(missing.permission, appName: missing.permission == .accessibility ? destination : missing.appName)
             return true
         }
         return (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128
@@ -2298,7 +2299,7 @@ class Converter: NSObject {
             guard let (failure, errorInfo) = AutoPasteScript.paste(into: appName, until: deadline,
                                                                    clipboardIsOurs: { NSPasteboard.general.changeCount == changeCount },
                                                                    compile: Self.compile),
-                  !Self.showsPermissionError(errorInfo, controller) else { return }
+                  !Self.showsPermissionError(errorInfo, controller, pastingInto: appName) else { return }
             controller?.showPasteError(failure, appName: appName)
         }
     }
