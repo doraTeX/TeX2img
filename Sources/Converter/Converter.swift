@@ -2269,11 +2269,16 @@ class Converter: NSObject {
     /// answer, or macOS asking the user to allow it, would hold TeX2img meanwhile. The main thread must not wait for it.
     static let appleScriptQueue = DispatchQueue(label: "TeX2img.AppleScript", qos: .userInitiated)
 
-    /// Runs the script; the error, or nil when it succeeded.
-    private static func execute(_ script: String) -> NSDictionary? {
-        autoreleasepool {
+    /// Compiles the script and returns what runs it, which returns the error, or nil when the script succeeded.
+    private static func compile(_ source: String) -> () -> NSDictionary? {
+        let script = NSAppleScript(source: source)
+        var compileError: NSDictionary?
+        guard let script, script.compileAndReturnError(&compileError) else { return { compileError ?? [:] } }
+        return {
             var errorInfo: NSDictionary?
-            return NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil ? errorInfo ?? [:] : nil
+            // It returns nil on failure, although it is imported as never nil.
+            let result: NSAppleEventDescriptor? = script.executeAndReturnError(&errorInfo)
+            return result == nil ? errorInfo ?? [:] : nil
         }
     }
 
@@ -2292,7 +2297,7 @@ class Converter: NSObject {
         Self.appleScriptQueue.async {
             guard let (failure, errorInfo) = AutoPasteScript.paste(into: appName, until: deadline,
                                                                    clipboardIsOurs: { NSPasteboard.general.changeCount == changeCount },
-                                                                   execute: Self.execute),
+                                                                   compile: Self.compile),
                   !Self.showsPermissionError(errorInfo, controller) else { return }
             controller?.showPasteError(failure, appName: appName)
         }
@@ -2301,7 +2306,7 @@ class Converter: NSObject {
     private func placeInIllustrator(_ files: [String]) {
         let controller = controller, script = AutoPasteScript.illustrator(files, ungroup: ungroupFlag)
         Self.appleScriptQueue.async {
-            guard let errorInfo = Self.execute(script), !Self.showsPermissionError(errorInfo, controller) else { return }
+            guard let errorInfo = Self.compile(script)(), !Self.showsPermissionError(errorInfo, controller) else { return }
             controller?.showIllustratorPlacementError(errorInfo[NSAppleScript.errorMessage] as? String ?? "")
         }
     }

@@ -35,13 +35,16 @@ enum AutoPasteScript {
     /// the user to allow System Events, the application opening and coming to the front) is done before, and the document,
     /// the application in front and the clipboard are checked again just before it. Nothing is sent after the deadline.
     static func paste(into appName: String, until deadline: Date, clipboardIsOurs: () -> Bool,
-                      execute: (String) -> NSDictionary?) -> (failure: PasteFailure, errorInfo: NSDictionary?)? {
+                      compile: (String) -> () -> NSDictionary?) -> (failure: PasteFailure, errorInfo: NSDictionary?)? {
         for step in Step.allCases {
             // with timeout takes whole seconds.
             let seconds = Int(deadline.timeIntervalSinceNow)
             guard seconds > 0 else { return (.timedOut, nil) }
+            // Compiled before the checks, as that takes time too.
+            let run = compile(script(of: step, appName: appName, seconds: seconds))
+            guard deadline.timeIntervalSinceNow > 0 else { return (.timedOut, nil) }
             guard clipboardIsOurs() else { return (.clipboardChanged, nil) }
-            guard let errorInfo = execute(script(of: step, appName: appName, seconds: seconds)) else { continue }
+            guard let errorInfo = run() else { continue }
             let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
                                        message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
             return (failure == .notResponding && (step == .askSystemEvents || step == .send) ? .systemEventsNotResponding : failure, errorInfo)
