@@ -85,23 +85,33 @@ enum PrivacyPermission: Equatable {
 
 /// Reads the permission to control each application for the lamps of Settings. An application may never answer (Word that
 /// was not running, on macOS 27), so one that is not running is not asked, each of the others is asked on a thread of its
-/// own, and one that has not answered yet is not asked again meanwhile. Used on the main thread.
+/// own, and the lamp of one that does not answer in time is not checked. The same process is not asked again until it
+/// answers; one opened anew is, and the answer to the older question is not used. Used on the main thread.
 final class AutomationStatusReader {
+    private struct Question: Equatable {
+        let number: Int
+        let processes: Set<Int32>
+    }
+
     private let applications: [[String]]
-    private let isRunning: (String) -> Bool
+    private let processes: (String) -> [Int32]
     private let ask: (String) -> Int32
+    private let patience: TimeInterval
     private let show: (Int, PermissionStatus) -> Void
     private var statuses: [Int: PermissionStatus] = [:]
-    private var asking: Set<Int> = []
+    private var questions: [Int: Question] = [:]
     private var askAgain: Set<Int> = []
+    private var lastNumber = 0
 
-    /// applications: the bundle identifiers of each; ask: the result of AEDeterminePermissionToAutomateTarget, called on
-    /// other threads; show: the lamp of the application at an index, called on the main thread.
-    init(applications: [[String]], isRunning: @escaping (String) -> Bool, ask: @escaping (String) -> Int32,
-         show: @escaping (Int, PermissionStatus) -> Void) {
+    /// applications: the bundle identifiers of each; processes: the process identifiers of those that run; ask: the
+    /// result of AEDeterminePermissionToAutomateTarget, called on other threads; patience: how long a lamp keeps its last
+    /// status without an answer; show: the lamp of the application at an index, called on the main thread.
+    init(applications: [[String]], processes: @escaping (String) -> [Int32], ask: @escaping (String) -> Int32,
+         patience: TimeInterval = 3, show: @escaping (Int, PermissionStatus) -> Void) {
         self.applications = applications
-        self.isRunning = isRunning
+        self.processes = processes
         self.ask = ask
+        self.patience = patience
         self.show = show
     }
 
@@ -109,37 +119,56 @@ final class AutomationStatusReader {
         applications.indices.forEach(read)
     }
 
+    private func runningProcesses(_ index: Int) -> Set<Int32> {
+        Set(applications[index].flatMap(processes))
+    }
+
     private func read(_ index: Int) {
-        let running = applications[index].filter(isRunning)
-        if running.isEmpty {
-            update(index, .notRunning)
-        } else if statuses[index] == nil || statuses[index] == .notRunning {
+        let running = runningProcesses(index)
+        if let question = questions[index] {
+            if question.processes == running {
+                askAgain.insert(index)
+                return
+            }
+            questions[index] = nil
+            askAgain.remove(index)
             update(index, .unknown)
         }
-        guard !asking.contains(index) else {
-            askAgain.insert(index)
+        guard !running.isEmpty else {
+            update(index, .notRunning)
             return
         }
-        guard !running.isEmpty else { return }
-        asking.insert(index)
+        if statuses[index] == nil || statuses[index] == .notRunning {
+            update(index, .unknown)
+        }
+        lastNumber += 1
+        let question = Question(number: lastNumber, processes: running)
+        questions[index] = question
+        let bundleIDs = applications[index].filter { !processes($0).isEmpty }
         let ask = ask
         Thread.detachNewThread { [weak self] in
-            let result = PrivacyPermission.alternativesResult(running.map(ask))
-            DispatchQueue.main.async { self?.answered(index, result) }
+            let result = PrivacyPermission.alternativesResult(bundleIDs.map(ask))
+            DispatchQueue.main.async { self?.answered(index, question, result) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in
+            guard let self, self.questions[index] == question else { return }
+            self.update(index, .unknown)
         }
     }
 
-    private func answered(_ index: Int, _ result: Int32) {
-        asking.remove(index)
+    private func answered(_ index: Int, _ question: Question, _ result: Int32) {
+        guard questions[index] == question else { return }
+        questions[index] = nil
         // What changed meanwhile may have changed the answer.
-        if askAgain.remove(index) != nil {
+        if askAgain.remove(index) != nil || runningProcesses(index) != question.processes {
             read(index)
         } else {
-            update(index, applications[index].contains(where: isRunning) ? PrivacyPermission.automationStatus(result) : .notRunning)
+            update(index, PrivacyPermission.automationStatus(result))
         }
     }
 
     private func update(_ index: Int, _ status: PermissionStatus) {
+        guard statuses[index] != status else { return }
         statuses[index] = status
         show(index, status)
     }

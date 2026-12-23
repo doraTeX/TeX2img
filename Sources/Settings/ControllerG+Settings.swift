@@ -455,11 +455,11 @@ extension ControllerG {
               automationStatusLamps.count == PrivacyPermission.automationApplications.count else { return }
         show(AXIsProcessTrusted() ? .allowed : .notAllowed, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
         // Asked for here, on the main thread, so that Settings closed in the meantime opens nothing.
-        if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && !Self.isRunning(PrivacyPermission.systemEventsBundleID) {
+        if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && Self.processes(bundleID: PrivacyPermission.systemEventsBundleID).isEmpty {
             openSystemEventsInBackground()
         }
         if automationStatusReader == nil {
-            automationStatusReader = AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\.bundleIDs), isRunning: Self.isRunning,
+            automationStatusReader = AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\.bundleIDs), processes: Self.processes(bundleID:),
                                                             ask: Self.automationPermission(bundleID:)) { [weak self] index, status in
                 guard let self, self.automationStatusLamps.indices.contains(index) else { return }
                 self.show(status, lamp: self.automationStatusLamps[index].view, text: self.automationStatusLamps[index].text)
@@ -468,8 +468,8 @@ extension ControllerG {
         automationStatusReader?.read()
     }
 
-    private static func isRunning(_ bundleID: String) -> Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    private static func processes(bundleID: String) -> [Int32] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier)
     }
 
     /// Opens System Events without activating or showing it, and reads the lamps when it has opened.

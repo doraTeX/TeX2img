@@ -26,48 +26,60 @@ struct PermissionStatusRegression {
         check(PrivacyPermission.automationStatus(-50) == .unknown && PrivacyPermission.automationStatus(-1712) == .unknown, "another answer")
         check(PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult([-600, -600])) == .notRunning, "no version runs")
 
-        // One application that never answers leaves the lamps of the others to their answers; one that is not running is
+        // One application that does not answer leaves the lamps of the others to their answers; one that is not running is
         // not asked. A and B run; B does not answer until it is released; C does not run; D runs as its second version.
         let lock = NSLock(), release = DispatchSemaphore(value: 0)
-        var running: Set<String> = ["a", "b", "d2"], answers: [String: Int32] = ["a": 0, "b": 0, "d2": -1744], asked: [String] = [], shown: [Int: PermissionStatus] = [:]
+        var running: [String: Int32] = ["a": 1, "b": 2, "d2": 4], answers: [String: Int32] = ["a": 0, "b": 0, "d2": -1744], blocked = false
+        var asked: [String] = [], shown: [Int: PermissionStatus] = [:]
+        func set(_ id: String, _ answer: Int32) { lock.lock(); answers[id] = answer; lock.unlock() }
+        func block(_ on: Bool) { lock.lock(); blocked = on; lock.unlock() }
         func count(_ id: String) -> Int { lock.lock(); defer { lock.unlock() }; return asked.filter { $0 == id }.count }
         func spin(_ seconds: TimeInterval = 5, until done: () -> Bool = { false }) {
             let limit = Date(timeIntervalSinceNow: seconds)
             while !done() && Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         }
-        let reader = AutomationStatusReader(applications: [["a"], ["b"], ["c"], ["d1", "d2"]], isRunning: { running.contains($0) }, ask: { id in
+        let reader = AutomationStatusReader(applications: [["a"], ["b"], ["c"], ["d1", "d2"]], processes: { running[$0].map { [$0] } ?? [] }, ask: { id in
             check(!Thread.isMainThread, "asked on the main thread")
-            lock.lock(); asked.append(id); let answer = answers[id] ?? -600; lock.unlock()
-            if id == "b" { release.wait() }
+            lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked && id == "b"; lock.unlock()
+            if waits { release.wait() }
             return answer
-        }, show: { index, status in
+        }, patience: 1, show: { index, status in
             check(Thread.isMainThread, "shown off the main thread")
             shown[index] = status
         })
-        reader.read()
+        block(true); reader.read()
         check(shown == [0: .unknown, 1: .unknown, 2: .notRunning, 3: .unknown], "before the answers: \(shown)")
         spin { shown[0] == .allowed && shown[3] == .notAllowed }
         check(shown == [0: .allowed, 1: .unknown, 2: .notRunning, 3: .notAllowed], "one that does not answer holds the others: \(shown)")
         check(count("c") == 0 && count("d1") == 0, "one that is not running is asked")
-        lock.lock(); answers["a"] = -1743; lock.unlock()
+        set("a", -1743)
         for _ in 0..<3 { reader.read() }
         spin { shown[0] == .notAllowed }
         check(shown[0] == .notAllowed, "a changed permission is not shown: \(shown)")
         spin(0.2)
         check(count("b") == 1, "one that has not answered is asked again")
-        // B quits while it is asked, then opens again: its lamp says so, and is asked anew after the late answer.
-        running.remove("b"); reader.read()
+        // The answer comes late: it is asked anew, for what changed meanwhile.
+        block(false); set("b", 0); release.signal(); spin { shown[1] == .allowed }
+        check(shown[1] == .allowed && count("b") == 2, "the late answer: \(shown) \(count("b"))")
+        // Allowed before, B does not answer now: its lamp does not go on saying so, and keeps it only for a while.
+        block(true); reader.read(); spin(0.2)
+        check(shown[1] == .allowed, "the lamp blinks while it is asked: \(shown)")
+        spin { shown[1] == .unknown }
+        check(shown[1] == .unknown && count("b") == 3, "the last status is left without an answer: \(shown)")
+        // B quits and opens anew: the new one is asked without waiting for the old answer, which is not used.
+        running["b"] = nil; reader.read()
         check(shown[1] == .notRunning, "one that quits: \(shown)")
-        running.insert("b"); reader.read()
-        check(shown[1] == .unknown && count("b") == 1, "one that opens again before the answer: \(shown)")
-        lock.lock(); answers["b"] = -1743; lock.unlock()
-        release.signal(); spin { count("b") == 2 }
-        check(count("b") == 2 && shown[1] == .unknown, "the late answer is shown for the new one: \(shown)")
-        release.signal(); spin { shown[1] == .notAllowed }
-        check(shown[1] == .notAllowed, "the new answer: \(shown)")
+        block(false); set("b", -1743); running["b"] = 20; reader.read(); spin { shown[1] == .notAllowed }
+        check(shown[1] == .notAllowed && count("b") == 4, "one that opens anew waits for the old answer: \(shown)")
+        release.signal(); spin(0.2)
+        check(shown[1] == .notAllowed && count("b") == 4, "the old answer is used: \(shown)")
+        // Opened anew between two readings.
+        block(true); reader.read(); spin { count("b") == 5 }; block(false); set("b", 0); running["b"] = 21; reader.read()
+        check(shown[1] == .unknown, "the status of the one that quit: \(shown)")
+        spin { shown[1] == .allowed }; release.signal(); spin(0.2)
+        check(shown[1] == .allowed && count("b") == 6, "one that opened anew between two readings: \(shown)")
         // C opens; it quits before its answer comes.
-        lock.lock(); answers["c"] = 0; lock.unlock()
-        running.insert("c"); reader.read(); running.remove("c"); spin { count("c") == 1 }; spin(0.2)
+        set("c", 0); running["c"] = 3; reader.read(); running["c"] = nil; spin { count("c") == 1 }; spin(0.2)
         check(shown[2] == .notRunning, "an application that quit before its answer: \(shown)")
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }

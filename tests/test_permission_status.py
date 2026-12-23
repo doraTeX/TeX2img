@@ -42,10 +42,10 @@ def static_failures():
         ("NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in\n"
          "            DispatchQueue.main.async { self?.updatePermissionStatus() }", "System Events is not asked when it has opened"),
         ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),
-        ("AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\\.bundleIDs), isRunning: Self.isRunning,\n"
+        ("AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\\.bundleIDs), processes: Self.processes(bundleID:),\n"
          "                                                            ask: Self.automationPermission(bundleID:))",
          "the applications are not asked with AutomationStatusReader"),
-        ("if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && !Self.isRunning(PrivacyPermission.systemEventsBundleID) {\n"
+        ("if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && Self.processes(bundleID: PrivacyPermission.systemEventsBundleID).isEmpty {\n"
          "            openSystemEventsInBackground()", "System Events is opened while Settings is hidden or while it runs"),
         ("configuration.activates = false\n        configuration.hides = true", "System Events is opened in front"),
     ]:
@@ -92,10 +92,13 @@ def main():
             "Keynote of Creator Studio only": ('("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"])', '("Keynote", ["com.apple.Keynote"])'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
-            "one that is not running is asked": ("applications[index].filter(isRunning)", "applications[index]"),
-            "asked again before the answer": ("guard !asking.contains(index) else {", "guard !asking.contains(index) || !askAgain.contains(index) else {"),
-            "the late answer is kept": ("if askAgain.remove(index) != nil {", "if askAgain.remove(index) != nil, false {"),
-            "one that quit shows its answer": ("applications[index].contains(where: isRunning) ? PrivacyPermission.automationStatus(result) : .notRunning", "PrivacyPermission.automationStatus(result)"),
+            "one that is not running is asked": ("applications[index].filter { !processes($0).isEmpty }", "applications[index]"),
+            "asked again before the answer": ("if question.processes == running {", "if question.processes == running, !askAgain.contains(index) {"),
+            "one opened anew is not asked": ("if question.processes == running {", "if !running.isEmpty {"),
+            "the late answer is kept": ("if askAgain.remove(index) != nil || ", "if "),
+            "one that quit shows its answer": (" || runningProcesses(index) != question.processes {", " {"),
+            "the old answer is used": ("guard questions[index] == question else { return }\n        questions[index] = nil", "questions[index] = nil"),
+            "the last status is left without an answer": ("            self.update(index, .unknown)", "            _ = self"),
         }
         for name, (old, new) in mutations.items():
             assert source.count(old) == 1, name
