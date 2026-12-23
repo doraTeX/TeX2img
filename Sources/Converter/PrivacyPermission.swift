@@ -83,6 +83,68 @@ enum PrivacyPermission: Equatable {
     }
 }
 
+/// Reads the permission to control each application for the lamps of Settings. An application may never answer (Word that
+/// was not running, on macOS 27), so one that is not running is not asked, each of the others is asked on a thread of its
+/// own, and one that has not answered yet is not asked again meanwhile. Used on the main thread.
+final class AutomationStatusReader {
+    private let applications: [[String]]
+    private let isRunning: (String) -> Bool
+    private let ask: (String) -> Int32
+    private let show: (Int, PermissionStatus) -> Void
+    private var statuses: [Int: PermissionStatus] = [:]
+    private var asking: Set<Int> = []
+    private var askAgain: Set<Int> = []
+
+    /// applications: the bundle identifiers of each; ask: the result of AEDeterminePermissionToAutomateTarget, called on
+    /// other threads; show: the lamp of the application at an index, called on the main thread.
+    init(applications: [[String]], isRunning: @escaping (String) -> Bool, ask: @escaping (String) -> Int32,
+         show: @escaping (Int, PermissionStatus) -> Void) {
+        self.applications = applications
+        self.isRunning = isRunning
+        self.ask = ask
+        self.show = show
+    }
+
+    func read() {
+        applications.indices.forEach(read)
+    }
+
+    private func read(_ index: Int) {
+        let running = applications[index].filter(isRunning)
+        if running.isEmpty {
+            update(index, .notRunning)
+        } else if statuses[index] == nil || statuses[index] == .notRunning {
+            update(index, .unknown)
+        }
+        guard !asking.contains(index) else {
+            askAgain.insert(index)
+            return
+        }
+        guard !running.isEmpty else { return }
+        asking.insert(index)
+        let ask = ask
+        Thread.detachNewThread { [weak self] in
+            let result = PrivacyPermission.alternativesResult(running.map(ask))
+            DispatchQueue.main.async { self?.answered(index, result) }
+        }
+    }
+
+    private func answered(_ index: Int, _ result: Int32) {
+        asking.remove(index)
+        // What changed meanwhile may have changed the answer.
+        if askAgain.remove(index) != nil {
+            read(index)
+        } else {
+            update(index, applications[index].contains(where: isRunning) ? PrivacyPermission.automationStatus(result) : .notRunning)
+        }
+    }
+
+    private func update(_ index: Int, _ status: PermissionStatus) {
+        statuses[index] = status
+        show(index, status)
+    }
+}
+
 /// A lamp of Settings for a permission.
 enum PermissionStatus: Equatable {
     case allowed

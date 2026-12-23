@@ -454,37 +454,35 @@ extension ControllerG {
         guard let accessibilityStatusView, let accessibilityStatusTextField,
               automationStatusLamps.count == PrivacyPermission.automationApplications.count else { return }
         show(AXIsProcessTrusted() ? .allowed : .notAllowed, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
-        permissionStatusGeneration += 1
-        let generation = permissionStatusGeneration
-        let lamps = automationStatusLamps
-        // Decided and asked for here, on the main thread, so that Settings closed in the meantime opens nothing.
-        let systemEventsOpened = launchingSystemEvents && settingsWindowController?.window?.isVisible == true
-            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty
-            ? Self.openSystemEventsInBackground() : nil
-        // Asking may wait for the application to answer: not on the main thread.
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            _ = systemEventsOpened?.wait(timeout: .now() + 5)
-            let statuses = PrivacyPermission.automationApplications.map {
-                PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:))))
-            }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.permissionStatusGeneration else { return }
-                for (status, lamp) in zip(statuses, lamps) { self.show(status, lamp: lamp.view, text: lamp.text) }
+        // Asked for here, on the main thread, so that Settings closed in the meantime opens nothing.
+        if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && !Self.isRunning(PrivacyPermission.systemEventsBundleID) {
+            openSystemEventsInBackground()
+        }
+        if automationStatusReader == nil {
+            automationStatusReader = AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\.bundleIDs), isRunning: Self.isRunning,
+                                                            ask: Self.automationPermission(bundleID:)) { [weak self] index, status in
+                guard let self, self.automationStatusLamps.indices.contains(index) else { return }
+                self.show(status, lamp: self.automationStatusLamps[index].view, text: self.automationStatusLamps[index].text)
             }
         }
+        automationStatusReader?.read()
     }
 
-    /// Asks to open System Events without activating or showing it; the semaphore is signaled when it has opened.
-    private static func openSystemEventsInBackground() -> DispatchSemaphore? {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PrivacyPermission.systemEventsBundleID) else { return nil }
+    private static func isRunning(_ bundleID: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    /// Opens System Events without activating or showing it, and reads the lamps when it has opened.
+    private func openSystemEventsInBackground() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: PrivacyPermission.systemEventsBundleID) else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.hides = true
         configuration.addsToRecentItems = false
         configuration.promptsUserIfNeeded = false
-        let opened = DispatchSemaphore(value: 0)
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in opened.signal() }
-        return opened
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updatePermissionStatus() }
+        }
     }
 
     /// Whether TeX2img may control the application, without asking the user.
