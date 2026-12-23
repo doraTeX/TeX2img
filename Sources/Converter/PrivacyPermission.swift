@@ -128,8 +128,14 @@ final class AutomationStatusReader {
     private func read(_ bundleID: String) {
         let running = Set(processes(bundleID))
         if let question = questions[bundleID] {
+            // The list of the running applications may be empty for a moment: the question is kept for the same process.
+            if running.isEmpty {
+                results[bundleID] = -600
+                return
+            }
             if question.processes == running {
                 askAgain.insert(bundleID)
+                if results[bundleID] == -600 { results[bundleID] = Self.notAnswered }
                 return
             }
             questions[bundleID] = nil
@@ -152,7 +158,7 @@ final class AutomationStatusReader {
             DispatchQueue.main.async { self?.answered(bundleID, question, result) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in
-            guard let self, self.questions[bundleID] == question else { return }
+            guard let self, self.questions[bundleID] == question, self.results[bundleID] != -600 else { return }
             self.results[bundleID] = Self.notAnswered
             self.showChanges()
         }

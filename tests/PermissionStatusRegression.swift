@@ -102,6 +102,25 @@ struct PermissionStatusRegression {
         check(pair == .notAllowed, "the other version is not allowed: \(String(describing: pair))")
         versions["e"] = nil; set("b", 0); block(false); release.signal(); both.read(); spin { pair == .allowed }
         check(pair == .allowed, "the version that answers at last: \(String(describing: pair))")
+        // The list is empty for a moment while B does not answer: not running then, and not asked again when it is back.
+        block(true); set("b", 0)
+        var listed: [Int32] = [42], one: PermissionStatus?
+        let start = count("b")
+        let single = AutomationStatusReader(applications: [["b"]], processes: { _ in listed }, ask: { id in
+            lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked; lock.unlock()
+            if waits { release.wait() }
+            return answer
+        }, patience: 0.2, show: { one = $1 })
+        single.read(); spin { count("b") == start + 1 }
+        for _ in 0..<3 {
+            listed = []; single.read(); spin(0.3)
+            check(one == .notRunning, "the list is empty: \(String(describing: one))")
+            listed = [42]; single.read(); spin(0.05)
+            check(one == .unknown, "back in the list, not answered: \(String(describing: one))")
+        }
+        check(count("b") == start + 1, "asked again after the list was empty: \(count("b") - start)")
+        block(false); release.signal(); spin { one == .allowed }
+        check(one == .allowed && count("b") == start + 2, "the answer after the list was empty: \(String(describing: one))")
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }
             exit(1)
