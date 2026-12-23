@@ -164,6 +164,9 @@ extension ControllerG {
             return button
         }
         (accessibilityStatusView, accessibilityStatusTextField) = statusLamp()
+        accessibilityRequestButton = SettingsUI.makeButton(label("Request Permission…"), target: self, action: #selector(requestAccessibilityPermission(_:)))
+        accessibilityRequestButton.isHidden = true
+        accessibilityRequestButton.setAccessibilityLabel("\(label("Permission to send keystrokes")): \(accessibilityRequestButton.title)")
         embedInIllustratorCheckBox = makeSwitch(changed)
         ungroupCheckBox = makeSwitch()
         let autoPasteRow = SettingsUI.row(label("Paste automatically into"), note: label("PDF is recommended."),
@@ -192,7 +195,7 @@ extension ControllerG {
                                                                     automationRequestButtons[index]], spacing: 6), indent: 1)
             } + [
                 SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
-                               SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,
+                               SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField, accessibilityRequestButton,
                                                   SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openAccessibilityPreferencePane(_:)))], spacing: 6)),
             ]),
         ])
@@ -464,14 +467,16 @@ extension ControllerG {
     func updatePermissionStatus(launchingSystemEvents: Bool = false) {
         guard let accessibilityStatusView, let accessibilityStatusTextField,
               automationStatusLamps.count == PrivacyPermission.automationApplications.count else { return }
-        show(AXIsProcessTrusted() ? .allowed : .notAllowed, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
+        let accessibility = accessibilityStatus
+        show(accessibility, lamp: accessibilityStatusView, text: accessibilityStatusTextField)
+        accessibilityRequestButton?.isHidden = accessibility == .allowed
         // Asked for here, on the main thread, so that Settings closed in the meantime opens nothing.
         if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && Self.processes(bundleID: PrivacyPermission.systemEventsBundleID).isEmpty {
             openSystemEventsInBackground()
         }
         if automationStatusReader == nil {
             automationStatusReader = AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\.bundleIDs), processes: Self.processes(bundleID:),
-                                                            ask: { Self.automationPermission(bundleID: $0) }) { [weak self] index, status in
+                                                            ask: { Self.automationPermission(process: $0, asksUser: false) }) { [weak self] index, status in
                 guard let self, self.automationStatusLamps.indices.contains(index) else { return }
                 self.show(status, lamp: self.automationStatusLamps[index].view, text: self.automationStatusLamps[index].text)
                 self.automationRequestButtons[index].isHidden = status != .notRequested
@@ -499,28 +504,54 @@ extension ControllerG {
 
     /// Has macOS ask the user to allow TeX2img to control the application of the row.
     @objc func requestAutomationPermission(_ sender: NSButton) {
-        let bundleIDs = PrivacyPermission.automationApplications[sender.tag].bundleIDs
+        guard let processes = automationStatusReader?.notRequestedProcesses(at: sender.tag), !processes.isEmpty else {
+            updatePermissionStatus()
+            return
+        }
         sender.isEnabled = false
-        // It answers when the user has.
-        Thread.detachNewThread { [weak self] in
-            // One that has quit while the user answered for another may never answer.
-            for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty
-                && PrivacyPermission.automationStatus(Self.automationPermission(bundleID: bundleID)) == .notRequested {
-                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)
+        let answers = DispatchGroup()
+        for process in processes {
+            answers.enter()
+            // It answers when the user has.
+            Thread.detachNewThread {
+                _ = Self.automationPermission(process: process, asksUser: true)
+                answers.leave()
             }
-            DispatchQueue.main.async {
-                sender.isEnabled = true
-                self?.updatePermissionStatus()
-            }
+        }
+        answers.notify(queue: .main) { [weak self] in
+            sender.isEnabled = true
+            self?.updatePermissionStatus()
         }
     }
 
-    /// Whether TeX2img may control the application; only with asksUser may macOS ask the user. Its processes are asked, not
-    /// its bundle identifier: asked by that, Word never answers on macOS 27 even while it runs.
-    private static func automationPermission(bundleID: String, asksUser: Bool = false) -> Int32 {
-        PrivacyPermission.alternativesResult(processes(bundleID: bundleID).map { automationPermission(process: $0, asksUser: asksUser) })
+    /// Has macOS ask the user to allow TeX2img to send keystrokes. macOS 27.3 and later show nothing, and list TeX2img in
+    /// the menu of + of the page of System Settings: a panel says so, with a button that opens the page.
+    @objc func requestAccessibilityPermission(_ sender: Any) {
+        if #available(macOS 27.3, *) {
+            showPermissionError(.accessibility, appName: nil)
+        } else {
+            Self.requestAccessibility()
+        }
     }
 
+    static func requestAccessibility() {
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+
+    /// Whether TeX2img may send keystrokes to the application that it pastes into: macOS 27.3 and later allow it for each.
+    private var accessibilityStatus: PermissionStatus {
+        if #available(macOS 27.3, *), let destination = autoPasteDestinationPopUpButton?.selectedTag(),
+           PrivacyPermission.automationApplications.indices.contains(destination - 1) {
+            let allowed = PrivacyPermission.automationApplications[destination - 1].bundleIDs.contains {
+                AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: $0] as CFDictionary)
+            }
+            return allowed ? .allowed : .notAllowed
+        }
+        return AXIsProcessTrusted() ? .allowed : .notAllowed
+    }
+
+    /// Whether TeX2img may control the application; only with asksUser may macOS ask the user. The process is asked, not
+    /// the bundle identifier: asked by that, Word never answers on macOS 27 even while it runs.
     private static func automationPermission(process: Int32, asksUser: Bool) -> Int32 {
         var target = AEAddressDesc()
         var process = process

@@ -178,6 +178,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var automationRequestButtons: [NSButton] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
+    var accessibilityRequestButton: NSButton!
     var automationStatusReader: AutomationStatusReader?
 
     private var lastSavedPath: String?
@@ -831,9 +832,22 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 information = NSLocalizedString("automationPermissionErrorInfo", comment: "")
             case .accessibility:
                 message = NSLocalizedString("accessibilityPermissionErrorMsg", comment: "")
-                information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
+                // macOS lists TeX2img on the page only after it has asked for the permission.
+                if #available(macOS 27.3, *) {
+                    information = NSLocalizedString("accessibilityPermissionErrorInfoAdd", comment: "")
+                    UtilityG.runPermissionPanel(message: message, information: information) {
+                        Self.requestAccessibility()
+                        NSWorkspace.shared.open(permission.settingsURL)
+                    }
+                } else {
+                    information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
+                    UtilityG.runPermissionPanel(message: message, information: information, button: NSLocalizedString("Request Permission…", comment: "")) {
+                        Self.requestAccessibility()
+                    }
+                }
+                return
             }
-            UtilityG.runPermissionPanel(message: message, information: information, settingsURL: permission.settingsURL)
+            UtilityG.runPermissionPanel(message: message, information: information) { NSWorkspace.shared.open(permission.settingsURL) }
         }
     }
 
@@ -1533,11 +1547,12 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
         // An application to control that starts or quits changes its lamp. The running applications are observed, not
         // the notifications of launching and quitting, which do not come for System Events (it has no Dock icon).
         runningApplicationsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { [weak self] _, change in
-            // Those that started or quit: the change may give the inserted and removed ones, or the lists before and after.
-            let before = Set((change.oldValue ?? []).compactMap(\.bundleIdentifier))
-            let after = Set((change.newValue ?? []).compactMap(\.bundleIdentifier))
-            let changed = before.symmetricDifference(after)
-            guard PrivacyPermission.automationApplications.contains(where: { !changed.isDisjoint(with: $0.bundleIDs) }) else { return }
+            // The change may give the inserted and removed ones, or the lists before and after.
+            let bundleIDs = Set(PrivacyPermission.automationApplications.flatMap(\.bundleIDs))
+            func processes(_ applications: [NSRunningApplication]?) -> Set<Int32> {
+                Set((applications ?? []).filter { bundleIDs.contains($0.bundleIdentifier ?? "") }.map(\.processIdentifier))
+            }
+            guard processes(change.oldValue) != processes(change.newValue) else { return }
             // Read again a little later: right after an application was killed, macOS 26 may say for a moment that none runs.
             for delay in [0.0, 1.0, 3.0] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }

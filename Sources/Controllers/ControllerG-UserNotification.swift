@@ -55,7 +55,8 @@ extension ControllerG {
         guard !notificationPermissionDialogDone else { return }
         notificationPermissionDialogDone = true
         UtilityG.runPermissionPanel(message: NSLocalizedString("notificationPermissionErrorMsg", comment: ""),
-                                    information: NSLocalizedString("notificationPermissionErrorInfo", comment: ""),
-                                    settingsURL: PrivacyPermission.notificationSettingsURL)
+                                    information: NSLocalizedString("notificationPermissionErrorInfo", comment: "")) {
+            NSWorkspace.shared.open(PrivacyPermission.notificationSettingsURL)
+        }
     }
 }

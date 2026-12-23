@@ -26,6 +26,7 @@
 "automationPermissionErrorInfo" = "Allow this in Automation.";
 "accessibilityPermissionErrorMsg" = "TeX2img is not allowed to send keystrokes to paste.";
 "accessibilityPermissionErrorInfo" = "Allow TeX2img in Accessibility.";
+"accessibilityPermissionErrorInfoAdd" = "Click + in System & App Protection Override, and add TeX2img from Recently Requested.";
 "illustratorPlacementErrorMsg" = "Could not place the generated files in Adobe Illustrator. Check that a document is open in Illustrator and that its current layer is not locked or hidden.";
 "pasteErrorMsg" = "Could not paste the generated files into %@.";
 "pasteErrorNoDocument" = "No document is open in %@.";

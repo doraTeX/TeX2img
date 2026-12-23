@@ -39,7 +39,11 @@ struct PermissionStatusRegression {
             let limit = Date(timeIntervalSinceNow: seconds)
             while !done() && Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         }
-        let reader = AutomationStatusReader(applications: [["a"], ["b"], ["c"], ["d1", "d2"]], processes: { running[$0].map { [$0] } ?? [] }, ask: { id in
+        // Every process here, by its application.
+        let owners: [Int32: String] = [1: "a", 2: "b", 20: "b", 21: "b", 100: "b", 42: "b", 3: "c", 4: "d2",
+                                       201: "e", 202: "e", 203: "e", 204: "e", 205: "e"]
+        let reader = AutomationStatusReader(applications: [["a"], ["b"], ["c"], ["d1", "d2"]], processes: { running[$0].map { [$0] } ?? [] }, ask: { process in
+            let id = owners[process]!
             check(!Thread.isMainThread, "asked on the main thread")
             lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked && id == "b"; lock.unlock()
             if waits { release.wait() }
@@ -87,7 +91,8 @@ struct PermissionStatusRegression {
         block(true)
         var versions: [String: Int32] = ["b": 100], pair: PermissionStatus?
         let before = count("b")
-        let both = AutomationStatusReader(applications: [["b", "e"]], processes: { versions[$0].map { [$0] } ?? [] }, ask: { id in
+        let both = AutomationStatusReader(applications: [["b", "e"]], processes: { versions[$0].map { [$0] } ?? [] }, ask: { process in
+            let id = owners[process]!
             lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked && id == "b"; lock.unlock()
             if waits { release.wait() }
             return answer
@@ -107,7 +112,8 @@ struct PermissionStatusRegression {
         block(true); set("b", 0)
         var listed: [Int32] = [42], one: PermissionStatus?
         let start = count("b")
-        let single = AutomationStatusReader(applications: [["b"]], processes: { _ in listed }, ask: { id in
+        let single = AutomationStatusReader(applications: [["b"]], processes: { _ in listed }, ask: { process in
+            let id = owners[process]!
             lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked; lock.unlock()
             if waits { release.wait() }
             return answer
@@ -122,6 +128,28 @@ struct PermissionStatusRegression {
         check(count("b") == start + 1, "asked again after the list was empty: \(count("b") - start)")
         block(false); release.signal(); spin { one == .allowed }
         check(one == .allowed && count("b") == start + 2, "the answer after the list was empty: \(String(describing: one))")
+        // Gone from the list and back: its earlier answer is not shown before it answers anew.
+        block(true); listed = []; single.read(); listed = [42]; single.read()
+        check(one == .unknown, "an earlier answer is shown for one that is back: \(String(describing: one))")
+        block(false); release.signal(); spin { one == .allowed }
+        // Two processes of one application: one that does not answer holds neither the lamp nor the request of the other.
+        block(true)
+        var twoAnswers: [Int32: Int32] = [7: 0, 8: -1744], twoAsked: [Int32] = [], two: PermissionStatus?
+        let twins = AutomationStatusReader(applications: [["b"]], processes: { _ in [7, 8] }, ask: { process in
+            lock.lock(); twoAsked.append(process); let answer = twoAnswers[process]!, waits = blocked && process == 7; lock.unlock()
+            if waits { release.wait() }
+            return answer
+        }, patience: 0.2, show: { two = $1 })
+        twins.read(); spin { two == .notRequested }
+        check(two == .notRequested && twins.notRequestedProcesses(at: 0) == [8], "one process holds the other: \(String(describing: two))")
+        lock.lock(); twoAnswers[8] = 0; lock.unlock(); twins.read(); spin { two == .unknown }
+        check(two == .unknown && twins.notRequestedProcesses(at: 0).isEmpty, "allowed for one process, not known for the other: \(String(describing: two))")
+        // Asked again while both wait, they do not go on asking.
+        block(false); release.signal(); spin { two == .allowed }; spin(0.1)
+        lock.lock(); let askedBefore = twoAsked.count; lock.unlock()
+        twins.read(); twins.read(); spin(0.3)
+        lock.lock(); let askedAfter = twoAsked.count; lock.unlock()
+        check(two == .allowed && askedAfter - askedBefore == 4, "asked without end, or not again: \(askedAfter - askedBefore)")
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }
             exit(1)

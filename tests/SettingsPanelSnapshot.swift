@@ -97,6 +97,7 @@ final class ControllerG: NSObject {
     var automationRequestButtons: [NSButton] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
+    var accessibilityRequestButton: NSButton!
     var automationStatusReader: AutomationStatusReader?
     var themeChanges = 0
 
@@ -109,6 +110,7 @@ final class ControllerG: NSObject {
     @objc func openTempDir(_ sender: Any) {}
     @objc func openSystemPreferencePane(_ sender: Any) {}
     @objc func openAccessibilityPreferencePane(_ sender: Any) {}
+    func showPermissionError(_ permission: PrivacyPermission, appName: String?) {}
     @objc func showFontPanelOfSource(_ sender: Any) {}
     @objc func restoreDefaultSourceFont(_ sender: Any) {}
     @objc func tabWidthStepperPressed(_ sender: Any) {}
@@ -371,6 +373,8 @@ func spinUntil(seconds: TimeInterval = 5, _ done: () -> Bool) {
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
 check(!controller.accessibilityStatusView.isHidden && controller.accessibilityStatusView.image != nil
       && !controller.accessibilityStatusTextField.stringValue.isEmpty, "a lamp for sending keystrokes")
+check(controller.accessibilityRequestButton.isHidden == (controller.accessibilityStatusTextField.stringValue == NSLocalizedString("Permission Allowed", comment: "")),
+      "the button that requests sending keystrokes is shown only without the permission")
 // Each lamp says it is not checked until the first answer, then what the application answered: what the test is told
 // when it asks macOS the same, without asking the user.
 let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
