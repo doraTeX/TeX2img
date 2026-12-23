@@ -32,18 +32,23 @@ def static_failures():
     settings, controller = SETTINGS.read_text(), CONTROLLER.read_text()
     failures = []
     for needle, message in [
-        ("] + zip(PrivacyPermission.automationApplications, automationStatusLamps).map { application, lamp in\n"
-         "                SettingsUI.row(application.name, SettingsUI.hstack([lamp.view, lamp.text], spacing: 6), indent: 1)",
-         "no row with a lamp for each application"),
+        ("SettingsUI.row(application.name, SettingsUI.hstack([automationStatusLamps[index].view, automationStatusLamps[index].text,\n"
+         "                                                                    automationRequestButtons[index]], spacing: 6), indent: 1)",
+         "no row with a lamp and a button for each application"),
+        ("self.automationRequestButtons[index].isHidden = status != .notRequested", "the button does not follow the status"),
+        ("for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty\n"
+         "                && PrivacyPermission.automationStatus(Self.automationPermission(bundleID: bundleID)) == .notRequested {\n                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)",
+         "the button does not have macOS ask, or asks one that has quit"),
+        ("private static func automationPermission(bundleID: String, asksUser: Bool = false) -> Int32 {", "reading the lamps may ask the user"),
         ("SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,", "no lamp on the row of sending keystrokes"),
         ("show(AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
-        ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)",
+        ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)",
          "the permission is not read without asking"),
         ("NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in\n"
          "            DispatchQueue.main.async { self?.updatePermissionStatus() }", "System Events is not asked when it has opened"),
         ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),
         ("AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\\.bundleIDs), processes: Self.processes(bundleID:),\n"
-         "                                                            ask: Self.automationPermission(bundleID:))",
+         "                                                            ask: { Self.automationPermission(bundleID: $0) })",
          "the applications are not asked with AutomationStatusReader"),
         ("if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && Self.processes(bundleID: PrivacyPermission.systemEventsBundleID).isEmpty {\n"
          "            openSystemEventsInBackground()", "System Events is opened while Settings is hidden or while it runs"),
@@ -59,14 +64,15 @@ def static_failures():
         ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
          "the lamps do not follow the applications that start and quit, System Events included"),
         ("let changed = before.symmetricDifference(after)", "an application that quits is not followed, or the others ask again"),
-        ("DispatchQueue.main.async { self?.updatePermissionStatus() }", "an application that starts or quits opens System Events"),
+        ("for delay in [0.0, 1.0, 3.0] {\n                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }\n            }",
+         "an application that starts or quits opens System Events, or its lamp is not read again"),
         ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
     ]:
         if needle not in controller:
             failures.append(message)
-    for lang, words in [("en", ("Allowed", "Not allowed", "Not checked", "Not running")), ("ja", ("許可済み", "未許可", "未確認", "未起動"))]:
+    for lang, words in [("en", ("Allowed", "Not allowed", "Not set", "Not checked", "Not running")), ("ja", ("許可済み", "未許可", "未設定", "未確認", "未起動"))]:
         strings = (ROOT / f"Resources/{lang}.lproj/Localizable.strings").read_text()
-        for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Checked", "Permission Not Running"), words):
+        for key, word in zip(("Permission Allowed", "Permission Not Allowed", "Permission Not Requested", "Permission Not Checked", "Permission Not Running"), words):
             if f'"{key}" = "{word}";' not in strings:
                 failures.append(f"{lang}: {key}")
     return failures
@@ -84,15 +90,19 @@ def main():
         return 1
     if "--mutations" in sys.argv:
         mutations = {
-            "not asked yet is allowed": ("case -1743, -1744: return .notAllowed", "case -1743: return .notAllowed"),
+            "not asked yet is refused": ("case -1744: return .notRequested", "case -1744: return .notAllowed"),
             "not running is not checked": ("case -600: return .notRunning", "case -600: return .unknown"),
             "System Events left out": ('        ("System Events", [systemEventsBundleID]),\n', ""),
             "Illustrator left out": ('        ("Adobe Illustrator", [illustratorBundleID]),\n', ""),
             "Pages of iWork only": ('("Pages", ["com.apple.Pages", "com.apple.iWork.Pages"])', '("Pages", ["com.apple.iWork.Pages"])'),
             "Keynote of Creator Studio only": ('("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"])', '("Keynote", ["com.apple.Keynote"])'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
-            "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
+            "the first answer decides": ("return running.first { $0 == -1744 } ?? running.first { $0 == -1743 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
+            "a refused version hides one not asked yet": ("running.first { $0 == -1744 } ?? running.first { $0 == -1743 }", "running.first { $0 == -1743 || $0 == -1744 }"),
             "one that is not running is asked": ("            results[bundleID] = -600\n            return\n", "            results[bundleID] = -600\n"),
+            "asked again after the list was empty": ("            if running.isEmpty {\n                results[bundleID] = -600\n                return\n            }\n", ""),
+            "not running when back in the list": ("                if results[bundleID] == -600 { results[bundleID] = Self.notAnswered }\n", ""),
+            "one that quit is not checked": (", self.results[bundleID] != -600 else", " else"),
             "asked again before the answer": ("if question.processes == running {", "if question.processes == running, !askAgain.contains(bundleID) {"),
             "one opened anew is not asked": ("if question.processes == running {", "if !running.isEmpty {"),
             "the late answer is kept": ("if askAgain.remove(bundleID) != nil || ", "if "),

@@ -60,6 +60,8 @@ protocol OutputController: AnyObject {
     func showImageTooSmallError()
     func showVectorScaleError(_ error: VectorScaleError)
     func showPermissionError(_ permission: PrivacyPermission, appName: String?)
+    /// Pasting the generated files into the application failed.
+    func showPasteError(_ failure: PasteFailure, appName: String)
     /// Placing in Illustrator failed; the detail is the message of the script (the files and the errors of each way).
     func showIllustratorPlacementError(_ detail: String)
     func appendOutputAndScroll(_ str: String, quiet: Bool)
@@ -142,6 +144,8 @@ class Converter: NSObject {
     private var speedPriorityMode = false
     private var embedSource = false
     private var copyToClipboard = false
+    /// The change count of the clipboard after the last copy.
+    private var copiedChangeCount = 0
     private var additionalInputPath: String?
     private var inputFilePath: String?
     private var pdfInputMode = false
@@ -868,6 +872,7 @@ class Converter: NSObject {
             pboard.declareTypes([.fileURL], owner: nil)
             pboard.clearContents()
             pboard.writeObjects(urls)
+            self.copiedChangeCount = pboard.changeCount
         }
         if Thread.isMainThread {
             work()
@@ -2260,16 +2265,49 @@ class Converter: NSObject {
 
         return true
     }
-    /// Runs the script and shows the permission that it failed for lack of. With reportsFailure, it also shows any other
-    /// error of the script (placing in Illustrator); pasting stays quiet then, as before.
-    private func runAppleScript(_ script: String, reportsFailure: Bool = false) {
-        var errorInfo: NSDictionary?
-        guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil else { return }
+    /// Every AppleScript of TeX2img runs here, one after another and not on the main thread: an application that does not
+    /// answer, or macOS asking the user to allow it, would hold TeX2img meanwhile. The main thread must not wait for it.
+    static let appleScriptQueue = DispatchQueue(label: "TeX2img.AppleScript", qos: .userInitiated)
+
+    /// Compiles the script and returns what runs it, which returns the error, or nil when the script succeeded.
+    private static func compile(_ source: String) -> () -> NSDictionary? {
+        let script = NSAppleScript(source: source)
+        var compileError: NSDictionary?
+        guard let script, script.compileAndReturnError(&compileError) else { return { compileError ?? [:] } }
+        return {
+            var errorInfo: NSDictionary?
+            // It returns nil on failure, although it is imported as never nil.
+            let result: NSAppleEventDescriptor? = script.executeAndReturnError(&errorInfo)
+            return result == nil ? errorInfo ?? [:] : nil
+        }
+    }
+
+    /// Shows the permission that the script failed for lack of; false for any other error. Cancelling shows nothing.
+    private static func showsPermissionError(_ errorInfo: NSDictionary?, _ controller: OutputController?) -> Bool {
         if let missing = PrivacyPermission.from(appleScriptError: errorInfo) {
             controller?.showPermissionError(missing.permission, appName: missing.appName)
-        } else if reportsFailure, (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue != -128 {
-            let message = errorInfo?[NSAppleScript.errorMessage] as? String ?? ""
-            controller?.showIllustratorPlacementError(message)
+            return true
+        }
+        return (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128
+    }
+
+    /// Pastes the files that this conversion copied to the clipboard.
+    private func paste(into appName: String) {
+        let controller = controller, changeCount = copiedChangeCount, deadline = Date(timeIntervalSinceNow: 60)
+        Self.appleScriptQueue.async {
+            guard let (failure, errorInfo) = AutoPasteScript.paste(into: appName, until: deadline,
+                                                                   clipboardIsOurs: { NSPasteboard.general.changeCount == changeCount },
+                                                                   compile: Self.compile),
+                  !Self.showsPermissionError(errorInfo, controller) else { return }
+            controller?.showPasteError(failure, appName: appName)
+        }
+    }
+
+    private func placeInIllustrator(_ files: [String]) {
+        let controller = controller, script = AutoPasteScript.illustrator(files, ungroup: ungroupFlag)
+        Self.appleScriptQueue.async {
+            guard let errorInfo = Self.compile(script)(), !Self.showsPermissionError(errorInfo, controller) else { return }
+            controller?.showIllustratorPlacementError(errorInfo[NSAppleScript.errorMessage] as? String ?? "")
         }
     }
 
@@ -2502,34 +2540,14 @@ class Converter: NSObject {
         }
 
         if status && copyToClipboard && autoPasteFlag && autoPasteDestination != 0 && !generatedFiles.isEmpty {
-            var script: String?
-            switch autoPasteDestination {
-            case 1:
-                script = AutoPasteScript.word(generatedFiles)
-            case 2:
-                script = AutoPasteScript.powerPoint(generatedFiles)
-            case 3:
-                script = AutoPasteScript.iWork("Pages")
-            case 4:
-                script = AutoPasteScript.iWork("Numbers")
-            case 5:
-                script = AutoPasteScript.iWork("Keynote")
-            default:
-                break
-            }
-
-            if let script {
-                DispatchQueue.main.async { [weak self] in
-                    self?.runAppleScript(script)
-                }
+            let appNames = ["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"]
+            if appNames.indices.contains(autoPasteDestination - 1) {
+                paste(into: appNames[autoPasteDestination - 1])
             }
         }
 
         if status && embedInIllustratorFlag && !generatedFiles.isEmpty {
-            let script = AutoPasteScript.illustrator(generatedFiles, ungroup: ungroupFlag)
-            DispatchQueue.main.async { [weak self] in
-                self?.runAppleScript(script, reportsFailure: true)
-            }
+            placeInIllustrator(generatedFiles)
         }
 
         if status {

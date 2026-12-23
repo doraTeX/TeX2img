@@ -94,6 +94,7 @@ final class ControllerG: NSObject {
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
+    var automationRequestButtons: [NSButton] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var automationStatusReader: AutomationStatusReader?
@@ -387,6 +388,7 @@ let expectedLamps = PrivacyPermission.automationApplications.map { application -
     switch PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(application.bundleIDs.map(answer))) {
     case .allowed: return NSLocalizedString("Permission Allowed", comment: "")
     case .notAllowed: return NSLocalizedString("Permission Not Allowed", comment: "")
+    case .notRequested: return NSLocalizedString("Permission Not Requested", comment: "")
     case .notRunning: return NSLocalizedString("Permission Not Running", comment: "")
     case .unknown: return notChecked
     }
@@ -399,7 +401,9 @@ let applicationRows = all(SettingsRowView.self, in: afterGeneration).compactMap 
     guard let lamp = controller.automationStatusLamps.first(where: { $0.view.isDescendant(of: row) }) else { return nil }
     return (all(NSTextField.self, in: row).map(\.stringValue).first { !$0.isEmpty && $0 != lamp.text.stringValue } ?? "", lamp.text.stringValue)
 }
-let lampWords = ["Permission Allowed", "Permission Not Allowed", "Permission Not Running", "Permission Not Checked"].map { NSLocalizedString($0, comment: "") }
+check(controller.automationRequestButtons.enumerated().allSatisfy { !$1.isHidden == (expectedLamps[$0] == NSLocalizedString("Permission Not Requested", comment: "")) },
+      "the button to request the permission is shown only where macOS has not asked yet")
+let lampWords = ["Permission Allowed", "Permission Not Allowed", "Permission Not Requested", "Permission Not Running", "Permission Not Checked"].map { NSLocalizedString($0, comment: "") }
 check(applicationRows.map(\.0) == ["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote", "Adobe Illustrator", "System Events"]
       && applicationRows.allSatisfy { lampWords.contains($0.1) }, "a lamp for each application to control: \(applicationRows)")
 // System Events is opened to be asked only while Settings is shown: not here, where it is hidden.

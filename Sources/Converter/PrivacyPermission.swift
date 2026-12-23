@@ -64,18 +64,20 @@ enum PrivacyPermission: Equatable {
     ]
 
     /// The result of AEDeterminePermissionToAutomateTarget for an application that has several identifiers: that of the
-    /// ones running (procNotFound when none runs); one that is not allowed wins, then one that is not known.
+    /// ones running (procNotFound when none runs); one that macOS can still ask the user about wins, then one refused, then one that is not known.
     static func alternativesResult(_ results: [Int32]) -> Int32 {
         let running = results.filter { $0 != -600 }
-        return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 } ?? running.first ?? -600
+        return running.first { $0 == -1744 } ?? running.first { $0 == -1743 } ?? running.first { $0 != 0 } ?? running.first ?? -600
     }
 
     /// The status of Automation for the result of AEDeterminePermissionToAutomateTarget for an application.
     static func automationStatus(_ result: Int32) -> PermissionStatus {
         switch result {
         case 0: return .allowed
-        // errAEEventNotPermitted: refused; errAEEventWouldRequireUserConsent: not allowed yet.
-        case -1743, -1744: return .notAllowed
+        // errAEEventNotPermitted: refused.
+        case -1743: return .notAllowed
+        // errAEEventWouldRequireUserConsent: macOS has not asked the user yet, and System Settings does not list TeX2img.
+        case -1744: return .notRequested
         // procNotFound: an application that is not running cannot be asked.
         case -600: return .notRunning
         default: return .unknown
@@ -128,8 +130,14 @@ final class AutomationStatusReader {
     private func read(_ bundleID: String) {
         let running = Set(processes(bundleID))
         if let question = questions[bundleID] {
+            // The list of the running applications may be empty for a moment: the question is kept for the same process.
+            if running.isEmpty {
+                results[bundleID] = -600
+                return
+            }
             if question.processes == running {
                 askAgain.insert(bundleID)
+                if results[bundleID] == -600 { results[bundleID] = Self.notAnswered }
                 return
             }
             questions[bundleID] = nil
@@ -152,7 +160,7 @@ final class AutomationStatusReader {
             DispatchQueue.main.async { self?.answered(bundleID, question, result) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in
-            guard let self, self.questions[bundleID] == question else { return }
+            guard let self, self.questions[bundleID] == question, self.results[bundleID] != -600 else { return }
             self.results[bundleID] = Self.notAnswered
             self.showChanges()
         }
@@ -185,6 +193,8 @@ final class AutomationStatusReader {
 enum PermissionStatus: Equatable {
     case allowed
     case notAllowed
+    /// macOS has not asked the user yet.
+    case notRequested
     /// Not known now: the application to control is not running.
     case notRunning
     /// The application did not answer.

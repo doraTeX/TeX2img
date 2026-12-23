@@ -156,6 +156,13 @@ extension ControllerG {
         automationStatusLamps = PrivacyPermission.automationApplications.map { _ in statusLamp() }
         // Until the first answer.
         automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }
+        automationRequestButtons = PrivacyPermission.automationApplications.enumerated().map { index, application in
+            let button = SettingsUI.makeButton(label("Request Permission…"), target: self, action: #selector(requestAutomationPermission(_:)))
+            button.tag = index
+            button.isHidden = true
+            button.setAccessibilityLabel("\(application.name): \(button.title)")
+            return button
+        }
         (accessibilityStatusView, accessibilityStatusTextField) = statusLamp()
         embedInIllustratorCheckBox = makeSwitch(changed)
         ungroupCheckBox = makeSwitch()
@@ -180,8 +187,9 @@ extension ControllerG {
                 ungroupRow,
                 SettingsUI.row(label("Permission to control other applications"), note: label("Pasting and placing need this permission."),
                                SettingsUI.makeButton(label("Open System Settings…"), target: self, action: #selector(openSystemPreferencePane(_:)))),
-            ] + zip(PrivacyPermission.automationApplications, automationStatusLamps).map { application, lamp in
-                SettingsUI.row(application.name, SettingsUI.hstack([lamp.view, lamp.text], spacing: 6), indent: 1)
+            ] + PrivacyPermission.automationApplications.enumerated().map { index, application in
+                SettingsUI.row(application.name, SettingsUI.hstack([automationStatusLamps[index].view, automationStatusLamps[index].text,
+                                                                    automationRequestButtons[index]], spacing: 6), indent: 1)
             } + [
                 SettingsUI.row(label("Permission to send keystrokes"), note: label("Pasting needs this permission too."),
                                SettingsUI.hstack([accessibilityStatusView, accessibilityStatusTextField,
@@ -436,6 +444,9 @@ extension ControllerG {
         case .notAllowed:
             lamp.image = NSImage(named: NSImage.statusUnavailableName)
             text.stringValue = NSLocalizedString("Permission Not Allowed", comment: "")
+        case .notRequested:
+            lamp.image = NSImage(named: NSImage.statusPartiallyAvailableName)
+            text.stringValue = NSLocalizedString("Permission Not Requested", comment: "")
         case .notRunning:
             lamp.image = NSImage(named: NSImage.statusNoneName)
             text.stringValue = NSLocalizedString("Permission Not Running", comment: "")
@@ -460,9 +471,10 @@ extension ControllerG {
         }
         if automationStatusReader == nil {
             automationStatusReader = AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\.bundleIDs), processes: Self.processes(bundleID:),
-                                                            ask: Self.automationPermission(bundleID:)) { [weak self] index, status in
+                                                            ask: { Self.automationPermission(bundleID: $0) }) { [weak self] index, status in
                 guard let self, self.automationStatusLamps.indices.contains(index) else { return }
                 self.show(status, lamp: self.automationStatusLamps[index].view, text: self.automationStatusLamps[index].text)
+                self.automationRequestButtons[index].isHidden = status != .notRequested
             }
         }
         automationStatusReader?.read()
@@ -485,13 +497,31 @@ extension ControllerG {
         }
     }
 
-    /// Whether TeX2img may control the application, without asking the user.
-    private static func automationPermission(bundleID: String) -> Int32 {
+    /// Has macOS ask the user to allow TeX2img to control the application of the row.
+    @objc func requestAutomationPermission(_ sender: NSButton) {
+        let bundleIDs = PrivacyPermission.automationApplications[sender.tag].bundleIDs
+        sender.isEnabled = false
+        // It answers when the user has.
+        Thread.detachNewThread { [weak self] in
+            // One that has quit while the user answered for another may never answer.
+            for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty
+                && PrivacyPermission.automationStatus(Self.automationPermission(bundleID: bundleID)) == .notRequested {
+                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)
+            }
+            DispatchQueue.main.async {
+                sender.isEnabled = true
+                self?.updatePermissionStatus()
+            }
+        }
+    }
+
+    /// Whether TeX2img may control the application; only with asksUser may macOS ask the user.
+    private static func automationPermission(bundleID: String, asksUser: Bool = false) -> Int32 {
         var target = AEAddressDesc()
         let data = Array(bundleID.utf8)
         guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
         defer { AEDisposeDesc(&target) }
-        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)
+        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), asksUser)
     }
 
     @objc func automaticUpdateCheckChanged(_ sender: NSSwitch) {

@@ -16,12 +16,13 @@ struct PermissionStatusRegression {
         check(PrivacyPermission.alternativesResult([-600, -600]) == -600, "none runs")
         check(PrivacyPermission.alternativesResult([0, -1743]) == -1743, "both run, one refused")
         check(PrivacyPermission.alternativesResult([-1744, -600]) == -1744, "not asked yet")
+        check(PrivacyPermission.alternativesResult([-1743, -1744]) == -1744, "one version refused, the other not asked yet")
         check(PrivacyPermission.alternativesResult([-50, -1743]) == -1743, "refused after an unknown answer")
         check(PrivacyPermission.alternativesResult([-50, -1744]) == -1744, "not asked after an unknown answer")
         check(PrivacyPermission.alternativesResult([0, -50]) == -50, "an unknown answer is not allowed")
         check(PrivacyPermission.automationStatus(0) == .allowed, "allowed")
         check(PrivacyPermission.automationStatus(-1743) == .notAllowed, "refused")
-        check(PrivacyPermission.automationStatus(-1744) == .notAllowed, "not asked yet")
+        check(PrivacyPermission.automationStatus(-1744) == .notRequested, "not asked yet")
         check(PrivacyPermission.automationStatus(-600) == .notRunning, "not running")
         check(PrivacyPermission.automationStatus(-50) == .unknown && PrivacyPermission.automationStatus(-1712) == .unknown, "another answer")
         check(PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult([-600, -600])) == .notRunning, "no version runs")
@@ -49,8 +50,8 @@ struct PermissionStatusRegression {
         })
         block(true); reader.read()
         check(shown == [0: .unknown, 1: .unknown, 2: .notRunning, 3: .unknown], "before the answers: \(shown)")
-        spin { shown[0] == .allowed && shown[3] == .notAllowed }
-        check(shown == [0: .allowed, 1: .unknown, 2: .notRunning, 3: .notAllowed], "one that does not answer holds the others: \(shown)")
+        spin { shown[0] == .allowed && shown[3] == .notRequested }
+        check(shown == [0: .allowed, 1: .unknown, 2: .notRunning, 3: .notRequested], "one that does not answer holds the others: \(shown)")
         check(count("c") == 0 && count("d1") == 0, "one that is not running is asked")
         set("a", -1743)
         for _ in 0..<3 { reader.read() }
@@ -102,6 +103,25 @@ struct PermissionStatusRegression {
         check(pair == .notAllowed, "the other version is not allowed: \(String(describing: pair))")
         versions["e"] = nil; set("b", 0); block(false); release.signal(); both.read(); spin { pair == .allowed }
         check(pair == .allowed, "the version that answers at last: \(String(describing: pair))")
+        // The list is empty for a moment while B does not answer: not running then, and not asked again when it is back.
+        block(true); set("b", 0)
+        var listed: [Int32] = [42], one: PermissionStatus?
+        let start = count("b")
+        let single = AutomationStatusReader(applications: [["b"]], processes: { _ in listed }, ask: { id in
+            lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked; lock.unlock()
+            if waits { release.wait() }
+            return answer
+        }, patience: 0.2, show: { one = $1 })
+        single.read(); spin { count("b") == start + 1 }
+        for _ in 0..<3 {
+            listed = []; single.read(); spin(0.3)
+            check(one == .notRunning, "the list is empty: \(String(describing: one))")
+            listed = [42]; single.read(); spin(0.05)
+            check(one == .unknown, "back in the list, not answered: \(String(describing: one))")
+        }
+        check(count("b") == start + 1, "asked again after the list was empty: \(count("b") - start)")
+        block(false); release.signal(); spin { one == .allowed }
+        check(one == .allowed && count("b") == start + 2, "the answer after the list was empty: \(String(describing: one))")
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }
             exit(1)

@@ -175,6 +175,7 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     var cuiToolStatusView: NSImageView!
     var cuiToolStatusTextField: NSTextField!
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
+    var automationRequestButtons: [NSButton] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
     var automationStatusReader: AutomationStatusReader?
@@ -246,31 +247,21 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     // MARK: - Sudo / Process helpers
 
-    private func sudoCommand(_ command: String,
-                             atDirectory path: String,
-                             withArguments arguments: [String],
-                             stdoutString output: AutoreleasingUnsafeMutablePointer<NSString?>,
-                             errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>) -> Bool {
+    /// Runs the command with administrator privileges, then calls completion on the main thread with the error to show, if any.
+    private func sudoCommand(_ command: String, atDirectory path: String, withArguments arguments: [String],
+                             completion: @escaping (_ errorMessage: String?) -> Void) {
         let script = String.administratorShellAppleScript(command: command, directory: path, arguments: arguments)
-        var errorInfo: NSDictionary?
-        let appleScript = NSAppleScript(source: script)
-        let eventResult = appleScript?.executeAndReturnError(&errorInfo)
-
-        guard let eventResult else {
-            errorDescription.pointee = nil
-            if let errorNumber = errorInfo?[NSAppleScript.errorNumber] as? NSNumber,
-               errorNumber.intValue == -128 {
-                errorDescription.pointee = NSLocalizedString("Admin password required", comment: "") as NSString
+        Converter.appleScriptQueue.async {
+            let errorMessage: String? = autoreleasepool {
+                var errorInfo: NSDictionary?
+                guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil else { return nil }
+                if (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128 {
+                    return NSLocalizedString("Admin password required", comment: "")
+                }
+                return errorInfo?[NSAppleScript.errorMessage] as? String
             }
-            if errorDescription.pointee == nil,
-               let message = errorInfo?[NSAppleScript.errorMessage] as? String {
-                errorDescription.pointee = message as NSString
-            }
-            return false
+            DispatchQueue.main.async { completion(errorMessage) }
         }
-
-        output.pointee = eventResult.stringValue as NSString?
-        return true
     }
 
     // MARK: - OutputController
@@ -843,6 +834,23 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                 information = NSLocalizedString("accessibilityPermissionErrorInfo", comment: "")
             }
             UtilityG.runPermissionPanel(message: message, information: information, settingsURL: permission.settingsURL)
+        }
+    }
+
+    func showPasteError(_ failure: PasteFailure, appName: String) {
+        performOnMainThread(waitUntilDone: false) {
+            let reason: String
+            switch failure {
+            case .noDocument: reason = String(format: NSLocalizedString("pasteErrorNoDocument", comment: ""), appName)
+            case .notFrontmost: reason = String(format: NSLocalizedString("pasteErrorNotFrontmost", comment: ""), appName)
+            case .notResponding: reason = String(format: NSLocalizedString("pasteErrorNotResponding", comment: ""), appName)
+            case .systemEventsNotResponding: reason = String(format: NSLocalizedString("pasteErrorNotResponding", comment: ""), "System Events")
+            case .timedOut: reason = NSLocalizedString("pasteErrorTimedOut", comment: "")
+            case .clipboardChanged: reason = NSLocalizedString("pasteErrorClipboardChanged", comment: "")
+            case .other(let message): reason = message
+            }
+            let message = String(format: NSLocalizedString("pasteErrorMsg", comment: ""), appName)
+            UtilityG.runErrorPanel(message: reason.isEmpty ? message : message + "\n\n" + reason)
         }
     }
 
@@ -1530,7 +1538,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             let after = Set((change.newValue ?? []).compactMap(\.bundleIdentifier))
             let changed = before.symmetricDifference(after)
             guard PrivacyPermission.automationApplications.contains(where: { !changed.isDisjoint(with: $0.bundleIDs) }) else { return }
-            DispatchQueue.main.async { self?.updatePermissionStatus() }
+            // Read again a little later: right after an application was killed, macOS 26 may say for a moment that none runs.
+            for delay in [0.0, 1.0, 3.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }
+            }
         }
         observeNotification(forName: NSWindow.didBecomeKeyNotification, object: colorPalleteWindow) { [weak self] notification in
             self?.colorPalleteWindowDidBecomeKey(notification)
@@ -2983,18 +2994,20 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
 
     @IBAction func installCUITool(_ sender: Any) {
         let fileManager = FileManager.default
+        let button = sender as? NSControl
+        let finish: (String?) -> Void = { [weak self] errorMessage in
+            button?.isEnabled = true
+            if let errorMessage { UtilityG.runErrorPanel(message: errorMessage) }
+            self?.updateCUIToolStatus()
+        }
         if fileManager.fileExists(atPath: CUI_PATH) {
             let message = String(format: NSLocalizedString("Uninstall CUI Confirmation", comment: ""), CUI_PATH)
             if UtilityG.runConfirmPanel(message: message) {
                 do {
                     try fileManager.removeItem(atPath: CUI_PATH)
                 } catch {
-                    var output: NSString?
-                    var errorMessage: NSString?
-                    _ = sudoCommand("/bin/rm", atDirectory: FileManager.default.temporaryDirectory.path, withArguments: [CUI_PATH], stdoutString: &output, errorDescription: &errorMessage)
-                    if let errorMessage {
-                        UtilityG.runErrorPanel(message: errorMessage as String)
-                    }
+                    button?.isEnabled = false
+                    sudoCommand("/bin/rm", atDirectory: FileManager.default.temporaryDirectory.path, withArguments: [CUI_PATH], completion: finish)
                 }
             }
         } else {
@@ -3007,15 +3020,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
                     try fileManager.createSymbolicLink(atPath: CUI_PATH, withDestinationPath: cuiInAppPath)
                 } catch {
                     let cuiDir = CUI_PATH.deletingLastPathComponent
-                    var output: NSString?
-                    var errorMessage: NSString?
                     // One command, so that the password is asked once (as in TeX2img 2.x).
                     let script = "mkdir -p \(cuiDir.quotingForShell()) && ln -sf \(cuiInAppPath.quotingForShell()) \(CUI_PATH.quotingForShell())"
-                    _ = sudoCommand("/bin/sh", atDirectory: FileManager.default.temporaryDirectory.path, withArguments: ["-c", script],
-                                    stdoutString: &output, errorDescription: &errorMessage)
-                    if let errorMessage {
-                        UtilityG.runErrorPanel(message: errorMessage as String)
-                    }
+                    button?.isEnabled = false
+                    sudoCommand("/bin/sh", atDirectory: FileManager.default.temporaryDirectory.path, withArguments: ["-c", script], completion: finish)
                 }
             }
         }

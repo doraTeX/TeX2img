@@ -1,73 +1,80 @@
 import Foundation
 
+/// Why pasting failed.
+enum PasteFailure: Equatable {
+    case noDocument
+    case notFrontmost
+    case notResponding
+    case systemEventsNotResponding
+    /// The time for the whole paste ran out, the time that it waited for an earlier one included.
+    case timedOut
+    /// The clipboard no longer has the generated files.
+    case clipboardChanged
+    /// Any other error, with the message of the script.
+    case other(String)
+
+    init(errorNumber: Int?, message: String) {
+        switch errorNumber {
+        case AutoPasteScript.noDocumentErrorNumber: self = .noDocument
+        case AutoPasteScript.notFrontmostErrorNumber: self = .notFrontmost
+        case -1712: self = .notResponding
+        default: self = .other(message)
+        }
+    }
+}
+
 /// The AppleScripts that paste generated images into Office and iWork documents and place them in Illustrator. Each
 /// line ends with a newline.
 enum AutoPasteScript {
-    static func word(_ paths: [String]) -> String {
-        var lines = [
-            "tell application \"Microsoft Word\"",
-            "activate",
-            "if version < 15 then",
-            "tell selection",
-            "set myStart to selection start",
-            "set myEnd to selection end",
-            "end tell",
-            "tell active document",
-            "set theRange to create range start myStart end myEnd",
-        ]
-        for posixPath in paths.reversed() {
-            lines.append("make new inline picture at theRange with properties {file name:(POSIX file \(posixPath.quotingForAppleScript())) as Unicode text, save with document:true}")
+    /// The error numbers of the script of pasting: no document is open; the application did not come to the front.
+    static let noDocumentErrorNumber = 9997
+    static let notFrontmostErrorNumber = 9998
+
+    /// Pastes the clipboard into the document of the application, and returns why it failed, with the error of the script
+    /// if there is one. The keystroke goes to whichever application is in front, so everything that may wait (macOS asking
+    /// the user to allow System Events, the application opening and coming to the front) is done before, and the document,
+    /// the application in front and the clipboard are checked again just before it. Nothing is sent after the deadline.
+    static func paste(into appName: String, until deadline: Date, clipboardIsOurs: () -> Bool,
+                      compile: (String) -> () -> NSDictionary?) -> (failure: PasteFailure, errorInfo: NSDictionary?)? {
+        for step in Step.allCases {
+            // with timeout takes whole seconds.
+            let seconds = Int(deadline.timeIntervalSinceNow)
+            guard seconds > 0 else { return (.timedOut, nil) }
+            // Compiled before the checks, as that takes time too.
+            let run = compile(script(of: step, appName: appName, seconds: seconds))
+            guard deadline.timeIntervalSinceNow > 0 else { return (.timedOut, nil) }
+            guard clipboardIsOurs() else { return (.clipboardChanged, nil) }
+            guard let errorInfo = run() else { continue }
+            let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
+                                       message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
+            return (failure == .notResponding && (step == .askSystemEvents || step == .send) ? .systemEventsNotResponding : failure, errorInfo)
         }
-        lines += [
-            "end tell",
-            "else",
-            "tell active document",
-            "tell application \"System Events\" to (keystroke \"v\" using command down)",
-            "end tell",
-            "end if",
-            "end tell",
-        ]
-        return script(lines)
+        return nil
     }
 
-    static func powerPoint(_ paths: [String]) -> String {
-        var lines = [
-            "tell application \"Microsoft PowerPoint\"",
-            "activate",
-            "if version < 15 then",
-            "set thisSlide to slide index of slide of view of active window",
-            "tell slide thisSlide of active presentation",
-        ]
-        for posixPath in paths {
-            lines += [
-                "set thePicture to make new picture at end with properties {file name:(POSIX file \(posixPath.quotingForAppleScript())) as Unicode text, save with document:true}",
-                "tell thePicture",
-                "scale height factor 1 scale scale from top left with relative to original size",
-                "scale width factor 1 scale scale from top left with relative to original size",
-                "end tell",
-            ]
-        }
-        lines += [
-            "end tell",
-            "else",
-            "tell active presentation",
-            "tell application \"System Events\" to (keystroke \"v\" using command down)",
-            "end tell",
-            "end if",
-            "end tell",
-        ]
-        return script(lines)
+    enum Step: CaseIterable {
+        case askSystemEvents, prepare, checkDocument, send
     }
 
-    static func iWork(_ appName: String) -> String {
-        script([
-            "tell application \"\(appName)\"",
-            "activate",
-            "tell document",
-            "tell application \"System Events\" to (keystroke \"v\" using command down)",
-            "end tell",
-            "end tell",
-        ])
+    /// Each command of the script waits for its answer for the seconds at the most.
+    static func script(of step: Step, appName: String, seconds: Int) -> String {
+        let application = "application \(appName.quotingForAppleScript())"
+        let checkDocument = "if (count \(appName == "Microsoft PowerPoint" ? "presentations" : "documents")) is 0 then error number \(noDocumentErrorNumber)"
+        let checkFrontmost = "if not (frontmost of \(application)) then error number \(notFrontmostErrorNumber)"
+        let lines: [String]
+        switch step {
+        case .askSystemEvents:
+            lines = ["tell application \"System Events\" to count processes"]
+        case .prepare:
+            lines = ["tell \(application)", "activate", checkDocument, "end tell",
+                     "repeat 50 times", "if frontmost of \(application) then exit repeat", "delay 0.1", "end repeat", checkFrontmost]
+        case .checkDocument:
+            lines = ["tell \(application)", checkDocument, "end tell"]
+        case .send:
+            // Nothing here waits for the application: what paste checked before this step still holds.
+            lines = [checkFrontmost, "tell application \"System Events\" to keystroke \"v\" using command down"]
+        }
+        return script(["with timeout of \(seconds) seconds"] + lines + ["end timeout"])
     }
 
     /// The error number of the Illustrator script when some files could not be placed in any way; its message lists them.
