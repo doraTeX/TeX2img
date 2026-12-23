@@ -963,6 +963,8 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
     private func loadSetting(for textView: NSTextView, from profile: Profile, key: String) {
         if let tempStr = profile.stringForKey(key) {
             textView.textStorage?.mutableString.setString(tempStr)
+            // Text put into an empty view has no font of its own: the preamble was in Helvetica after a launch.
+            setTextViewFont(resolvedSourceFont(), on: textView)
         }
     }
 
