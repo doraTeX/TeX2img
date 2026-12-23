@@ -72,6 +72,12 @@ enum PrivacyPermission: Equatable {
         return candidates.isEmpty ? all : candidates
     }
 
+    /// The versions that keystrokes to the application go to: the one in front, or else those of bundleIDs(of:).
+    static func keystrokeTargets(of appName: String, frontmost: String?, isRunning: (String) -> Bool, isInstalled: (String) -> Bool) -> [String] {
+        if let frontmost, automationApplications.contains(where: { $0.name == appName && $0.bundleIDs.contains(frontmost) }) { return [frontmost] }
+        return bundleIDs(of: appName, isRunning: isRunning, isInstalled: isInstalled)
+    }
+
     /// The result of AEDeterminePermissionToAutomateTarget for an application of which several may run: that of the
     /// ones running (procNotFound when none runs); one that macOS can still ask the user about wins, then one refused, then one that is not known.
     static func alternativesResult(_ results: [Int32]) -> Int32 {

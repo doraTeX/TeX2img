@@ -2292,12 +2292,24 @@ class Converter: NSObject {
         return (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128
     }
 
+    /// Whether macOS sends keystrokes to the application without asking the user. macOS 27.3 and later allow it for each
+    /// application; earlier versions fail with an error when it is not allowed.
+    private static func keystrokesAllowed(to appName: String) -> Bool {
+        guard #available(macOS 27.3, *) else { return true }
+        let targets = PrivacyPermission.keystrokeTargets(
+            of: appName, frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            isRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty },
+            isInstalled: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
+        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: targets] as CFDictionary)
+    }
+
     /// Pastes the files that this conversion copied to the clipboard.
     private func paste(into appName: String) {
         let controller = controller, changeCount = copiedChangeCount, deadline = Date(timeIntervalSinceNow: 60)
         Self.appleScriptQueue.async {
             guard let (failure, errorInfo) = AutoPasteScript.paste(into: appName, until: deadline,
                                                                    clipboardIsOurs: { NSPasteboard.general.changeCount == changeCount },
+                                                                   keystrokesAllowed: { Self.keystrokesAllowed(to: appName) },
                                                                    compile: Self.compile),
                   !Self.showsPermissionError(errorInfo, controller, pastingInto: appName) else { return }
             controller?.showPasteError(failure, appName: appName)

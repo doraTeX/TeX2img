@@ -35,9 +35,9 @@ def expected_paste(app):
 
 # How paste ends: the failure, how many scripts were compiled, and how many ran. Each case fails at one step.
 SEQUENCE = r'''
-func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Bool = { _ in true }, slow: Double = 0, compiling: Double = 0, _ error: @escaping (Int) -> Int?) {
+func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Bool = { _ in true }, allowed: @escaping (Int) -> Bool = { _ in true }, slow: Double = 0, compiling: Double = 0, _ error: @escaping (Int) -> Int?) {
     var ran = 0, compiled = 0
-    let end = AutoPasteScript.paste(into: "Pages", until: Date(timeIntervalSinceNow: seconds), clipboardIsOurs: { ours(compiled) }, compile: { _ in
+    let end = AutoPasteScript.paste(into: "Pages", until: Date(timeIntervalSinceNow: seconds), clipboardIsOurs: { ours(compiled) }, keystrokesAllowed: { allowed(ran) }, compile: { _ in
       compiled += 1; Thread.sleep(forTimeInterval: compiling)
       return {
         ran += 1; Thread.sleep(forTimeInterval: slow)
@@ -58,6 +58,9 @@ SEQUENCE_CASES = r'''
     sequence("System Events at the key") { $0 == 4 ? -1712 : nil }
     sequence("document closed") { $0 == 3 ? 9997 : nil }
     sequence("permission") { $0 == 1 ? -1743 : nil }
+    sequence("keystrokes", allowed: { _ in false }) { _ in nil }
+    sequence("keystrokes allowed once in front", allowed: { $0 == 3 }) { _ in nil }
+    print(PrivacyPermission(appleScriptErrorNumber: AutoPasteScript.keystrokesNotAllowedErrorNumber) == .accessibility)
 '''
 SEQUENCE_EXPECTED = """ok: pasted 4 4 -
 clipboard: clipboardChanged 4 3 -
@@ -69,6 +72,9 @@ application: notResponding 2 2 info
 System Events at the key: systemEventsNotResponding 4 4 info
 document closed: noDocument 3 3 info
 permission: other("m") 1 1 info
+keystrokes: other("") 4 3 info
+keystrokes allowed once in front: pasted 4 4 -
+true
 """
 
 
@@ -122,6 +128,7 @@ def main():
             f.write(MAIN.replace("SEQUENCE_CASES", SEQUENCE_CASES) + SEQUENCE)
         binary = os.path.join(work, "autopaste")
         subprocess.run(["xcrun", "swiftc", os.path.join(ROOT, "Sources/Converter/AutoPasteScript.swift"),
+                        os.path.join(ROOT, "Sources/Converter/PrivacyPermission.swift"),
                         os.path.join(ROOT, "Sources/Extensions/Foundation/String-Extension.swift"),
                         os.path.join(ROOT, "Sources/NSString/NSString-Extension.swift"), main_file,
                         "-o", binary], check=True)

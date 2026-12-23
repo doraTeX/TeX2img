@@ -191,6 +191,13 @@ struct PermissionStatusRegression {
         check(pastedInto("Pages", installed: ["com.apple.Pages"]) == ["com.apple.Pages"], "the version installed")
         check(pastedInto("Microsoft Word") == ["com.microsoft.Word"], "an application that is not installed")
         check(pastedInto("Pages") == ["com.apple.Pages", "com.apple.iWork.Pages"], "every version of one that is not installed")
+        // Keystrokes go to the version in front.
+        func keystrokes(_ name: String, front: String?) -> [String] {
+            PrivacyPermission.keystrokeTargets(of: name, frontmost: front, isRunning: { _ in true }, isInstalled: { _ in true })
+        }
+        check(keystrokes("Pages", front: "com.apple.iWork.Pages") == ["com.apple.iWork.Pages"], "the version in front")
+        check(keystrokes("Pages", front: "com.microsoft.Word") == ["com.apple.Pages", "com.apple.iWork.Pages"], "another application in front")
+        check(keystrokes("Pages", front: nil) == ["com.apple.Pages", "com.apple.iWork.Pages"], "no application in front")
         // The target that macOS is asked about is the process.
         if var address = PrivacyPermission.address(of: 123_456) {
             var process: Int32 = 0
