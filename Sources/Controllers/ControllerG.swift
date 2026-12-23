@@ -1530,7 +1530,10 @@ class ControllerG: NSObject, OutputController, DnDDelegate {
             let after = Set((change.newValue ?? []).compactMap(\.bundleIdentifier))
             let changed = before.symmetricDifference(after)
             guard PrivacyPermission.automationApplications.contains(where: { !changed.isDisjoint(with: $0.bundleIDs) }) else { return }
-            DispatchQueue.main.async { self?.updatePermissionStatus() }
+            // Read again a little later: right after an application was killed, macOS 26 may say for a moment that none runs.
+            for delay in [0.0, 1.0, 3.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }
+            }
         }
         observeNotification(forName: NSWindow.didBecomeKeyNotification, object: colorPalleteWindow) { [weak self] notification in
             self?.colorPalleteWindowDidBecomeKey(notification)

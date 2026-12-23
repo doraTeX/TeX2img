@@ -59,7 +59,8 @@ def static_failures():
         ("runningApplicationsObservation = NSWorkspace.shared.observe(\\.runningApplications, options: [.old, .new])",
          "the lamps do not follow the applications that start and quit, System Events included"),
         ("let changed = before.symmetricDifference(after)", "an application that quits is not followed, or the others ask again"),
-        ("DispatchQueue.main.async { self?.updatePermissionStatus() }", "an application that starts or quits opens System Events"),
+        ("for delay in [0.0, 1.0, 3.0] {\n                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.updatePermissionStatus() }\n            }",
+         "an application that starts or quits opens System Events, or its lamp is not read again"),
         ("runningApplicationsObservation?.invalidate()", "the observation of the running applications is left"),
     ]:
         if needle not in controller:
