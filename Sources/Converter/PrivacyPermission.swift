@@ -83,6 +83,104 @@ enum PrivacyPermission: Equatable {
     }
 }
 
+/// Reads the permission to control each application for the lamps of Settings. An application may never answer (Word that
+/// was not running, on macOS 27), so one that is not running is not asked, each of the others is asked on a thread of its
+/// own, and one that does not answer in time is not checked. The same process is not asked again until it answers; one
+/// opened anew is, and the answer to the older question is not used. Used on the main thread.
+final class AutomationStatusReader {
+    private struct Question: Equatable {
+        let number: Int
+        let processes: Set<Int32>
+    }
+
+    /// The result of an application that has not answered.
+    private static let notAnswered: Int32 = 1
+
+    private let applications: [[String]]
+    private let processes: (String) -> [Int32]
+    private let ask: (String) -> Int32
+    private let patience: TimeInterval
+    private let show: (Int, PermissionStatus) -> Void
+    // By bundle identifier.
+    private var results: [String: Int32] = [:]
+    private var questions: [String: Question] = [:]
+    private var askAgain: Set<String> = []
+    private var lastNumber = 0
+    private var shown: [Int: PermissionStatus] = [:]
+
+    /// applications: the bundle identifiers of each lamp; processes: the process identifiers of those that run; ask: the
+    /// result of AEDeterminePermissionToAutomateTarget, called on other threads; patience: how long a lamp keeps its last
+    /// status without an answer; show: the lamp of the application at an index, called on the main thread.
+    init(applications: [[String]], processes: @escaping (String) -> [Int32], ask: @escaping (String) -> Int32,
+         patience: TimeInterval = 3, show: @escaping (Int, PermissionStatus) -> Void) {
+        self.applications = applications
+        self.processes = processes
+        self.ask = ask
+        self.patience = patience
+        self.show = show
+    }
+
+    func read() {
+        applications.joined().forEach(read)
+        showChanges()
+    }
+
+    private func read(_ bundleID: String) {
+        let running = Set(processes(bundleID))
+        if let question = questions[bundleID] {
+            if question.processes == running {
+                askAgain.insert(bundleID)
+                return
+            }
+            questions[bundleID] = nil
+            askAgain.remove(bundleID)
+            results[bundleID] = Self.notAnswered
+        }
+        guard !running.isEmpty else {
+            results[bundleID] = -600
+            return
+        }
+        if results[bundleID] == nil || results[bundleID] == -600 {
+            results[bundleID] = Self.notAnswered
+        }
+        lastNumber += 1
+        let question = Question(number: lastNumber, processes: running)
+        questions[bundleID] = question
+        let ask = ask
+        Thread.detachNewThread { [weak self] in
+            let result = ask(bundleID)
+            DispatchQueue.main.async { self?.answered(bundleID, question, result) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience) { [weak self] in
+            guard let self, self.questions[bundleID] == question else { return }
+            self.results[bundleID] = Self.notAnswered
+            self.showChanges()
+        }
+    }
+
+    private func answered(_ bundleID: String, _ question: Question, _ result: Int32) {
+        guard questions[bundleID] == question else { return }
+        questions[bundleID] = nil
+        // What changed meanwhile may have changed the answer.
+        if askAgain.remove(bundleID) != nil || Set(processes(bundleID)) != question.processes {
+            read(bundleID)
+        } else {
+            results[bundleID] = result
+        }
+        showChanges()
+    }
+
+    private func showChanges() {
+        for (index, bundleIDs) in applications.enumerated() {
+            let status = PrivacyPermission.automationStatus(PrivacyPermission.alternativesResult(bundleIDs.map { results[$0] ?? Self.notAnswered }))
+            if shown[index] != status {
+                shown[index] = status
+                show(index, status)
+            }
+        }
+    }
+}
+
 /// A lamp of Settings for a permission.
 enum PermissionStatus: Equatable {
     case allowed

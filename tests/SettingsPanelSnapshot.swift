@@ -96,7 +96,7 @@ final class ControllerG: NSObject {
     var automationStatusLamps: [(view: NSImageView, text: NSTextField)] = []
     var accessibilityStatusView: NSImageView!
     var accessibilityStatusTextField: NSTextField!
-    var permissionStatusGeneration = 0
+    var automationStatusReader: AutomationStatusReader?
     var themeChanges = 0
 
     @objc func preferencesChanged(_ sender: Any) { updateSettingsDependencies() }
@@ -375,6 +375,8 @@ check(!controller.accessibilityStatusView.isHidden && controller.accessibilitySt
 let notChecked = NSLocalizedString("Permission Not Checked", comment: "")
 check(controller.automationStatusLamps.allSatisfy { $0.view.image != nil && !$0.text.stringValue.isEmpty }, "a lamp before the first answer")
 func answer(_ bundleID: String) -> Int32 {
+    // One that is not running may never answer.
+    guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else { return -600 }
     var target = AEAddressDesc()
     let data = Array(bundleID.utf8)
     guard AECreateDesc(DescType(typeApplicationBundleID), data, data.count, &target) == noErr else { return -600 }
@@ -389,7 +391,6 @@ let expectedLamps = PrivacyPermission.automationApplications.map { application -
     case .unknown: return notChecked
     }
 }
-controller.automationStatusLamps.forEach { $0.text.stringValue = "" }
 controller.updatePermissionStatus()
 spinUntil(seconds: 20) { controller.automationStatusLamps.map(\.text.stringValue) == expectedLamps }
 check(controller.automationStatusLamps.map(\.text.stringValue) == expectedLamps,

@@ -39,18 +39,14 @@ def static_failures():
         ("show(AXIsProcessTrusted() ? .allowed : .notAllowed", "sending keystrokes is not read from AXIsProcessTrusted"),
         ("AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), false)",
          "the permission is not read without asking"),
-        ("DispatchQueue.global(qos: .utility).async { [weak self] in\n            _ = systemEventsOpened?.wait(timeout: .now() + 5)\n"
-         "            let statuses = PrivacyPermission.automationApplications.map {",
-         "Automation is asked on the main thread, or before System Events runs"),
+        ("NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, _ in\n"
+         "            DispatchQueue.main.async { self?.updatePermissionStatus() }", "System Events is not asked when it has opened"),
         ("automationStatusLamps.forEach { show(.unknown, lamp: $0.view, text: $0.text) }", "the lamps are empty until the first answer"),
-        ("PrivacyPermission.alternativesResult($0.bundleIDs.map(Self.automationPermission(bundleID:)))",
-         "the identifiers of an application are not asked together"),
-        ("let systemEventsOpened = launchingSystemEvents && settingsWindowController?.window?.isVisible == true\n"
-         "            && NSRunningApplication.runningApplications(withBundleIdentifier: PrivacyPermission.systemEventsBundleID).isEmpty\n"
-         "            ? Self.openSystemEventsInBackground() : nil\n"
-         "        // Asking may wait for the application to answer: not on the main thread.\n"
-         "        DispatchQueue.global(",
-         "System Events is opened while Settings is hidden or while it runs, or off the main thread"),
+        ("AutomationStatusReader(applications: PrivacyPermission.automationApplications.map(\\.bundleIDs), processes: Self.processes(bundleID:),\n"
+         "                                                            ask: Self.automationPermission(bundleID:))",
+         "the applications are not asked with AutomationStatusReader"),
+        ("if launchingSystemEvents && settingsWindowController?.window?.isVisible == true && Self.processes(bundleID: PrivacyPermission.systemEventsBundleID).isEmpty {\n"
+         "            openSystemEventsInBackground()", "System Events is opened while Settings is hidden or while it runs"),
         ("configuration.activates = false\n        configuration.hides = true", "System Events is opened in front"),
     ]:
         if needle not in settings:
@@ -96,6 +92,13 @@ def main():
             "Keynote of Creator Studio only": ('("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"])', '("Keynote", ["com.apple.Keynote"])'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
+            "one that is not running is asked": ("            results[bundleID] = -600\n            return\n", "            results[bundleID] = -600\n"),
+            "asked again before the answer": ("if question.processes == running {", "if question.processes == running, !askAgain.contains(bundleID) {"),
+            "one opened anew is not asked": ("if question.processes == running {", "if !running.isEmpty {"),
+            "the late answer is kept": ("if askAgain.remove(bundleID) != nil || ", "if "),
+            "one that quit shows its answer": (" || Set(processes(bundleID)) != question.processes {", " {"),
+            "the old answer is used": ("guard questions[bundleID] == question else { return }\n        questions[bundleID] = nil", "questions[bundleID] = nil"),
+            "the last status is left without an answer": ("            self.results[bundleID] = Self.notAnswered\n            self.showChanges()", "            _ = self"),
         }
         for name, (old, new) in mutations.items():
             assert source.count(old) == 1, name
