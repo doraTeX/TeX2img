@@ -92,13 +92,13 @@ def main():
             "Keynote of Creator Studio only": ('("Keynote", ["com.apple.Keynote", "com.apple.iWork.Keynote"])', '("Keynote", ["com.apple.Keynote"])'),
             "a version that is not running decides": ("let running = results.filter { $0 != -600 }", "let running = results"),
             "the first answer decides": ("return running.first { $0 == -1743 || $0 == -1744 } ?? running.first { $0 != 0 }", "return running.first { $0 != 0 }"),
-            "one that is not running is asked": ("applications[index].filter { !processes($0).isEmpty }", "applications[index]"),
-            "asked again before the answer": ("if question.processes == running {", "if question.processes == running, !askAgain.contains(index) {"),
+            "one that is not running is asked": ("            results[bundleID] = -600\n            return\n", "            results[bundleID] = -600\n"),
+            "asked again before the answer": ("if question.processes == running {", "if question.processes == running, !askAgain.contains(bundleID) {"),
             "one opened anew is not asked": ("if question.processes == running {", "if !running.isEmpty {"),
-            "the late answer is kept": ("if askAgain.remove(index) != nil || ", "if "),
-            "one that quit shows its answer": (" || runningProcesses(index) != question.processes {", " {"),
-            "the old answer is used": ("guard questions[index] == question else { return }\n        questions[index] = nil", "questions[index] = nil"),
-            "the last status is left without an answer": ("            self.update(index, .unknown)", "            _ = self"),
+            "the late answer is kept": ("if askAgain.remove(bundleID) != nil || ", "if "),
+            "one that quit shows its answer": (" || Set(processes(bundleID)) != question.processes {", " {"),
+            "the old answer is used": ("guard questions[bundleID] == question else { return }\n        questions[bundleID] = nil", "questions[bundleID] = nil"),
+            "the last status is left without an answer": ("            self.results[bundleID] = Self.notAnswered\n            self.showChanges()", "            _ = self"),
         }
         for name, (old, new) in mutations.items():
             assert source.count(old) == 1, name

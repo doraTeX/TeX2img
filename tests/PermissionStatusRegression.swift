@@ -81,6 +81,27 @@ struct PermissionStatusRegression {
         // C opens; it quits before its answer comes.
         set("c", 0); running["c"] = 3; reader.read(); running["c"] = nil; spin { count("c") == 1 }; spin(0.2)
         check(shown[2] == .notRunning, "an application that quit before its answer: \(shown)")
+        // The two versions of an application are asked apart: one that does not answer is not asked again when the other
+        // opens and quits, and what the other answers is shown when it is not allowed.
+        block(true)
+        var versions: [String: Int32] = ["b": 100], pair: PermissionStatus?
+        let before = count("b")
+        let both = AutomationStatusReader(applications: [["b", "e"]], processes: { versions[$0].map { [$0] } ?? [] }, ask: { id in
+            lock.lock(); asked.append(id); let answer = answers[id] ?? -600, waits = blocked && id == "b"; lock.unlock()
+            if waits { release.wait() }
+            return answer
+        }, patience: 0.2, show: { pair = $1 })
+        set("e", 0); both.read()
+        for process in Int32(201)...204 {
+            versions["e"] = process; both.read(); spin { count("e") == Int(process) - 200 }; spin(0.05)
+            check(pair == .unknown, "allowed for one version, not known for the other: \(String(describing: pair))")
+            versions["e"] = nil; both.read()
+        }
+        check(count("b") == before + 1, "the version that does not answer is asked again: \(count("b") - before)")
+        set("e", -1743); versions["e"] = 205; both.read(); spin { pair == .notAllowed }
+        check(pair == .notAllowed, "the other version is not allowed: \(String(describing: pair))")
+        versions["e"] = nil; set("b", 0); block(false); release.signal(); both.read(); spin { pair == .allowed }
+        check(pair == .allowed, "the version that answers at last: \(String(describing: pair))")
         if failures.isEmpty { print("PASS: permission lamps") } else {
             for failure in failures { FileHandle.standardError.write("FAIL: \(failure)\n".data(using: .utf8)!) }
             exit(1)
