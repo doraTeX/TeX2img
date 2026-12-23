@@ -5,6 +5,9 @@ import Quartz
 import UniformTypeIdentifiers
 
 private let resolutionScale = 5.0
+/// The pixels per point of a bitmap image: those of a Retina screen, on every screen, so that the size of the image does
+/// not depend on the Mac.
+private let bitmapDensity: CGFloat = 2
 private let emptyBBox = "%%BoundingBox: 0 0 0 0\n"
 private let eaKey = "com.loveinequality.TeX2img"
 private let targetExtensions = ["eps", "pdf", "svg", "svgz", "jpg", "png", "gif", "tiff", "bmp"]
@@ -801,15 +804,38 @@ class Converter: NSObject {
         let size = srcImage.size
         let bgColor = fillColor.usingColorSpace(.deviceRGB) ?? fillColor
 
-        let backgroundImage = NSImage(size: size)
-        backgroundImage.lockFocus()
-        bgColor.set()
-        NSBezierPath.fill(NSRect(x: 0, y: 0, width: size.width, height: size.height))
-        srcImage.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1.0)
-        backgroundImage.unlockFocus()
+        return bitmap(size: size, pixelsWide: bitmapRep.pixelsWide, pixelsHigh: bitmapRep.pixelsHigh) {
+            bgColor.set()
+            NSBezierPath.fill(NSRect(x: 0, y: 0, width: size.width, height: size.height))
+            srcImage.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1.0)
+        }
+    }
 
-        guard let tiffRepresentation = backgroundImage.tiffRepresentation else { return nil }
-        return NSBitmapImageRep(data: tiffRepresentation)
+    /// Draws a bitmap of a size in points, with `bitmapDensity` pixels per point. A part of a pixel at the edge is a pixel.
+    private func bitmap(size: NSSize, draw: () -> Void) -> NSBitmapImageRep? {
+        bitmap(size: size,
+               pixelsWide: Int((size.width * bitmapDensity).rounded(.up)),
+               pixelsHigh: Int((size.height * bitmapDensity).rounded(.up)),
+               draw: draw)
+    }
+
+    private func bitmap(size: NSSize, pixelsWide: Int, pixelsHigh: Int, draw: () -> Void) -> NSBitmapImageRep? {
+        // The colors of the screen, else sRGB: a bitmap cannot be drawn in some color spaces, such as that of a gray screen.
+        let contexts = [mainScreenColorSpace(), CGColorSpace(name: CGColorSpace.sRGB)].lazy.compactMap { $0 }.compactMap {
+            CGContext(data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let context = contexts.first else { return nil }
+        context.scaleBy(x: bitmapDensity, y: bitmapDensity)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let drawn = context.makeImage() else { return nil }
+        let drawnRep = NSBitmapImageRep(cgImage: drawn)
+        drawnRep.size = size
+        return drawnRep.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
     }
 
     private func gif89aData(fromGIF87aData gif87aData: Data?) -> Data? {
@@ -820,15 +846,11 @@ class Converter: NSObject {
         return gif89aData as Data
     }
 
-    private func mainScreenBackingScaleFactor() -> CGFloat {
+    private func mainScreenColorSpace() -> CGColorSpace? {
         if Thread.isMainThread {
-            return NSScreen.main?.backingScaleFactor ?? 1.0
+            return NSScreen.main?.colorSpace?.cgColorSpace
         }
-        var factor: CGFloat = 1.0
-        DispatchQueue.main.sync {
-            factor = NSScreen.main?.backingScaleFactor ?? 1.0
-        }
-        return factor
+        return DispatchQueue.main.sync { NSScreen.main?.colorSpace?.cgColorSpace }
     }
 
     private func copyFilePathsToPasteboard(_ paths: [String]) {
@@ -896,11 +918,10 @@ class Converter: NSObject {
             thisTopMargin *= CGFloat(resolutionLevel)
             thisBottomMargin *= CGFloat(resolutionLevel)
         } else {
-            let factor = mainScreenBackingScaleFactor()
-            thisLeftMargin /= factor
-            thisRightMargin /= factor
-            thisTopMargin /= factor
-            thisBottomMargin /= factor
+            thisLeftMargin /= bitmapDensity
+            thisRightMargin /= bitmapDensity
+            thisTopMargin /= bitmapDensity
+            thisBottomMargin /= bitmapDensity
         }
 
         // As in TeX2img 2.x: the page is truncated to whole pixels, the margins are added as they are.
@@ -926,20 +947,16 @@ class Converter: NSObject {
         }
         let size = NSSize(width: pixelWidth, height: pixelHeight)
 
-        let image = NSImage(size: size)
-        image.lockFocus()
-        if extension_ == "bmp" || !transparentFlag {
-            let bgColor = fillColor.usingColorSpace(.deviceRGB) ?? fillColor
-            bgColor.set()
-            NSBezierPath.fill(NSRect(x: 0, y: 0, width: size.width, height: size.height))
-        }
-        pdfImageRep.draw(in: NSRect(x: thisLeftMargin, y: thisBottomMargin,
-                                    width: width * CGFloat(resolutionLevel),
-                                    height: height * CGFloat(resolutionLevel)))
-        image.unlockFocus()
-
-        guard let tiffRepresentation = image.tiffRepresentation,
-              var imageRep = NSBitmapImageRep(data: tiffRepresentation) else {
+        guard var imageRep = bitmap(size: size, draw: {
+            if extension_ == "bmp" || !transparentFlag {
+                let bgColor = fillColor.usingColorSpace(.deviceRGB) ?? fillColor
+                bgColor.set()
+                NSBezierPath.fill(NSRect(x: 0, y: 0, width: size.width, height: size.height))
+            }
+            pdfImageRep.draw(in: NSRect(x: thisLeftMargin, y: thisBottomMargin,
+                                        width: width * CGFloat(resolutionLevel),
+                                        height: height * CGFloat(resolutionLevel)))
+        }) else {
             controller?.showImageSizeError()
             return false
         }
