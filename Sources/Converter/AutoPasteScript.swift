@@ -5,6 +5,11 @@ enum PasteFailure: Equatable {
     case noDocument
     case notFrontmost
     case notResponding
+    case systemEventsNotResponding
+    /// The time for the whole paste ran out, the time that it waited for an earlier one included.
+    case timedOut
+    /// The clipboard no longer has the generated files.
+    case clipboardChanged
     /// Any other error, with the message of the script.
     case other(String)
 
@@ -25,24 +30,46 @@ enum AutoPasteScript {
     static let noDocumentErrorNumber = 9997
     static let notFrontmostErrorNumber = 9998
 
-    /// Pastes the clipboard into the document of the application. The keystroke goes to whichever application is in front,
-    /// so it is sent only after this one has come there. An application that does not answer makes the error -1712.
-    static func paste(into appName: String) -> String {
+    /// Pastes the clipboard into the document of the application, and returns why it failed, with the error of the script
+    /// if there is one. The keystroke goes to whichever application is in front, so everything that may wait (macOS asking
+    /// the user to allow System Events, the application opening and coming to the front) is done before, and the document,
+    /// the application in front and the clipboard are checked again just before it. Nothing is sent after the deadline.
+    static func paste(into appName: String, until deadline: Date, clipboardIsOurs: () -> Bool,
+                      execute: (String) -> NSDictionary?) -> (failure: PasteFailure, errorInfo: NSDictionary?)? {
+        for step in Step.allCases {
+            // with timeout takes whole seconds.
+            let seconds = Int(deadline.timeIntervalSinceNow)
+            guard seconds > 0 else { return (.timedOut, nil) }
+            guard clipboardIsOurs() else { return (.clipboardChanged, nil) }
+            guard let errorInfo = execute(script(of: step, appName: appName, seconds: seconds)) else { continue }
+            let failure = PasteFailure(errorNumber: (errorInfo[NSAppleScript.errorNumber] as? NSNumber)?.intValue,
+                                       message: errorInfo[NSAppleScript.errorMessage] as? String ?? "")
+            return (failure == .notResponding && step == .askSystemEvents ? .systemEventsNotResponding : failure, errorInfo)
+        }
+        return nil
+    }
+
+    enum Step: CaseIterable {
+        case askSystemEvents, prepare, send
+    }
+
+    /// Each command of the script waits for its answer for the seconds at the most.
+    static func script(of step: Step, appName: String, seconds: Int) -> String {
         let application = "application \(appName.quotingForAppleScript())"
-        return script([
-            "with timeout of 60 seconds",
-            "tell \(application)",
-            "activate",
-            "if (count \(appName == "Microsoft PowerPoint" ? "presentations" : "documents")) is 0 then error number \(noDocumentErrorNumber)",
-            "end tell",
-            "repeat 50 times",
-            "if frontmost of \(application) then exit repeat",
-            "delay 0.1",
-            "end repeat",
-            "if not (frontmost of \(application)) then error number \(notFrontmostErrorNumber)",
-            "tell application \"System Events\" to keystroke \"v\" using command down",
-            "end timeout",
-        ])
+        let checkDocument = "if (count \(appName == "Microsoft PowerPoint" ? "presentations" : "documents")) is 0 then error number \(noDocumentErrorNumber)"
+        let checkFrontmost = "if not (frontmost of \(application)) then error number \(notFrontmostErrorNumber)"
+        let lines: [String]
+        switch step {
+        case .askSystemEvents:
+            lines = ["tell application \"System Events\" to count processes"]
+        case .prepare:
+            lines = ["tell \(application)", "activate", checkDocument, "end tell",
+                     "repeat 50 times", "if frontmost of \(application) then exit repeat", "delay 0.1", "end repeat", checkFrontmost]
+        case .send:
+            lines = ["tell \(application)", checkDocument, "end tell", checkFrontmost,
+                     "tell application \"System Events\" to keystroke \"v\" using command down"]
+        }
+        return script(["with timeout of \(seconds) seconds"] + lines + ["end timeout"])
     }
 
     /// The error number of the Illustrator script when some files could not be placed in any way; its message lists them.

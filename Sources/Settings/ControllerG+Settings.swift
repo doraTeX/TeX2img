@@ -499,11 +499,14 @@ extension ControllerG {
 
     /// Has macOS ask the user to allow TeX2img to control the application of the row.
     @objc func requestAutomationPermission(_ sender: NSButton) {
-        let bundleIDs = PrivacyPermission.automationApplications[sender.tag].bundleIDs.filter { !Self.processes(bundleID: $0).isEmpty }
+        let bundleIDs = PrivacyPermission.automationApplications[sender.tag].bundleIDs
         sender.isEnabled = false
         // It answers when the user has.
         Thread.detachNewThread { [weak self] in
-            bundleIDs.forEach { _ = Self.automationPermission(bundleID: $0, asksUser: true) }
+            // One that has quit while the user answered for another may never answer.
+            for bundleID in bundleIDs where !Self.processes(bundleID: bundleID).isEmpty {
+                _ = Self.automationPermission(bundleID: bundleID, asksUser: true)
+            }
             DispatchQueue.main.async {
                 sender.isEnabled = true
                 self?.updatePermissionStatus()

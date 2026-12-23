@@ -16,18 +16,52 @@ case "failures":
     print([9997, 9998, -1712, -2740, nil].map { "\(PasteFailure(errorNumber: $0, message: "m"))" }.joined(separator: " "))
 case "illustrator": print(AutoPasteScript.illustrator(paths, ungroup: false), terminator: "")
 case "illustrator-ungroup": print(AutoPasteScript.illustrator(paths, ungroup: true), terminator: "")
-default: print(AutoPasteScript.paste(into: CommandLine.arguments[1]), terminator: "")
+case "sequence":SEQUENCE_CASES
+default: AutoPasteScript.Step.allCases.forEach { print(AutoPasteScript.script(of: $0, appName: CommandLine.arguments[1], seconds: 7), terminator: "") }
 }
 '''
 
 def expected_paste(app):
-    """Nothing is sent to System Events before the checks of the document and of the application in front."""
-    lines = ["with timeout of 60 seconds", 'tell application "%s"' % app, "activate",
-             "if (count %s) is 0 then error number 9997" % ("presentations" if app == "Microsoft PowerPoint" else "documents"),
-             "end tell", "repeat 50 times", 'if frontmost of application "%s" then exit repeat' % app, "delay 0.1", "end repeat",
-             'if not (frontmost of application "%s") then error number 9998' % app,
-             'tell application "System Events" to keystroke "v" using command down', "end timeout"]
-    return "".join(line + "\n" for line in lines)
+    """The scripts of the three steps: the document and the application in front are checked again just before the key."""
+    count = "if (count %s) is 0 then error number 9997" % ("presentations" if app == "Microsoft PowerPoint" else "documents")
+    front = 'if not (frontmost of application "%s") then error number 9998' % app
+    steps = [['tell application "System Events" to count processes'],
+             ['tell application "%s"' % app, "activate", count, "end tell", "repeat 50 times",
+              'if frontmost of application "%s" then exit repeat' % app, "delay 0.1", "end repeat", front],
+             ['tell application "%s"' % app, count, "end tell", front, 'tell application "System Events" to keystroke "v" using command down']]
+    return "".join(line + "\n" for lines in steps for line in ["with timeout of 7 seconds"] + lines + ["end timeout"])
+
+
+# How paste ends: the failure, and how many scripts ran. Each case fails at one step.
+SEQUENCE = r'''
+func sequence(_ name: String, seconds: Double = 60, ours: @escaping (Int) -> Bool = { _ in true }, slow: Double = 0, _ error: @escaping (Int) -> Int?) {
+    var ran = 0
+    let end = AutoPasteScript.paste(into: "Pages", until: Date(timeIntervalSinceNow: seconds), clipboardIsOurs: { ours(ran) }, execute: { _ in
+        ran += 1; Thread.sleep(forTimeInterval: slow)
+        return error(ran).map { [NSAppleScript.errorNumber: $0, NSAppleScript.errorMessage: "m"] as NSDictionary }
+    })
+    print("\(name): \(end.map { "\($0.failure)" } ?? "pasted") \(ran) \(end?.errorInfo == nil ? "-" : "info")")
+}
+'''
+SEQUENCE_CASES = r'''
+    sequence("ok") { _ in nil }
+    sequence("clipboard", ours: { $0 < 2 }) { _ in nil }
+    sequence("expired", seconds: 0) { _ in nil }
+    sequence("slow", seconds: 2.2, slow: 0.7) { _ in nil }
+    sequence("System Events") { $0 == 1 ? -1712 : nil }
+    sequence("application") { $0 == 2 ? -1712 : nil }
+    sequence("document closed") { $0 == 3 ? 9997 : nil }
+    sequence("permission") { $0 == 1 ? -1743 : nil }
+'''
+SEQUENCE_EXPECTED = """ok: pasted 3 -
+clipboard: clipboardChanged 2 -
+expired: timedOut 0 -
+slow: timedOut 2 -
+System Events: systemEventsNotResponding 1 info
+application: notResponding 2 info
+document closed: noDocument 3 info
+permission: other("m") 1 info
+"""
 
 
 ILLUSTRATOR_PATHS = ["/tmp/a b/out-1.eps", '/tmp/q"uote\\back/out-2.eps']
@@ -77,13 +111,14 @@ def main():
     try:
         main_file = os.path.join(work, "main.swift")
         with open(main_file, "w") as f:
-            f.write(MAIN)
+            f.write(MAIN.replace("SEQUENCE_CASES", SEQUENCE_CASES) + SEQUENCE)
         binary = os.path.join(work, "autopaste")
         subprocess.run(["xcrun", "swiftc", os.path.join(ROOT, "Sources/Converter/AutoPasteScript.swift"),
                         os.path.join(ROOT, "Sources/Extensions/Foundation/String-Extension.swift"),
                         os.path.join(ROOT, "Sources/NSString/NSString-Extension.swift"), main_file,
                         "-o", binary], check=True)
         cases = [([app], expected_paste(app)) for app in ("Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote")]
+        cases.append((["sequence"], SEQUENCE_EXPECTED))
         cases.append((["failures"], 'noDocument notFrontmost notResponding other("m") other("m")\n'))
         failures = 0
         for args, expected in cases:

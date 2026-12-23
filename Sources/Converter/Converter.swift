@@ -144,6 +144,8 @@ class Converter: NSObject {
     private var speedPriorityMode = false
     private var embedSource = false
     private var copyToClipboard = false
+    /// The change count of the clipboard after the last copy.
+    private var copiedChangeCount = 0
     private var additionalInputPath: String?
     private var inputFilePath: String?
     private var pdfInputMode = false
@@ -870,6 +872,7 @@ class Converter: NSObject {
             pboard.declareTypes([.fileURL], owner: nil)
             pboard.clearContents()
             pboard.writeObjects(urls)
+            self.copiedChangeCount = pboard.changeCount
         }
         if Thread.isMainThread {
             work()
@@ -2262,24 +2265,44 @@ class Converter: NSObject {
 
         return true
     }
-    /// The scripts that control other applications run here one after another, not on the main thread: an application that
-    /// does not answer, or macOS asking the user to allow it, would hold TeX2img meanwhile.
-    private static let appleScriptQueue = DispatchQueue(label: "TeX2img.AppleScript", qos: .userInitiated)
+    /// Every AppleScript of TeX2img runs here, one after another and not on the main thread: an application that does not
+    /// answer, or macOS asking the user to allow it, would hold TeX2img meanwhile. The main thread must not wait for it.
+    static let appleScriptQueue = DispatchQueue(label: "TeX2img.AppleScript", qos: .userInitiated)
 
-    /// Runs the script and shows the permission that it failed for lack of, or hands any other error to showFailure.
-    private func runAppleScript(_ script: String, showFailure: @escaping (OutputController?, _ number: Int?, _ message: String) -> Void) {
-        let controller = controller
+    /// Runs the script; the error, or nil when it succeeded.
+    private static func execute(_ script: String) -> NSDictionary? {
+        autoreleasepool {
+            var errorInfo: NSDictionary?
+            return NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil ? errorInfo ?? [:] : nil
+        }
+    }
+
+    /// Shows the permission that the script failed for lack of; false for any other error. Cancelling shows nothing.
+    private static func showsPermissionError(_ errorInfo: NSDictionary?, _ controller: OutputController?) -> Bool {
+        if let missing = PrivacyPermission.from(appleScriptError: errorInfo) {
+            controller?.showPermissionError(missing.permission, appName: missing.appName)
+            return true
+        }
+        return (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -128
+    }
+
+    /// Pastes the files that this conversion copied to the clipboard.
+    private func paste(into appName: String) {
+        let controller = controller, changeCount = copiedChangeCount, deadline = Date(timeIntervalSinceNow: 60)
         Self.appleScriptQueue.async {
-            autoreleasepool {
-                var errorInfo: NSDictionary?
-                guard NSAppleScript(source: script)?.executeAndReturnError(&errorInfo) == nil else { return }
-                let number = (errorInfo?[NSAppleScript.errorNumber] as? NSNumber)?.intValue
-                if let missing = PrivacyPermission.from(appleScriptError: errorInfo) {
-                    controller?.showPermissionError(missing.permission, appName: missing.appName)
-                } else if number != -128 {
-                    showFailure(controller, number, errorInfo?[NSAppleScript.errorMessage] as? String ?? "")
-                }
-            }
+            guard let (failure, errorInfo) = AutoPasteScript.paste(into: appName, until: deadline,
+                                                                   clipboardIsOurs: { NSPasteboard.general.changeCount == changeCount },
+                                                                   execute: Self.execute),
+                  !Self.showsPermissionError(errorInfo, controller) else { return }
+            controller?.showPasteError(failure, appName: appName)
+        }
+    }
+
+    private func placeInIllustrator(_ files: [String]) {
+        let controller = controller, script = AutoPasteScript.illustrator(files, ungroup: ungroupFlag)
+        Self.appleScriptQueue.async {
+            guard let errorInfo = Self.execute(script), !Self.showsPermissionError(errorInfo, controller) else { return }
+            controller?.showIllustratorPlacementError(errorInfo[NSAppleScript.errorMessage] as? String ?? "")
         }
     }
 
@@ -2514,17 +2537,12 @@ class Converter: NSObject {
         if status && copyToClipboard && autoPasteFlag && autoPasteDestination != 0 && !generatedFiles.isEmpty {
             let appNames = ["Microsoft Word", "Microsoft PowerPoint", "Pages", "Numbers", "Keynote"]
             if appNames.indices.contains(autoPasteDestination - 1) {
-                let appName = appNames[autoPasteDestination - 1]
-                runAppleScript(AutoPasteScript.paste(into: appName)) { controller, number, message in
-                    controller?.showPasteError(PasteFailure(errorNumber: number, message: message), appName: appName)
-                }
+                paste(into: appNames[autoPasteDestination - 1])
             }
         }
 
         if status && embedInIllustratorFlag && !generatedFiles.isEmpty {
-            runAppleScript(AutoPasteScript.illustrator(generatedFiles, ungroup: ungroupFlag)) { controller, _, message in
-                controller?.showIllustratorPlacementError(message)
-            }
+            placeInIllustrator(generatedFiles)
         }
 
         if status {

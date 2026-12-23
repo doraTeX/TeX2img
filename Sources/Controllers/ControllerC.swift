@@ -334,6 +334,9 @@ class ControllerC: NSObject, OutputController {
         case .noDocument: reason = "No document is open in \(appName)."
         case .notFrontmost: reason = "\(appName) did not come to the front."
         case .notResponding: reason = "\(appName) is not responding."
+        case .systemEventsNotResponding: reason = "System Events is not responding."
+        case .timedOut: reason = "It took too long."
+        case .clipboardChanged: reason = "The clipboard was changed before pasting."
         case .other(let message): reason = message
         }
         UtilityC.printStdErr("tex2img: [Error] Could not paste the generated files into \(appName).\n\(reason)\n")

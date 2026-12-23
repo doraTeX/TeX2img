@@ -31,6 +31,8 @@
 "pasteErrorNoDocument" = "No document is open in %@.";
 "pasteErrorNotFrontmost" = "%@ did not come to the front.";
 "pasteErrorNotResponding" = "%@ is not responding.";
+"pasteErrorTimedOut" = "It took too long.";
+"pasteErrorClipboardChanged" = "The clipboard was changed before pasting.";
 "Open System Settings" = "Open System Settings";
 "notificationPermissionErrorMsg" = "TeX2img is not allowed to send notifications.";
 "notificationPermissionErrorInfo" = "Allow notifications from TeX2img in Notifications, or turn off “Send a notification” in the settings of TeX2img.";

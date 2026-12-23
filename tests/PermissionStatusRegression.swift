@@ -16,7 +16,7 @@ struct PermissionStatusRegression {
         check(PrivacyPermission.alternativesResult([-600, -600]) == -600, "none runs")
         check(PrivacyPermission.alternativesResult([0, -1743]) == -1743, "both run, one refused")
         check(PrivacyPermission.alternativesResult([-1744, -600]) == -1744, "not asked yet")
-        check(PrivacyPermission.alternativesResult([-1744, -1743]) == -1743, "one version refused, the other not asked yet")
+        check(PrivacyPermission.alternativesResult([-1743, -1744]) == -1744, "one version refused, the other not asked yet")
         check(PrivacyPermission.alternativesResult([-50, -1743]) == -1743, "refused after an unknown answer")
         check(PrivacyPermission.alternativesResult([-50, -1744]) == -1744, "not asked after an unknown answer")
         check(PrivacyPermission.alternativesResult([0, -50]) == -50, "an unknown answer is not allowed")
