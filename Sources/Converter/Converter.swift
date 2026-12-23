@@ -804,36 +804,43 @@ class Converter: NSObject {
         let size = srcImage.size
         let bgColor = fillColor.usingColorSpace(.deviceRGB) ?? fillColor
 
-        return bitmap(size: size, pixelsWide: bitmapRep.pixelsWide, pixelsHigh: bitmapRep.pixelsHigh) {
+        return bitmap(size: size) {
             bgColor.set()
             NSBezierPath.fill(NSRect(x: 0, y: 0, width: size.width, height: size.height))
             srcImage.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1.0)
         }
     }
 
-    /// Draws a bitmap of a size in points, with `bitmapDensity` pixels per point. A part of a pixel at the edge is a pixel.
+    /// Draws a bitmap of a size in points with `bitmapDensity` pixels per point, with the result of `NSImage.lockFocus` on a
+    /// Retina screen: in the colors of the screen, and, when a part of a pixel at the edge makes a pixel, converted to sRGB.
     private func bitmap(size: NSSize, draw: () -> Void) -> NSBitmapImageRep? {
-        bitmap(size: size,
-               pixelsWide: Int((size.width * bitmapDensity).rounded(.up)),
-               pixelsHigh: Int((size.height * bitmapDensity).rounded(.up)),
-               draw: draw)
-    }
+        let width = size.width * bitmapDensity, height = size.height * bitmapDensity
+        let pixels = CGRect(x: 0, y: 0, width: width.rounded(.up), height: height.rounded(.up))
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)
 
-    private func bitmap(size: NSSize, pixelsWide: Int, pixelsHigh: Int, draw: () -> Void) -> NSBitmapImageRep? {
-        // The colors of the screen, else sRGB: a bitmap cannot be drawn in some color spaces, such as that of a gray screen.
-        let contexts = [mainScreenColorSpace(), CGColorSpace(name: CGColorSpace.sRGB)].lazy.compactMap { $0 }.compactMap {
-            CGContext(data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
-                      space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        func context(_ colorSpace: CGColorSpace?) -> CGContext? {
+            colorSpace.flatMap {
+                CGContext(data: nil, width: Int(pixels.width), height: Int(pixels.height), bitsPerComponent: 8, bytesPerRow: 0,
+                          space: $0, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            }
         }
-        guard let context = contexts.first else { return nil }
-        context.scaleBy(x: bitmapDensity, y: bitmapDensity)
+
+        // A bitmap cannot be drawn in some color spaces, such as that of a gray screen.
+        guard let drawing = context(mainScreenColorSpace()) ?? context(sRGB) else { return nil }
+        drawing.scaleBy(x: bitmapDensity, y: bitmapDensity)
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: drawing, flipped: false)
         draw()
         NSGraphicsContext.restoreGraphicsState()
 
-        guard let drawn = context.makeImage() else { return nil }
-        let drawnRep = NSBitmapImageRep(cgImage: drawn)
+        guard var image = drawing.makeImage() else { return nil }
+        if pixels.size != CGSize(width: width, height: height) {
+            guard let converting = context(sRGB) else { return nil }
+            converting.draw(image, in: pixels)
+            guard let converted = converting.makeImage() else { return nil }
+            image = converted
+        }
+        let drawnRep = NSBitmapImageRep(cgImage: image)
         drawnRep.size = size
         return drawnRep.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
     }

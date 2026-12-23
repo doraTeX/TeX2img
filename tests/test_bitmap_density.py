@@ -17,6 +17,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from PIL import Image
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', required=True)
 tool = Path(parser.parse_args().app) / 'Contents/SharedSupport/bin/tex2img'
@@ -92,17 +94,29 @@ with tempfile.TemporaryDirectory(prefix='tex2img-density-') as tmp:
         return int(listed[listed.index('pixelWidth:') + 1]), int(listed[listed.index('pixelHeight:') + 1])
 
     # The page is 300 x 200.
-    cases = [((e, '--resolution', '5', *t), (600, 400)) for e in ('png', 'jpg', 'gif', 'tiff', 'bmp') for t in ((), ('--transparent',))]
+    cases = [((e, '--resolution', '5', *t), (600, 400)) for e in ('png', 'jpg', 'gif', 'tiff', 'bmp') for t in (('--transparent',), ('--no-transparent',))]
     cases += [(('png', '--resolution', '15'), (1800, 1200)),
               (('png', '--resolution', '5', '--margins', '10', '--unit', 'px'), (620, 420)),
               (('png', '--resolution', '15', '--margins', '7', '--unit', 'px'), (1814, 1214)),
               (('jpg', '--resolution', '15', '--margins', '7', '--unit', 'px'), (1814, 1214)),
               (('png', '--resolution', '5', '--margins', '10', '--unit', 'bp'), (640, 440)),
-              (('png', '--resolution', '15', '--margins', '10', '--unit', 'bp'), (1920, 1320))]
+              (('png', '--resolution', '15', '--margins', '10', '--unit', 'bp'), (1920, 1320)),
+              # 362.4 x 242.4 points: a part of a pixel at the edge is a pixel.
+              (('png', '--resolution', '6', '--margins', '1', '--unit', 'bp', '--transparent'), (725, 485)),
+              (('png', '--resolution', '6', '--margins', '1', '--unit', 'bp', '--no-transparent'), (725, 485))]
+    # 372 x 252 points and an error of rounding: the background fills the whole image, without a clear line at the edges.
+    edge = ('--resolution', '6', '--margins', '5', '--unit', 'bp', '--no-transparent')
+    cases += [((e, *edge), (744, 504)) for e in ('png', 'jpg', 'gif', 'tiff', 'bmp')]
     jobs = [(factor, *case) for case in cases for factor in (1, 2)]
     with ThreadPoolExecutor(4) as pool:
         for (factor, arguments, expected), found in zip(jobs, pool.map(lambda job: size(job[0], *job[1]), jobs)):
             check(found == expected, f'scale factor {factor}: {" ".join(arguments)} is {expected[0]} x {expected[1]}', found)
+
+    for factor in (1, 2):
+        for extension in ('png', 'gif', 'tiff', 'bmp'):
+            with Image.open(root / f'{factor}-{"".join(edge)}.{extension}') as image:
+                alpha = image.convert('RGBA').getchannel('A').getextrema()
+            check(alpha == (255, 255), f'scale factor {factor}: {extension} {" ".join(edge)} is opaque', alpha)
 
 print(f'{failures} failures' if failures else 'All bitmap density checks passed.')
 sys.exit(1 if failures else 0)
