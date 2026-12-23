@@ -189,7 +189,8 @@ struct PermissionStatusRegression {
         }
         check(pastedInto("Pages", running: ["com.apple.iWork.Pages"], installed: ["com.apple.Pages", "com.apple.iWork.Pages"]) == ["com.apple.iWork.Pages"], "the version that runs")
         check(pastedInto("Pages", installed: ["com.apple.Pages"]) == ["com.apple.Pages"], "the version installed")
-        check(pastedInto("Microsoft Word") == ["com.microsoft.Word"], "an application that is not installed is not named")
+        check(pastedInto("Microsoft Word") == ["com.microsoft.Word"], "an application that is not installed")
+        check(pastedInto("Pages") == ["com.apple.Pages", "com.apple.iWork.Pages"], "every version of one that is not installed")
         // The target that macOS is asked about is the process.
         if var address = PrivacyPermission.address(of: 123_456) {
             var process: Int32 = 0
