@@ -3,10 +3,13 @@
 source in the output. (PDFDocument.write(to:) goes through a file named after the output in the temporary folder that
 all processes share: the annotation with the source was lost, or was that of another conversion, with exit code 0.)
 
+An output is written once, with its source: in a folder where files can be made but not removed, no other file is left.
+
 The "TeX" is a script that copies a PDF of three pages; nothing is typeset. gs is needed on PATH.
 Usage: python3 tests/test_cli_parallel_source.py --app path/to/TeX2img.app
 """
 import argparse
+import getpass
 import os
 from pathlib import Path
 import subprocess
@@ -71,6 +74,23 @@ with tempfile.TemporaryDirectory(prefix='tex2img-parallel-source-') as tmp:
                         failures.append(f'{folder.name}/{name}: ' + ('the source is missing' if not first else f'another source: {first}'))
                     if any(others):
                         failures.append(f'{folder.name}/{name}: a source on a page after the first')
+
+    # Files made in this folder cannot be removed or replaced.
+    for merge, names in (('--no-merge-output-files', ['out-2.pdf', 'out-3.pdf', 'out.pdf']), ('--merge-output-files', ['out.pdf'])):
+        folder = root / f'no-delete{merge}'
+        output = folder / 'output'
+        output.mkdir(parents=True)
+        source = '% 原稿\n\\documentclass{article}\\begin{document}\\end{document}\n'
+        (folder / 'in.tex').write_text(source)
+        subprocess.run(['/bin/chmod', '+a', f'user:{getpass.getuser()} deny delete,file_inherit', str(output)], check=True)
+        try:
+            result = subprocess.run([cli, '--no-preview', '--no-copy-to-clipboard', '--with-text', merge, '--latex', str(fake),
+                                     'in.tex', 'output/out.pdf'], cwd=folder, env=env, capture_output=True, text=True, timeout=120)
+            made = sorted(p.name for p in output.iterdir())
+            if result.returncode != 0 or made != names or any(sources(output / n)[0] != [source] for n in names):
+                failures.append(f'{folder.name}: exit {result.returncode}, {made}\n{(result.stdout + result.stderr)[-2000:]}')
+        finally:
+            subprocess.run(['/bin/chmod', '-N', *map(str, output.iterdir()), str(output)], check=True)
 
 if failures:
     print('\n'.join(failures))
