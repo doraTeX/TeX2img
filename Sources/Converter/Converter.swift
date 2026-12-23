@@ -1435,20 +1435,26 @@ class Converter: NSObject {
         return true
     }
 
-    private func embedTeXSource(_ texFilePath: String, intoFile filePath: String) {
+    /// The source to keep in the outputs. nil when it is not kept or cannot be read.
+    private func sourceToEmbed(_ texFilePath: String) -> String? {
         guard embedSource,
-              fileManager.isRegularFile(atPath: texFilePath) else { return }
-
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: texFilePath)) else { return }
+              fileManager.isRegularFile(atPath: texFilePath),
+              let data = try? Data(contentsOf: URL(fileURLWithPath: texFilePath)) else { return nil }
 
         var detectedEncoding: UInt = 0
-        guard let contents = String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding,
-            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: sourceEncoding)) else { return }
+        return String.stringWithAutoEncodingDetectionOfData(data, detectedEncoding: &detectedEncoding,
+            url: URL(fileURLWithPath: texFilePath), preferred: EncodingDetector.preferredEncoding(forKanji: sourceEncoding))
+    }
 
-        let extension_ = filePath.pathExtension.lowercased()
-        if extension_ == "pdf" {
-            guard let doc = PDFDocument(filePath: filePath),
-                  let page = doc.page(at: 0) else { return }
+    /// Copies a finished PDF of the working folder to the output, with the source kept in an annotation of its first page.
+    /// The annotation is added before the copy: an output is never written twice, nor left without its source.
+    private func copyPDF(from sourcePath: String, toPath destPath: String, embedding texFilePath: String) -> Bool {
+        if let contents = sourceToEmbed(texFilePath) {
+            guard let doc = PDFDocument(filePath: sourcePath),
+                  let page = doc.page(at: 0) else {
+                controller?.showFileGenerationError(destPath)
+                return false
+            }
 
             let annotation = PDFAnnotation(bounds: .zero, forType: .text, withProperties: nil)
             annotation.shouldDisplay = false
@@ -1456,8 +1462,19 @@ class Converter: NSObject {
             annotation.contents = AnnotationHeader + contents
 
             page.addAnnotation(annotation)
-            doc.write(to: URL(fileURLWithPath: filePath))
+            // PDFDocument.write(to:) goes through a file of the same name in the temporary folder that all processes share.
+            guard let pdfData = doc.dataRepresentation(),
+                  (try? pdfData.write(to: URL(fileURLWithPath: sourcePath))) != nil else {
+                controller?.showFileGenerationError(destPath)
+                return false
+            }
         }
+        return copyTarget(from: sourcePath, toPath: destPath)
+    }
+
+    /// Keeps the source in an extended attribute of the output.
+    private func embedTeXSource(_ texFilePath: String, intoFile filePath: String) {
+        guard let contents = sourceToEmbed(texFilePath) else { return }
 
         // withCStringの外へポインタを持ち出すと、原稿の拡張属性保存に失敗する。
         _ = filePath.withCString { target in
@@ -2132,12 +2149,12 @@ class Converter: NSObject {
                             success = PDFDocument(merging: outputFiles)?.writeToFilePath(tempOutPath) ?? false
                         }
                         if success {
-                            success = copyTarget(from: tempOutPath, toPath: outputFilePath)
+                            success = copyPDF(from: tempOutPath, toPath: outputFilePath, embedding: texFilePath)
                         } else {
                             controller?.showFileGenerationError(outputFilePath)
                         }
                     } else {
-                        success = copyTarget(from: outputFiles[0], toPath: outputFilePath)
+                        success = copyPDF(from: outputFiles[0], toPath: outputFilePath, embedding: texFilePath)
                     }
                     if !success { return false }
                 }
@@ -2198,6 +2215,8 @@ class Converter: NSObject {
                     let origPath = workingDirectory.appendingPathComponent(outputFileName.pathStringByAppendingPageNumber(UInt(i)))
                     if extension_ == "svgz" {
                         success = gzipSVG(origPath, toSVGZ: destPath)
+                    } else if extension_ == "pdf" {
+                        success = copyPDF(from: origPath, toPath: destPath, embedding: texFilePath)
                     } else {
                         success = copyTarget(from: origPath, toPath: destPath)
                     }
