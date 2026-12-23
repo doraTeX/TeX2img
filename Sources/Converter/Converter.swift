@@ -65,6 +65,8 @@ protocol OutputController: AnyObject {
     func showOutputWindow()
     func showMainWindow()
     func showErrorsIgnoredWarning()
+    /// The text that is kept in the output may not be that of the original.
+    func showTextMayDifferWarning()
     func showPageSkippedWarning(_ pages: [Int])
     func showWhitePageWarning(_ pages: [Int])
     func execCommand(_ command: String, atDirectory path: String, withArguments arguments: [String], quiet: Bool) -> Bool
@@ -122,6 +124,7 @@ class Converter: NSObject {
     private var ignoreErrorsFlag = false
     private var utfExportFlag = false
     private var quietFlag = false
+    private var textMayDifferWarningShown = false
     private var autoPasteDestination: Int = 0
     private weak var controller: OutputController?
     private let fileManager = FileManager.default
@@ -539,6 +542,22 @@ class Converter: NSObject {
     }
 
 
+    /// Whether the output is a PDF or SVG file with its text: the animated SVG file of several pages is outlined.
+    private var keepsText: Bool {
+        guard leaveTextFlag else { return false }
+        switch outputFilePath.pathExtension.lowercased() {
+        case "pdf": return true
+        case "svg", "svgz": return !(mergeOutputsFlag && (pageCount - emptyPageFlags.trueValueCount > 1))
+        default: return false
+        }
+    }
+
+    /// A page that PDFPageCopier cannot copy is written by Quartz or Ghostscript.
+    func showTextMayDiffer() {
+        if !textMayDifferWarningShown { controller?.showTextMayDifferWarning() }
+        textMayDifferWarningShown = true
+    }
+
     private func pdfcrop(_ pdfPath: String,
                          outputFileName: String,
                          page: UInt,
@@ -556,7 +575,7 @@ class Converter: NSObject {
 
         controller?.appendOutputAndScroll("TeX2img: Adjusting bounding boxes...\n\n", quiet: quietFlag)
 
-        var success = generateCroppedPDF(of: pdfPath, page: Int(page), to: cropPdfSourcePath, addMargin: addMargin)
+        var success = generateCroppedPDF(of: pdfPath, page: Int(page), to: cropPdfSourcePath, addMargin: addMargin, keepsText: keepsText)
 
         try? fileManager.removeItem(atPath: outputFileName)
 
@@ -569,7 +588,11 @@ class Converter: NSObject {
         }
 
         if !transparentFlag && fillBackground {
-            PDFDocument.fillBackground(of: workingDirectory.appendingPathComponent(outputFileName.lastPathComponent), with: fillColor)
+            let path = workingDirectory.appendingPathComponent(outputFileName.lastPathComponent)
+            if !keepsText || !PDFPageCopier.fillBackground(of: path, with: fillColor) {
+                if keepsText { showTextMayDiffer() }
+                PDFDocument.fillBackground(of: path, with: fillColor)
+            }
         }
 
         return success
@@ -1582,7 +1605,8 @@ class Converter: NSObject {
         }
     }
 
-    /// Scales a PDF file of one page with Ghostscript's pdfwrite (not PDFKit, whose rewriting can break the page).
+    /// Scales a PDF file of one page with Ghostscript's pdfwrite (not PDFKit, whose rewriting can break the page), or
+    /// without it when the text is kept: pdfwrite changes the characters that can be searched and copied.
     /// The page shown (the CropBox within the MediaBox, turned by /Rotate) becomes a page of that size times the
     /// factor, at the origin, with the rotation drawn in it.
     private func scalePDF(atPath path: String, outputPath: String) -> Bool {
@@ -1618,6 +1642,13 @@ class Converter: NSObject {
             return false
         }
 
+        controller?.appendOutputAndScroll(String(format: "TeX2img: Scaling the PDF by %@...\n\n", scaleText), quiet: quietFlag)
+        if keepsText {
+            let scaling = PDFPageCopier.Scaling(shownBox: box, factor: userUnit * scale, width: width, height: height)
+            if PDFPageCopier.write([.init(document: document, page: page, scaling: scaling)], to: path) { return true }
+            showTextMayDiffer()
+        }
+
         let scaledFileName = tempFileBaseName + "-scale.pdf"
         var arguments = ["-dSAFER",
                          "-dNOPAUSE",
@@ -1641,7 +1672,6 @@ class Converter: NSObject {
                       "-f",
                       path.quotingWithDoubleQuotations()]
 
-        controller?.appendOutputAndScroll(String(format: "TeX2img: Scaling the PDF by %@...\n\n", scaleText), quiet: quietFlag)
         let scaledFilePath = workingDirectory.appendingPathComponent(scaledFileName)
         try? fileManager.removeItem(atPath: scaledFilePath)
         let status = controller?.execCommand(gsPath, atDirectory: workingDirectory, withArguments: arguments, quiet: quietFlag) ?? false
@@ -1917,7 +1947,7 @@ class Converter: NSObject {
                 if controller?.exitCurrentThreadIfTaskKilled() == true { return false }
                 if !success { return success }
             }
-        } else if extension_ == "pdf" && leaveTextFlag {
+        } else if extension_ == "pdf" && keepsText {
             for i in stride(from: 1, through: pageCount, by: 1) {
                 success = pdfcrop(pdfFilePath,
                                   outputFileName: outputFileName.pathStringByAppendingPageNumber(UInt(i)),
@@ -1928,8 +1958,7 @@ class Converter: NSObject {
                     return success
                 }
             }
-        } else if (extension_ == "svg" || extension_ == "svgz") && leaveTextFlag
-                    && !(mergeOutputsFlag && (pageCount - emptyPageFlags.trueValueCount > 1)) {
+        } else if (extension_ == "svg" || extension_ == "svgz") && keepsText {
             // Text-keeping SVG, unless the pages are merged into one file: that is the animated SVG below.
             if transparentFlag {
                 _ = pdfcrop(pdfFilePath, outputFileName: croppedPdfFilePath, page: 0, addMargin: true, useCache: true, fillBackground: false)
@@ -2097,7 +2126,11 @@ class Converter: NSObject {
                     if outputFiles.count > 1 {
                         let tempOutPath = workingDirectory.appendingPathComponent(tempFileBaseName + "-out.pdf")
                         try? fileManager.removeItem(atPath: tempOutPath)
-                        success = PDFDocument(merging: outputFiles)?.writeToFilePath(tempOutPath) ?? false
+                        success = keepsText && PDFPageCopier.merge(outputFiles, to: tempOutPath)
+                        if !success {
+                            if keepsText { showTextMayDiffer() }
+                            success = PDFDocument(merging: outputFiles)?.writeToFilePath(tempOutPath) ?? false
+                        }
                         if success {
                             success = copyTarget(from: tempOutPath, toPath: outputFilePath)
                         } else {

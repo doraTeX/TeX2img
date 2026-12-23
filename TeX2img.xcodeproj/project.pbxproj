@@ -41,6 +41,8 @@
 		340F4D63252C086A00FA56D7 /* Data-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340F4D5F252C07A200FA56D7 /* Data-Extension.swift */; };
 		340F4D68252C799400FA56D7 /* NSApplication-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340F4D67252C799400FA56D7 /* NSApplication-Extension.swift */; };
 		340F4D6B252C79D900FA56D7 /* NSApperance-Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340F4D6A252C79D900FA56D7 /* NSApperance-Extension.swift */; };
+		34B7E1012F0A000100C0D001 /* PDFPageCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34B7E1002F0A000100C0D001 /* PDFPageCopier.swift */; };
+		34B7E1022F0A000100C0D001 /* PDFPageCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34B7E1002F0A000100C0D001 /* PDFPageCopier.swift */; };
 		3419977025282F9D0022F53C /* PDFPageBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3419976F25282F9D0022F53C /* PDFPageBox.swift */; };
 		3419977125282F9D0022F53C /* PDFPageBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3419976F25282F9D0022F53C /* PDFPageBox.swift */; };
 		342C6196101E637F00E29FEB /* epstopdf in Resources */ = {isa = PBXBuildFile; fileRef = 342C6194101E637F00E29FEB /* epstopdf */; };
@@ -197,6 +199,7 @@
 		340F4D5F252C07A200FA56D7 /* Data-Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Data-Extension.swift"; sourceTree = "<group>"; };
 		340F4D67252C799400FA56D7 /* NSApplication-Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSApplication-Extension.swift"; sourceTree = "<group>"; };
 		340F4D6A252C79D900FA56D7 /* NSApperance-Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSApperance-Extension.swift"; sourceTree = "<group>"; };
+		34B7E1002F0A000100C0D001 /* PDFPageCopier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFPageCopier.swift; sourceTree = "<group>"; };
 		3419976F25282F9D0022F53C /* PDFPageBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFPageBox.swift; sourceTree = "<group>"; };
 		342C6194101E637F00E29FEB /* epstopdf */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = epstopdf; sourceTree = "<group>"; };
 		343A66D72249CAB20026CFA3 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/MainMenu.xib; sourceTree = "<group>"; };
@@ -555,6 +558,7 @@
 				34BFF6D21B9F1A9F00E8DE77 /* PDFDocument-Extension.swift */,
 				348658FA2526421000B8B190 /* PDFPage-Extension.swift */,
 				3419976F25282F9D0022F53C /* PDFPageBox.swift */,
+				34B7E1002F0A000100C0D001 /* PDFPageCopier.swift */,
 			);
 			path = PDF;
 			sourceTree = "<group>";
@@ -759,6 +763,7 @@
 				348658FC2526421000B8B190 /* PDFPage-Extension.swift in Sources */,
 				34865902252643BE00B8B190 /* NSIndexSet-Extension.swift in Sources */,
 				3419977125282F9D0022F53C /* PDFPageBox.swift in Sources */,
+				34B7E1022F0A000100C0D001 /* PDFPageCopier.swift in Sources */,
 				348658F62526402E00B8B190 /* NSDate-Extension.swift in Sources */,
 				34FMEXT12F40000300A1FA03 /* FileManager-Extension.swift in Sources */,
 				34A5C70D251B700000FCF7BA /* Utility.swift in Sources */,
@@ -797,6 +802,7 @@
 				346D07535BA9ECB18BE27EBC /* ThemeSettingsController.swift in Sources */,
 				34B021262624F8F226275295 /* ControllerG+Settings.swift in Sources */,
 				3419977025282F9D0022F53C /* PDFPageBox.swift in Sources */,
+				34B7E1012F0A000100C0D001 /* PDFPageCopier.swift in Sources */,
 				348658FB2526421000B8B190 /* PDFPage-Extension.swift in Sources */,
 				34CB9281251F93500045CE9E /* NSColor-DefaultColor.swift in Sources */,
 				348BBF961B795AB900EDE00C /* NSColor-Extension.swift in Sources */,

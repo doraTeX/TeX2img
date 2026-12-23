@@ -298,8 +298,9 @@ extension Converter {
     ///   - page: 特定のページ番号(1-index)，または0を指定した場合は全ページ対象
     ///   - outputPath: 出力PDFパス
     ///   - addMargin: 余白付与するか
+    ///   - keepsText: 文字情報を保持するか（一部のページを取り出すとき，オブジェクトをそのまま写す）
     /// - Returns: 成功・失敗
-    func generateCroppedPDF(of inputPath: String, page: Int, to outputPath: String, addMargin: Bool) -> Bool {
+    func generateCroppedPDF(of inputPath: String, page: Int, to outputPath: String, addMargin: Bool, keepsText: Bool) -> Bool {
         guard let inputDoc = PDFDocument(filePath: inputPath) else { return false }
         let totalPageCount = inputDoc.pageCount
         guard totalPageCount > 0 else { return false }
@@ -314,16 +315,31 @@ extension Converter {
         // ページ構成を変えない場合は元文書を保存する。新規文書へのinsertは
         // PDFKitの再描画を起こし、メッシュや描画状態の参照を壊すことがある。
         let preservesPageTree = targetPages.count == totalPageCount
+        let sourceDocument = keepsText && !preservesPageTree ? CGPDFDocument(URL(fileURLWithPath: inputPath) as CFURL) : nil
+        var copiedPages: [PDFPageCopier.Page] = []
         let outputDocument = preservesPageTree ? inputDoc : PDFDocument()
         for targetPage in targetPages {
+            let originalPage = inputDoc.page(at: targetPage - 1)
+            let originalBoxes = [PDFDisplayBox.mediaBox, .cropBox].map { originalPage?.bounds(for: $0) }
             guard let croppedPage = cropPage(of: inputPath,
                                              page: targetPage,
                                              from: inputDoc,
                                              addMargin: addMargin) else { return false }
+            if let sourceDocument, let page = sourceDocument.page(at: targetPage) {
+                let boxes = [PDFDisplayBox.mediaBox, .cropBox].map { croppedPage.bounds(for: $0) }
+                copiedPages.append(.init(document: sourceDocument, page: page, box: boxes == originalBoxes ? nil : boxes[0]))
+            }
             if !preservesPageTree {
                 outputDocument.append(croppedPage)
             }
         }
+
+        // 新規文書へのinsertはフォントも書き直し，検索・コピーの文字が原本と異なるものになる。
+        // 写せないページは，PDFKitで書く。
+        if sourceDocument != nil, copiedPages.count == targetPages.count, PDFPageCopier.write(copiedPages, to: outputPath) {
+            return true
+        }
+        if sourceDocument != nil { showTextMayDiffer() }
 
         return outputDocument.writeToFilePath(outputPath)
     }

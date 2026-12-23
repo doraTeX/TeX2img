@@ -342,6 +342,10 @@ class ControllerC: NSObject, OutputController {
         UtilityC.printStdErr("tex2img: [Warning] Some errors were ignored. The result may be different from what you expected.\n")
     }
 
+    func showTextMayDifferWarning() {
+        UtilityC.printStdErr("tex2img: [Warning] The text that can be searched and copied may not be the same as in the original.\n")
+    }
+
     func showPageSkippedWarning(_ pages: [Int]) {
         if pages.count > 1 {
             let joined = pages.map(String.init).joined(separator: ", ")
